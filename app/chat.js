@@ -8,7 +8,7 @@
 // creare due conversazioni diverse. Solo i due partecipanti
 // possono leggere e scrivere (regole Firestore dedicate).
 // ------------------------------------------------------------------
-import { CHAT_MESSAGE_MAX } from './store.js';
+import { CHAT_MEDIA_TYPES, CHAT_MESSAGE_MAX } from './store.js';
 
 export function chatConversationIdFor(userA, userB) {
   return [String(userA || ''), String(userB || '')].sort().join('__');
@@ -44,6 +44,38 @@ export function createChatService(store) {
 
   async function getConversation(id) {
     return store.getById('conversations', id);
+  }
+
+  // Invio condiviso (testo e media): inserisce il messaggio e
+  // aggiorna anteprima e non-letti della conversazione (il
+  // destinatario +1, il mittente a zero). «preview» è il testo
+  // breve mostrato nell'elenco conversazioni.
+  async function appendMessage(conv, sender, fields, preview) {
+    const inserted = await store.insert(chatMessagesCollection(conv.id), {
+      id: chatMessageId(),
+      senderId: String(sender?.id || ''),
+      senderName: String(sender?.name || ''),
+      ...fields
+    });
+    if (!inserted.ok) return inserted;
+    const otherId = chatOtherParticipant(conv, String(sender?.id || ''));
+    const counts = { ...(conv.unreadCounts || {}) };
+    counts[String(sender?.id || '')] = 0;
+    if (otherId) counts[otherId] = chatUnreadFor(conv, otherId) + 1;
+    await store.update('conversations', conv.id, {
+      lastMessageText: String(preview || '').slice(0, 300),
+      lastMessageAt: inserted.item.createdAt || new Date().toISOString(),
+      unreadCounts: counts
+    });
+    return { ok: true, errors: [], item: inserted.item };
+  }
+
+  function participantError(conv, senderId) {
+    if (!conv) return 'Conversazione non trovata.';
+    if (!Array.isArray(conv.participants) || !conv.participants.map(String).includes(senderId)) {
+      return 'Solo i due partecipanti possono scrivere in questa conversazione.';
+    }
+    return '';
   }
 
   return {
@@ -112,31 +144,35 @@ export function createChatService(store) {
     // conversazione (il destinatario +1, il mittente a zero).
     async sendMessage(conversationId, sender, rawText) {
       const conv = await getConversation(conversationId);
-      if (!conv) return { ok: false, errors: ['Conversazione non trovata.'] };
-      const senderId = String(sender?.id || '');
-      if (!Array.isArray(conv.participants) || !conv.participants.map(String).includes(senderId)) {
-        return { ok: false, errors: ['Solo i due partecipanti possono scrivere in questa conversazione.'] };
-      }
+      const notAllowed = participantError(conv, String(sender?.id || ''));
+      if (notAllowed) return { ok: false, errors: [notAllowed] };
       const text = String(rawText ?? '').trim();
       if (!text) return { ok: false, errors: ['Il messaggio è vuoto.'] };
       if (text.length > CHAT_MESSAGE_MAX) return { ok: false, errors: [`Messaggio troppo lungo: massimo ${CHAT_MESSAGE_MAX} caratteri.`] };
-      const inserted = await store.insert(chatMessagesCollection(conversationId), {
-        id: chatMessageId(),
-        senderId,
-        senderName: String(sender?.name || ''),
-        text
-      });
-      if (!inserted.ok) return inserted;
-      const otherId = chatOtherParticipant(conv, senderId);
-      const counts = { ...(conv.unreadCounts || {}) };
-      counts[senderId] = 0;
-      if (otherId) counts[otherId] = chatUnreadFor(conv, otherId) + 1;
-      await store.update('conversations', conversationId, {
-        lastMessageText: text.slice(0, 300),
-        lastMessageAt: inserted.item.createdAt || new Date().toISOString(),
-        unreadCounts: counts
-      });
-      return { ok: true, errors: [], item: inserted.item };
+      return appendMessage(conv, sender, { text }, text);
+    },
+
+    // Invia un messaggio con allegato (foto, video o vocale): il
+    // file è già stato caricato sullo spazio esterno dall'app e
+    // qui arriva il suo indirizzo. Il testo di accompagnamento è
+    // facoltativo; nell'elenco conversazioni l'anteprima nomina
+    // l'allegato quando manca il testo.
+    async sendMediaMessage(conversationId, sender, media) {
+      const conv = await getConversation(conversationId);
+      const notAllowed = participantError(conv, String(sender?.id || ''));
+      if (notAllowed) return { ok: false, errors: [notAllowed] };
+      const mediaUrl = String(media?.mediaUrl ?? '').trim();
+      const mediaType = String(media?.mediaType ?? '');
+      if (!mediaUrl || !/^https:\/\/\S+$/.test(mediaUrl)) {
+        return { ok: false, errors: ['Allegato non valido: manca l’indirizzo del file caricato.'] };
+      }
+      if (!CHAT_MEDIA_TYPES.includes(mediaType)) {
+        return { ok: false, errors: ['Allegato non valido: deve essere una foto, un video o un vocale.'] };
+      }
+      const text = String(media?.text ?? '').trim();
+      if (text.length > CHAT_MESSAGE_MAX) return { ok: false, errors: [`Didascalia troppo lunga: massimo ${CHAT_MESSAGE_MAX} caratteri.`] };
+      const labels = { foto: '📷 Foto', video: '🎥 Video', audio: '🎤 Messaggio vocale' };
+      return appendMessage(conv, sender, { text, mediaUrl, mediaType }, text || labels[mediaType]);
     },
 
     async markConversationRead(conversationId, userId) {

@@ -171,6 +171,28 @@ async function bootBackend() {
     if (typeof accountService.onSessionChange === 'function') {
       accountService.onSessionChange(() => { renderAll(); });
     }
+    // Prima del disegno finale si attende la PRIMA risoluzione
+    // dell'autenticazione (sessione ripristinata o assente): così
+    // la prima schermata stabile riflette già la sessione vera e
+    // non mostra l'accesso a chi è già dentro. Un null transitorio
+    // non forza mai un'uscita: qui si attende soltanto, e la
+    // decisione resta quella dell'evento di sessione. Tetto di
+    // attesa per non restare appesi se l'SDK non risponde: oltre
+    // il tetto si disegna com'è, e l'evento di sessione — quando
+    // arriva — aggiorna da solo (vedi renderAll).
+    if (typeof accountService.whenSessionReady === 'function') {
+      let timer = null;
+      try {
+        await Promise.race([
+          accountService.whenSessionReady(),
+          new Promise(resolve => {
+            timer = setTimeout(resolve, 12000);
+            if (timer && typeof timer.unref === 'function') timer.unref();
+          })
+        ]);
+      } catch { /* attesa interrotta: si disegna com'è */ }
+      finally { if (timer) clearTimeout(timer); }
+    }
   } else {
     backendMode = 'error';
     backendErrorDetail = (backend && (backend.probeError || backend.fallback)) || '';
@@ -1056,6 +1078,18 @@ async function renderAll() {
   // locali) mentre la schermata visibile è una di contenuti, il
   // cancello la riporta da sola ad accesso/registrazione.
   if (!isAuthenticated() && !PUBLIC_VIEWS.has(currentView)) applyNavigationEntry(currentNavigationEntry());
+  // E al contrario (correzione del 2026-12-28 sera, caso di
+  // Laura): se la sessione si RIPRISTINA mentre la schermata
+  // visibile è ancora quella di accesso/registrazione — succede
+  // a ogni avvio a freddo, perché il primo disegno avviene col
+  // servizio locale prima che Firebase abbia ripristinato la
+  // sessione — il cancello va riaperto riapplicando la voce di
+  // navigazione corrente. Senza questo passaggio l'utente era
+  // dentro ma restava fermo sulla schermata di accesso, e solo
+  // un nuovo accesso a mano (che naviga per conto suo) lo
+  // sbloccava: l'app «non memorizzava la password» anche con la
+  // persistenza locale corretta.
+  else if (isAuthenticated() && PUBLIC_VIEWS.has(currentView)) applyNavigationEntry(currentNavigationEntry());
   maybeShowWelcome();
 }
 
@@ -1206,7 +1240,36 @@ function confirmPeoplePicker() {
   closePeoplePicker(checked.map(input => ({ id: String(input.value), name: byId.get(String(input.value)) || 'Persona' })));
 }
 
+// Allegati della chat (foto, video, vocali — aggiunti il
+// 2026-12-28 sera su richiesta di Ivan): il file viene caricato
+// sullo stesso spazio esterno delle storie e dei video
+// (Cloudinary, preset non firmato) e il messaggio porta solo
+// l'indirizzo del file. La registrazione vocale usa il
+// microfono del dispositivo (MediaRecorder): nessun file resta
+// sul telefono, parte solo l'audio registrato quando si invia.
+let chatAudio = { recorder: null, stream: null, chunks: [], timer: null, startedAt: 0 };
+function stopChatAudioTracks() {
+  if (chatAudio.timer) { clearInterval(chatAudio.timer); chatAudio.timer = null; }
+  if (chatAudio.recorder && chatAudio.recorder.state !== 'inactive') {
+    try { chatAudio.recorder.stop(); } catch { /* già fermo */ }
+  }
+  if (chatAudio.stream) {
+    for (const track of chatAudio.stream.getTracks()) { try { track.stop(); } catch { /* traccia già chiusa */ } }
+  }
+  chatAudio = { recorder: null, stream: null, chunks: [], timer: null, startedAt: 0 };
+}
+
+function chatMediaHtml(m) {
+  if (!m || !m.mediaUrl) return '';
+  const url = escapeHtml(m.mediaUrl);
+  if (m.mediaType === 'foto') return `<img class="chat-media" src="${url}" alt="Foto inviata in questa conversazione" loading="lazy">`;
+  if (m.mediaType === 'video') return `<video class="chat-media" src="${url}" controls preload="metadata" playsinline></video>`;
+  if (m.mediaType === 'audio') return `<audio class="chat-audio" src="${url}" controls preload="metadata"></audio>`;
+  return '';
+}
+
 async function renderConversationThread(root, me) {
+  stopChatAudioTracks();
   const conv = await chatService.getConversation(messagesUi.openId).catch(() => null);
   if (!conv) { messagesUi.openId = null; return renderMessages(); }
   const otherId = chatOtherParticipant(conv, me.id);
@@ -1223,12 +1286,25 @@ async function renderConversationThread(root, me) {
       </div>
       <h3>Conversazione con ${escapeHtml(otherName)}</h3>
       <div class="chat-messages" data-chat-messages>
-        ${messages.length ? messages.map(m => `<div class="chat-bubble${String(m.senderId) === String(me.id) ? ' mine' : ''}"><p>${escapeHtml(m.text)}</p><span>${escapeHtml(m.senderName || '')}</span></div>`).join('') : '<p class="muted">Nessun messaggio ancora: scrivi tu il primo messaggio qui sotto.</p>'}
+        ${messages.length ? messages.map(m => `<div class="chat-bubble${String(m.senderId) === String(me.id) ? ' mine' : ''}">${chatMediaHtml(m)}${m.text ? `<p>${escapeHtml(m.text)}</p>` : ''}<span>${escapeHtml(m.senderName || '')}</span></div>`).join('') : '<p class="muted">Nessun messaggio ancora: scrivi tu il primo messaggio qui sotto.</p>'}
       </div>
       <form id="chat-form" class="form">
         <label><span>Scrivi un messaggio a ${escapeHtml(otherName)}</span>
           <input name="text" type="text" maxlength="1000" autocomplete="off" placeholder="Scrivi qui il messaggio…">
         </label>
+        <div class="actions">
+          <button class="secondary" type="button" data-chat-attach>📷 Allega foto o video</button>
+          <button class="secondary" type="button" data-chat-record>🎤 Registra un vocale</button>
+        </div>
+        <input type="file" accept="image/*,video/*" data-chat-file hidden>
+        <div class="chat-recording" data-chat-recording hidden>
+          <p class="muted">🔴 Sto registrando… <span data-chat-rec-time>0:00</span></p>
+          <div class="actions">
+            <button class="primary" type="button" data-chat-rec-send>⏹ Ferma e invia il vocale</button>
+            <button class="secondary" type="button" data-chat-rec-cancel>✖ Annulla la registrazione</button>
+          </div>
+        </div>
+        <p class="muted" data-chat-status hidden></p>
         <p class="error" data-chat-error role="alert" hidden></p>
         <button class="primary arcade-big-btn" type="submit">Invia il messaggio</button>
       </form>
@@ -1250,14 +1326,100 @@ async function renderConversationThread(root, me) {
     openCallScreen(result.item, 'caller');
   });
   const form = root.querySelector('#chat-form');
+  const errorEl = form.querySelector('[data-chat-error]');
+  const statusEl = form.querySelector('[data-chat-status]');
+  const showChatError = message => { errorEl.textContent = message; errorEl.hidden = !message; };
+  const showChatStatus = message => { statusEl.textContent = message; statusEl.hidden = !message; };
+  // Carica un file sullo spazio esterno e invia il messaggio con
+  // l'allegato. Ogni fallimento diventa un messaggio visibile:
+  // mai un tocco muto (regola fissata dopo i blocchi del 2026-12-28).
+  const sendChatMedia = async (file, mediaType) => {
+    if (!mediaStorageAdapter || typeof mediaStorageAdapter.upload !== 'function') {
+      showChatError('Lo spazio per foto e video non è configurato: l’allegato non può partire da qui.');
+      return;
+    }
+    showChatError('');
+    showChatStatus(mediaType === 'audio' ? 'Invio del vocale in corso…' : 'Invio dell’allegato in corso…');
+    const uploaded = await mediaStorageAdapter.upload(file, { folder: 'mani-nel-mondo/chat' }).catch(() => null);
+    if (!uploaded || !uploaded.ok) {
+      showChatStatus('');
+      showChatError((uploaded && uploaded.errors && uploaded.errors.join(' ')) || 'Caricamento non riuscito: controlla la connessione e riprova.');
+      return;
+    }
+    const caption = form.querySelector('[name="text"]').value;
+    const result = await chatService.sendMediaMessage(conv.id, me, { mediaUrl: uploaded.remoteUrl, mediaType, text: caption }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+    showChatStatus('');
+    if (!result.ok) { showChatError(result.errors.join(' ')); return; }
+    form.querySelector('[name="text"]').value = '';
+    renderConversationThread(root, me);
+  };
+  const fileInput = form.querySelector('[data-chat-file]');
+  form.querySelector('[data-chat-attach]').addEventListener('click', () => { showChatError(''); fileInput.click(); });
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    const mediaType = file.type.startsWith('video/') ? 'video' : (file.type.startsWith('image/') ? 'foto' : '');
+    if (!mediaType) { showChatError('Questo file non è una foto né un video: scegli un’immagine o un video dalla galleria.'); return; }
+    sendChatMedia(file, mediaType);
+  });
+  // Registrazione vocale: un tocco avvia, poi «Ferma e invia»
+  // oppure «Annulla». Tetto di 5 minuti, fermata automatica.
+  const recBox = form.querySelector('[data-chat-recording]');
+  const recTime = form.querySelector('[data-chat-rec-time]');
+  const recordBtn = form.querySelector('[data-chat-record]');
+  const fmtRecTime = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+  recordBtn.addEventListener('click', async () => {
+    showChatError('');
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showChatError('Questo dispositivo non può registrare vocali dall’app: usa la scrittura oppure allega un file.');
+      return;
+    }
+    let stream = null;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { showChatError('Microfono non disponibile: controlla il permesso del microfono per l’app e riprova.'); return; }
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => { try { return MediaRecorder.isTypeSupported(t); } catch { return false; } }) || '';
+    let recorder = null;
+    try { recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+    catch { for (const track of stream.getTracks()) track.stop(); showChatError('Registrazione non riuscita su questo dispositivo: riprova.'); return; }
+    chatAudio = { recorder, stream, chunks: [], timer: null, startedAt: Date.now() };
+    recorder.addEventListener('dataavailable', event => { if (event.data && event.data.size) chatAudio.chunks.push(event.data); });
+    recorder.start();
+    recBox.hidden = false;
+    recordBtn.disabled = true;
+    recTime.textContent = '0:00';
+    chatAudio.timer = setInterval(() => {
+      const elapsed = Date.now() - chatAudio.startedAt;
+      recTime.textContent = fmtRecTime(elapsed);
+      if (elapsed >= 5 * 60 * 1000) form.querySelector('[data-chat-rec-send]')?.click();
+    }, 500);
+  });
+  form.querySelector('[data-chat-rec-cancel]').addEventListener('click', () => {
+    stopChatAudioTracks();
+    recBox.hidden = true;
+    recordBtn.disabled = false;
+  });
+  form.querySelector('[data-chat-rec-send]').addEventListener('click', () => {
+    const { recorder, chunks } = chatAudio;
+    if (!recorder) return;
+    if (chatAudio.timer) { clearInterval(chatAudio.timer); chatAudio.timer = null; }
+    const type = recorder.mimeType || 'audio/webm';
+    recorder.addEventListener('stop', () => {
+      const ext = type.includes('mp4') ? 'm4a' : (type.includes('ogg') ? 'ogg' : 'webm');
+      const file = new File([new Blob(chunks, { type })], `vocale-${Date.now()}.${ext}`, { type });
+      stopChatAudioTracks();
+      if (form.isConnected) sendChatMedia(file, 'audio');
+    }, { once: true });
+    try { recorder.stop(); } catch { stopChatAudioTracks(); }
+    recBox.hidden = true;
+    recordBtn.disabled = false;
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const input = form.querySelector('[name="text"]');
-    const errorEl = form.querySelector('[data-chat-error]');
     const result = await chatService.sendMessage(conv.id, me, input.value);
     if (!result.ok) {
-      errorEl.textContent = result.errors.join(' ');
-      errorEl.hidden = false;
+      showChatError(result.errors.join(' '));
       return;
     }
     input.value = '';
@@ -1268,6 +1430,7 @@ async function renderConversationThread(root, me) {
   stopMessagesPolling();
   messagesUi.timer = setInterval(async () => {
     if (currentView !== 'messages' || !messagesUi.openId) { stopMessagesPolling(); return; }
+    if (chatAudio.recorder) return; // registrazione in corso: non ridisegnare
     const input = root.querySelector('#chat-form [name="text"]');
     if (input && document.activeElement === input && input.value) return; // non disturbare chi sta scrivendo
     const fresh = await chatService.listMessages(conv.id).catch(() => null);

@@ -364,6 +364,18 @@ export function validateGameChallenge(input) {
   if (data.challengerId && data.opponentId && String(data.challengerId) === String(data.opponentId)) {
     errors.push('Non puoi sfidare te stesso.');
   }
+  // Partecipanti in forma elenco (correzione inviti del
+  // 2026-12-28 sera): le sfide nuove li portano sempre, perché la
+  // scoperta lato destinatario passa dalla query su
+  // «participantIds». Se il campo c'è, deve essere esattamente
+  // [sfidante, sfidato]; le sfide vecchie senza il campo restano
+  // valide.
+  if (data.participantIds !== undefined) {
+    const ids = Array.isArray(data.participantIds) ? data.participantIds.map(String) : null;
+    if (!ids || ids.length !== 2 || ids[0] !== String(data.challengerId || '') || ids[1] !== String(data.opponentId || '')) {
+      errors.push('Elenco partecipanti della sfida non valido.');
+    }
+  }
   const limit = GAME_RESULT_LIMITS[String(data.game || '')];
   if (!limit) errors.push('Gioco della sfida non riconosciuto.');
   const challengerScore = Number(data.challengerScore);
@@ -429,15 +441,30 @@ export function validateConversation(input) {
   return errors;
 }
 
-// Messaggio di chat privata: solo testo, con tetto di lunghezza.
+// Messaggio di chat privata: testo (con tetto di lunghezza)
+// oppure un media — foto, video o vocale — caricato sullo spazio
+// esterno (URL del file) con testo di accompagnamento facoltativo
+// (può essere vuoto: conta il media). Almeno uno dei due deve
+// esserci: un messaggio senza testo e senza media è vuoto.
 export const CHAT_MESSAGE_MAX = 1000;
+export const CHAT_MEDIA_TYPES = ['foto', 'video', 'audio'];
 export function validateChatMessage(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
   novitaRequired(data, 'senderId', 'Manca il mittente del messaggio.', errors);
   const text = String(data.text ?? '');
-  if (!text.trim()) errors.push('Il messaggio è vuoto.');
   if (text.length > CHAT_MESSAGE_MAX) errors.push(`Messaggio troppo lungo: massimo ${CHAT_MESSAGE_MAX} caratteri.`);
+  const mediaUrl = String(data.mediaUrl ?? '');
+  if (mediaUrl) {
+    if (!CHAT_MEDIA_TYPES.includes(String(data.mediaType || ''))) {
+      errors.push('Tipo di allegato del messaggio non valido.');
+    }
+    if (!/^https:\/\/\S+$/.test(mediaUrl) || mediaUrl.length > 1000) {
+      errors.push('Indirizzo dell’allegato del messaggio non valido.');
+    }
+  } else if (!text.trim()) {
+    errors.push('Il messaggio è vuoto.');
+  }
   return errors;
 }
 
@@ -446,7 +473,10 @@ export function validateChatMessage(input) {
 // record nella stessa collezione «calls».
 // - «singolo» (o kind assente): chiamante e chiamato diversi,
 //   canale dedicato, stato tra quelli previsti; da chiusa il
-//   motivo è obbligatorio e tra quelli previsti.
+//   motivo è obbligatorio e tra quelli previsti. Le chiamate
+//   nuove portano anche «participantIds» = [chiamante, chiamato]
+//   (serve alla query di rilevamento in arrivo in cloud); i
+//   record vecchi senza il campo restano validi.
 // - «gruppo»: chi crea è il chiamante; i partecipanti sono in
 //   «participantIds» (almeno 3 persone diverse, creatore incluso);
 //   «calleeId» resta vuoto oppure è uno dei partecipanti (nelle
@@ -491,6 +521,23 @@ export function validateCall(input) {
   novitaRequired(data, 'calleeId', 'Manca chi riceve la chiamata.', errors);
   if (data.callerId && data.calleeId && String(data.callerId) === String(data.calleeId)) {
     errors.push('Non puoi videochiamare te stesso.');
+  }
+  // Partecipanti in forma elenco (correzione squillo del
+  // 2026-12-28 sera): le chiamate nuove li portano sempre, perché
+  // il rilevamento in arrivo in cloud passa dalla query su
+  // «participantIds». I record vecchi senza il campo restano
+  // validi (sono chiamate morte da tempo); se il campo c'è, deve
+  // essere esattamente [chi chiama, chi riceve], nello stesso
+  // ordine in cui lo scrive il servizio chiamate.
+  if (data.participantIds !== undefined) {
+    const ids = Array.isArray(data.participantIds) ? data.participantIds.map(String) : null;
+    if (!ids || ids.length !== 2 || ids[0] !== String(data.callerId || '') || ids[1] !== String(data.calleeId || '')) {
+      errors.push('Elenco partecipanti della chiamata non valido.');
+    }
+  }
+  if (data.participantNames !== undefined
+    && (typeof data.participantNames !== 'object' || data.participantNames === null || Array.isArray(data.participantNames))) {
+    errors.push('Nomi dei partecipanti della chiamata non validi.');
   }
   return errors;
 }

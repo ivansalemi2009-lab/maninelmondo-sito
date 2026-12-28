@@ -834,6 +834,13 @@ export function createNovitaService(store) {
     // Crea una sfida tra persone: chi crea è lo sfidante e il suo
     // punteggio (già giocato) viene chiuso nel tetto del gioco.
     // Auto-sfida rifiutata qui e nel validatore dell'archivio.
+    // Correzione del 2026-12-28 sera (inviti che «non arrivavano»):
+    // il documento porta anche «participantIds» — così la scoperta
+    // lato destinatario usa la query vincolata per partecipante,
+    // la sola che le regole sanno verificare — e alla creazione
+    // parte una NOTIFICA per la persona sfidata: prima la sfida
+    // esisteva ma nessun segnale la annunciava, si trovava solo
+    // aprendo a mano l'elenco delle sfide.
     async createGameChallenge(input) {
       const def = gameDef(input?.game);
       if (!def) return { ok: false, errors: ['Gioco non riconosciuto.'] };
@@ -841,24 +848,49 @@ export function createNovitaService(store) {
       const opponentId = String(input?.opponentId || '');
       if (!challengerId || !opponentId) return { ok: false, errors: ['Mancano sfidante o sfidato.'] };
       if (challengerId === opponentId) return { ok: false, errors: ['Non puoi sfidare te stesso.'] };
-      return store.insert('gameChallenges', {
+      const inserted = await store.insert('gameChallenges', {
         challengerId,
         challengerName: String(input?.challengerName || ''),
         opponentId,
         opponentName: String(input?.opponentName || ''),
+        participantIds: [challengerId, opponentId],
         game: def.id,
         trade: String(input?.trade || ''),
         challengerScore: gameResultPoints(def.id, input?.challengerScore),
         opponentScore: null,
         status: 'in-attesa'
       });
+      if (!inserted.ok) return inserted;
+      // Segnale per la persona sfidata (best-effort: se la
+      // notifica non parte, la sfida resta valida e si trova
+      // comunque in «Le tue sfide»).
+      try {
+        await store.insert('notifications', {
+          userId: opponentId,
+          type: 'sfida-ricevuta',
+          challengeId: inserted.item.id,
+          game: def.id,
+          hostId: challengerId,
+          hostName: String(input?.challengerName || ''),
+          text: `${String(input?.challengerName || 'Un collega')} ti ha sfidato a «${def.name}»: apri Novità, sezione Sfida tra Nazioni, e gioca la tua partita da «Le tue sfide».`,
+          read: false
+        });
+      } catch { /* notifica mancata: la sfida resta valida */ }
+      return inserted;
     },
 
     // Le sfide di un utente: inviate e ricevute, in un solo elenco.
+    // In cloud la scoperta passa dalla query vincolata
+    // «participantIds contiene il mio uid» (le regole pubblicate
+    // leggono solo i partecipanti: la lista libera viene negata);
+    // in locale si elenca e si filtra in memoria.
     async gameChallengesFor(userId) {
-      const all = await store.list('gameChallenges');
       const me = String(userId || '');
-      return all.filter(c => String(c.challengerId) === me || String(c.opponentId) === me);
+      const all = typeof store.listWhereArrayContains === 'function'
+        ? await store.listWhereArrayContains('gameChallenges', 'participantIds', me)
+        : await store.list('gameChallenges');
+      return all.filter(c => String(c.challengerId) === me || String(c.opponentId) === me
+        || (Array.isArray(c.participantIds) && c.participantIds.map(String).includes(me)));
     },
 
     // Chiude una sfida: può farlo solo lo sfidato, solo se la sfida

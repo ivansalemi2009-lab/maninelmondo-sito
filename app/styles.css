@@ -252,6 +252,9 @@ body.auth-locked .bottom-nav{display:none}
 .chat-bubble.mine{justify-self:end;background:#d9ecff}
 .chat-bubble p{margin:0;white-space:pre-wrap;word-break:break-word}
 .chat-bubble span{display:block;margin-top:3px;font-size:.7rem;color:var(--muted)}
+.chat-media{display:block;max-width:100%;width:260px;border-radius:10px;margin-bottom:6px;background:#000}
+.chat-audio{display:block;width:240px;max-width:100%;margin-bottom:6px}
+.chat-recording{border:1px dashed var(--line);border-radius:10px;padding:8px 10px;margin:8px 0}
 .call-overlay{position:fixed;inset:0;background:rgba(10,25,40,.66);display:grid;place-items:center;padding:16px;z-index:60}
 .call-overlay[hidden]{display:none}
 .call-card{max-width:520px;width:100%;text-align:center}

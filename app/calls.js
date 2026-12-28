@@ -196,16 +196,20 @@ export function createCallService(store) {
     return store.update('calls', id, transition.patch);
   }
 
-  // Elenco delle chiamate di gruppo di un utente: in cloud la
-  // lista libera di «calls» è negata dalle regole (leggono solo i
-  // partecipanti), quindi se l'archivio offre la query vincolata
-  // per partecipante si usa quella — è la forma che le regole
-  // Firestore sanno verificare — altrimenti (archivio locale) si
-  // elenca e si filtra in memoria.
+  // Elenco delle chiamate (gruppo e uno-a-uno) di un utente: in
+  // cloud la lista libera di «calls» è negata dalle regole
+  // (leggono solo i partecipanti), quindi se l'archivio offre la
+  // query vincolata per partecipante si usa quella — è la forma
+  // che le regole Firestore sanno verificare — altrimenti
+  // (archivio locale) si elenca e si filtra in memoria.
+  async function listCallRecords(userId) {
+    return typeof store.listWhereArrayContains === 'function'
+      ? store.listWhereArrayContains('calls', 'participantIds', String(userId))
+      : store.list('calls');
+  }
+
   async function listGroupCallRecords(userId) {
-    const all = typeof store.listWhereArrayContains === 'function'
-      ? await store.listWhereArrayContains('calls', 'participantIds', String(userId))
-      : await store.list('calls');
+    const all = await listCallRecords(userId);
     return all.filter(call => groupCallIsMember(call, userId));
   }
 
@@ -222,6 +226,17 @@ export function createCallService(store) {
         id,
         callerId, callerName: String(caller?.name || ''),
         calleeId, calleeName: String(callee?.name || ''),
+        // Partecipanti in forma elenco ANCHE per le uno-a-uno
+        // (correzione del 2026-12-28 sera): il rilevamento delle
+        // chiamate in arrivo in cloud può usare SOLO la query
+        // «participantIds contiene il mio uid» — la lista libera
+        // di «calls» è negata dalle regole e lo squillo non
+        // arrivava mai. Con questo campo la uno-a-uno usa lo
+        // stesso percorso già provato per gruppi e conversazioni,
+        // e la conversione in gruppo a chiamata in corso resta
+        // coerente (i partecipanti ci sono già).
+        participantIds: [callerId, calleeId],
+        participantNames: { [callerId]: String(caller?.name || ''), [calleeId]: String(callee?.name || '') },
         channel: callChannelFor(id),
         status: 'chiamata',
         endReason: ''
@@ -239,7 +254,7 @@ export function createCallService(store) {
     async expireCall(id, actorId) { return applyTransition(id, 'scade', actorId); },
 
     async listCallsFor(userId) {
-      const all = await store.list('calls');
+      const all = await listCallRecords(userId);
       return all
         .filter(call => callIsParticipant(call, userId) || groupCallIsMember(call, userId))
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
