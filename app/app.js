@@ -1169,12 +1169,19 @@ async function renderConversationThread(root, me) {
 }
 
 async function openChatWithPerson(person) {
-  const me = novitaMe();
-  const result = await chatService.openConversation(me, person);
-  if (!result.ok) { toast(result.errors.join(' ')); return; }
-  messagesUi.openId = result.item.id;
-  navigateTo({ view: 'messages' });
-  renderMessages();
+  // Mai un pulsante muto: qualsiasi errore imprevisto del servizio
+  // diventa un avviso visibile (difetto 2026-12-28: «Scrivi a …»
+  // dalla mappa e da Persone non faceva niente, senza messaggi).
+  try {
+    const me = novitaMe();
+    const result = await chatService.openConversation(me, person);
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    messagesUi.openId = result.item.id;
+    navigateTo({ view: 'messages' });
+    renderMessages();
+  } catch {
+    toast('Non sono riuscito ad aprire la chat: controlla la connessione e riprova.');
+  }
 }
 
 document.addEventListener('click', event => {
@@ -1190,11 +1197,15 @@ function setCallStatus(text) { const el = $('#call-status'); if (el) el.textCont
 function setCallNote(text) { const el = $('#call-note'); if (el) el.textContent = text || ''; }
 
 async function startVideoCall(other) {
-  const me = novitaMe();
-  if (callUi.callId) { toast('Hai già una chiamata aperta: chiudila prima di iniziarne un’altra.'); return; }
-  const result = await callService.startCall(me, other);
-  if (!result.ok) { toast(result.errors.join(' ')); return; }
-  openCallScreen(result.item, 'caller');
+  try {
+    const me = novitaMe();
+    if (callUi.callId) { toast('Hai già una chiamata aperta: chiudila prima di iniziarne un’altra.'); return; }
+    const result = await callService.startCall(me, other);
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    openCallScreen(result.item, 'caller');
+  } catch {
+    toast('Non sono riuscito ad avviare la videochiamata: controlla la connessione e riprova.');
+  }
 }
 
 function openCallScreen(call, role) {
@@ -4483,4 +4494,33 @@ fillDatalists();
 history.replaceState({ maniNavigation: true, depth: 0, entry: currentNavigationEntry() }, '', '#feed');
 renderAll();
 applyNavigationEntry(currentNavigationEntry());
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  // Aggiornamenti dell'app: senza controlli attivi, una pagina già
+  // aperta (o un telefono che riapre l'app dalla stessa scheda)
+  // restava sulla versione vecchia a tempo indeterminato — Ivan il
+  // 2026-12-28 vedeva ancora la 1.2.5 con la 1.3.0 già pubblicata.
+  // Ora: controllo aggiornamenti all'avvio, ogni 30 minuti e ogni
+  // volta che l'app torna in primo piano; quando una versione
+  // nuova prende il controllo, la pagina si ricarica UNA volta
+  // sola (segno in sessione, niente giri a vuoto) e mostra la
+  // versione nuova senza che l'utente debba fare niente.
+  const swHadController = !!navigator.serviceWorker.controller;
+  let swReloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!swHadController || swReloading) return;
+    try {
+      if (sessionStorage.getItem('mani-sw-reloaded') === '1') return;
+      sessionStorage.setItem('mani-sw-reloaded', '1');
+    } catch { /* archiviazione non disponibile: si ricarica comunque una volta */ }
+    swReloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then(registration => {
+    const checkUpdate = () => { registration.update().catch(() => {}); };
+    checkUpdate();
+    setInterval(checkUpdate, 30 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkUpdate();
+    });
+  }).catch(() => {});
+}

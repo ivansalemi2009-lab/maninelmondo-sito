@@ -4611,13 +4611,16 @@ function createFirestoreDataStore(db) {
   const coll = name => db.collection(name);
   const docToItem = doc => ({ ...(typeof doc.data === 'function' ? doc.data() : {}), id: doc.id });
 
-  const listInternal = async collection => {
-    checkCollection(collection);
-    const snap = await coll(collection).get();
+  const snapToItems = snap => {
     const items = [];
     if (snap && typeof snap.forEach === 'function') snap.forEach(doc => items.push(docToItem(doc)));
     // Stesso ordine dell'adapter locale: dai più recenti ai più vecchi.
     return items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  };
+
+  const listInternal = async collection => {
+    checkCollection(collection);
+    return snapToItems(await coll(collection).get());
   };
 
   return {
@@ -4642,6 +4645,20 @@ function createFirestoreDataStore(db) {
 
     async list(collection) {
       return listInternal(collection);
+    },
+
+    // Elenco vincolato «il campo elenco contiene il valore»: per le
+    // collezioni le cui regole di lettura dipendono dal documento
+    // (conversations: solo i partecipanti), Firestore nega sia la
+    // lista libera sia — se la regola fa anche il controllo di tipo
+    // «is list» — le query non dimostrabili; la query array-contains
+    // sul campo partecipanti è la forma che le regole possono
+    // verificare. L'adapter locale non ne ha bisogno (filtra in
+    // memoria): chi chiama la usa solo se l'archivio la offre.
+    async listWhereArrayContains(collection, field, value) {
+      checkCollection(collection);
+      const snap = await coll(collection).where(field, 'array-contains', value).get();
+      return snapToItems(snap);
     },
 
     async query(collection, predicate) {
@@ -4849,7 +4866,23 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
   return {
     providerName: provider.name,
 
-    async startLive(input) {
+    // Filtri video e anteprima locale del conduttore: inoltrati al
+    // provider di streaming, come nel servizio locale (live.js).
+    // Senza questi due passaggi la schermata della diretta in cloud
+    // si rompeva a metà disegno («playLocalPreview is not a
+    // function»): anteprima nera e pulsanti sotto il riquadro video
+    // — filtri, cuori, regali, sottotitoli, negozio e perfino
+    // «Termina diretta» — mai collegati (difetto segnalato da Ivan
+    // il 2026-12-28: «la diretta non me la fa fare»).
+    setVideoFilter(css) {
+      return typeof provider.setVideoFilter === 'function' ? provider.setVideoFilter(css) : false;
+    },
+
+    playLocalPreview(element) {
+      return typeof provider.playLocalPreview === 'function' ? provider.playLocalPreview(element) : false;
+    },
+
+    async startLive(input, joinOptions = {}) {
       const errors = validateLive(input);
       if (errors.length) return { ok: false, errors };
       const inserted = await store.insert('lives', {
@@ -4859,6 +4892,8 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
         state: 'programmata',
+        isSaleLive: input.isSaleLive === true,
+        showcaseProductId: '',
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -4866,7 +4901,7 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
         endedAt: null
       });
       if (!inserted.ok) return inserted;
-      const stream = await provider.start(inserted.item);
+      const stream = await provider.start(inserted.item, joinOptions);
       const updated = await store.update('lives', inserted.item.id, {
         state: 'in-diretta',
         streamId: stream.streamId ?? null,
@@ -4887,7 +4922,12 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
           read: false
         });
       }
-      return { ok: true, errors: [], item: live, notificationsSent: followers.length };
+      // streamMode e streamFallback devono arrivare alla schermata
+      // anche in cloud, come nel servizio locale: senza, il modulo
+      // non può dire «sei in onda» né spiegare perché il video non
+      // è partito (permessi negati, token mancante…) e il fallimento
+      // del video restava muto — garanzia «mai muto» della 1.2.6.
+      return { ok: true, errors: [], item: live, notificationsSent: followers.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
     },
 
     async endLive(liveId) {
@@ -9368,7 +9408,19 @@ function createChatService(store) {
       if (!meId || !otherId) return { ok: false, errors: ['Persona non valida per la chat.'] };
       if (meId === otherId) return { ok: false, errors: ['Non puoi scrivere a te stesso.'] };
       const id = chatConversationIdFor(meId, otherId);
-      const existing = await getConversation(id);
+      // Lettura difensiva: con le regole Firestore pubblicate, la
+      // lettura di una conversazione ANCORA INESISTENTE viene negata
+      // (la regola di lettura guarda i partecipanti del documento e
+      // su un documento che non c'è il controllo fallisce), quindi
+      // getById solleva «Missing or insufficient permissions» invece
+      // di restituire null. Un errore di lettura qui vuol dire solo
+      // «non risulta una conversazione»: si passa alla creazione,
+      // che è la regola a decidere se è lecita (creatore tra i due
+      // partecipanti). Prima questo errore risaliva senza rete fino
+      // alla schermata e il pulsante «Scrivi a …» moriva in silenzio
+      // (difetto segnalato da Ivan il 2026-12-28 sulla 1.3.0).
+      let existing = null;
+      try { existing = await getConversation(id); } catch { existing = null; }
       if (existing) return { ok: true, errors: [], item: existing, created: false };
       const record = {
         id,
@@ -9378,7 +9430,12 @@ function createChatService(store) {
         lastMessageAt: '',
         unreadCounts: { [meId]: 0, [otherId]: 0 }
       };
-      const inserted = await store.insert('conversations', record);
+      let inserted;
+      try {
+        inserted = await store.insert('conversations', record);
+      } catch {
+        return { ok: false, errors: ['Non sono riuscito ad aprire la chat: controlla la connessione e riprova.'] };
+      }
       if (!inserted.ok) return inserted;
       return { ok: true, errors: [], item: inserted.item, created: true };
     },
@@ -9386,7 +9443,13 @@ function createChatService(store) {
     async getConversation(id) { return getConversation(id); },
 
     async listConversationsFor(userId) {
-      const all = await store.list('conversations');
+      // In cloud la lista libera di «conversations» è negata dalle
+      // regole (leggono solo i partecipanti): se l'archivio offre la
+      // query vincolata per partecipante si usa quella, altrimenti
+      // (archivio locale) si elenca e si filtra in memoria.
+      const all = typeof store.listWhereArrayContains === 'function'
+        ? await store.listWhereArrayContains('conversations', 'participants', String(userId))
+        : await store.list('conversations');
       return all
         .filter(conv => Array.isArray(conv.participants) && conv.participants.map(String).includes(String(userId)))
         .sort((a, b) => String(b.lastMessageAt || b.createdAt || '').localeCompare(String(a.lastMessageAt || a.createdAt || '')));
@@ -14596,12 +14659,19 @@ async function renderConversationThread(root, me) {
 }
 
 async function openChatWithPerson(person) {
-  const me = novitaMe();
-  const result = await chatService.openConversation(me, person);
-  if (!result.ok) { toast(result.errors.join(' ')); return; }
-  messagesUi.openId = result.item.id;
-  navigateTo({ view: 'messages' });
-  renderMessages();
+  // Mai un pulsante muto: qualsiasi errore imprevisto del servizio
+  // diventa un avviso visibile (difetto 2026-12-28: «Scrivi a …»
+  // dalla mappa e da Persone non faceva niente, senza messaggi).
+  try {
+    const me = novitaMe();
+    const result = await chatService.openConversation(me, person);
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    messagesUi.openId = result.item.id;
+    navigateTo({ view: 'messages' });
+    renderMessages();
+  } catch {
+    toast('Non sono riuscito ad aprire la chat: controlla la connessione e riprova.');
+  }
 }
 
 document.addEventListener('click', event => {
@@ -14617,11 +14687,15 @@ function setCallStatus(text) { const el = $('#call-status'); if (el) el.textCont
 function setCallNote(text) { const el = $('#call-note'); if (el) el.textContent = text || ''; }
 
 async function startVideoCall(other) {
-  const me = novitaMe();
-  if (callUi.callId) { toast('Hai già una chiamata aperta: chiudila prima di iniziarne un’altra.'); return; }
-  const result = await callService.startCall(me, other);
-  if (!result.ok) { toast(result.errors.join(' ')); return; }
-  openCallScreen(result.item, 'caller');
+  try {
+    const me = novitaMe();
+    if (callUi.callId) { toast('Hai già una chiamata aperta: chiudila prima di iniziarne un’altra.'); return; }
+    const result = await callService.startCall(me, other);
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    openCallScreen(result.item, 'caller');
+  } catch {
+    toast('Non sono riuscito ad avviare la videochiamata: controlla la connessione e riprova.');
+  }
 }
 
 function openCallScreen(call, role) {
@@ -17910,6 +17984,35 @@ fillDatalists();
 history.replaceState({ maniNavigation: true, depth: 0, entry: currentNavigationEntry() }, '', '#feed');
 renderAll();
 applyNavigationEntry(currentNavigationEntry());
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  // Aggiornamenti dell'app: senza controlli attivi, una pagina già
+  // aperta (o un telefono che riapre l'app dalla stessa scheda)
+  // restava sulla versione vecchia a tempo indeterminato — Ivan il
+  // 2026-12-28 vedeva ancora la 1.2.5 con la 1.3.0 già pubblicata.
+  // Ora: controllo aggiornamenti all'avvio, ogni 30 minuti e ogni
+  // volta che l'app torna in primo piano; quando una versione
+  // nuova prende il controllo, la pagina si ricarica UNA volta
+  // sola (segno in sessione, niente giri a vuoto) e mostra la
+  // versione nuova senza che l'utente debba fare niente.
+  const swHadController = !!navigator.serviceWorker.controller;
+  let swReloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!swHadController || swReloading) return;
+    try {
+      if (sessionStorage.getItem('mani-sw-reloaded') === '1') return;
+      sessionStorage.setItem('mani-sw-reloaded', '1');
+    } catch { /* archiviazione non disponibile: si ricarica comunque una volta */ }
+    swReloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then(registration => {
+    const checkUpdate = () => { registration.update().catch(() => {}); };
+    checkUpdate();
+    setInterval(checkUpdate, 30 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkUpdate();
+    });
+  }).catch(() => {});
+}
 
 })();

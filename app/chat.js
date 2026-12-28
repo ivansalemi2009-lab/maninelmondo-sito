@@ -55,7 +55,19 @@ export function createChatService(store) {
       if (!meId || !otherId) return { ok: false, errors: ['Persona non valida per la chat.'] };
       if (meId === otherId) return { ok: false, errors: ['Non puoi scrivere a te stesso.'] };
       const id = chatConversationIdFor(meId, otherId);
-      const existing = await getConversation(id);
+      // Lettura difensiva: con le regole Firestore pubblicate, la
+      // lettura di una conversazione ANCORA INESISTENTE viene negata
+      // (la regola di lettura guarda i partecipanti del documento e
+      // su un documento che non c'è il controllo fallisce), quindi
+      // getById solleva «Missing or insufficient permissions» invece
+      // di restituire null. Un errore di lettura qui vuol dire solo
+      // «non risulta una conversazione»: si passa alla creazione,
+      // che è la regola a decidere se è lecita (creatore tra i due
+      // partecipanti). Prima questo errore risaliva senza rete fino
+      // alla schermata e il pulsante «Scrivi a …» moriva in silenzio
+      // (difetto segnalato da Ivan il 2026-12-28 sulla 1.3.0).
+      let existing = null;
+      try { existing = await getConversation(id); } catch { existing = null; }
       if (existing) return { ok: true, errors: [], item: existing, created: false };
       const record = {
         id,
@@ -65,7 +77,12 @@ export function createChatService(store) {
         lastMessageAt: '',
         unreadCounts: { [meId]: 0, [otherId]: 0 }
       };
-      const inserted = await store.insert('conversations', record);
+      let inserted;
+      try {
+        inserted = await store.insert('conversations', record);
+      } catch {
+        return { ok: false, errors: ['Non sono riuscito ad aprire la chat: controlla la connessione e riprova.'] };
+      }
       if (!inserted.ok) return inserted;
       return { ok: true, errors: [], item: inserted.item, created: true };
     },
@@ -73,7 +90,13 @@ export function createChatService(store) {
     async getConversation(id) { return getConversation(id); },
 
     async listConversationsFor(userId) {
-      const all = await store.list('conversations');
+      // In cloud la lista libera di «conversations» è negata dalle
+      // regole (leggono solo i partecipanti): se l'archivio offre la
+      // query vincolata per partecipante si usa quella, altrimenti
+      // (archivio locale) si elenca e si filtra in memoria.
+      const all = typeof store.listWhereArrayContains === 'function'
+        ? await store.listWhereArrayContains('conversations', 'participants', String(userId))
+        : await store.list('conversations');
       return all
         .filter(conv => Array.isArray(conv.participants) && conv.participants.map(String).includes(String(userId)))
         .sort((a, b) => String(b.lastMessageAt || b.createdAt || '').localeCompare(String(a.lastMessageAt || a.createdAt || '')));

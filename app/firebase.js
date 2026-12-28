@@ -409,13 +409,16 @@ export function createFirestoreDataStore(db) {
   const coll = name => db.collection(name);
   const docToItem = doc => ({ ...(typeof doc.data === 'function' ? doc.data() : {}), id: doc.id });
 
-  const listInternal = async collection => {
-    checkCollection(collection);
-    const snap = await coll(collection).get();
+  const snapToItems = snap => {
     const items = [];
     if (snap && typeof snap.forEach === 'function') snap.forEach(doc => items.push(docToItem(doc)));
     // Stesso ordine dell'adapter locale: dai più recenti ai più vecchi.
     return items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  };
+
+  const listInternal = async collection => {
+    checkCollection(collection);
+    return snapToItems(await coll(collection).get());
   };
 
   return {
@@ -440,6 +443,20 @@ export function createFirestoreDataStore(db) {
 
     async list(collection) {
       return listInternal(collection);
+    },
+
+    // Elenco vincolato «il campo elenco contiene il valore»: per le
+    // collezioni le cui regole di lettura dipendono dal documento
+    // (conversations: solo i partecipanti), Firestore nega sia la
+    // lista libera sia — se la regola fa anche il controllo di tipo
+    // «is list» — le query non dimostrabili; la query array-contains
+    // sul campo partecipanti è la forma che le regole possono
+    // verificare. L'adapter locale non ne ha bisogno (filtra in
+    // memoria): chi chiama la usa solo se l'archivio la offre.
+    async listWhereArrayContains(collection, field, value) {
+      checkCollection(collection);
+      const snap = await coll(collection).where(field, 'array-contains', value).get();
+      return snapToItems(snap);
     },
 
     async query(collection, predicate) {
@@ -647,7 +664,23 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
   return {
     providerName: provider.name,
 
-    async startLive(input) {
+    // Filtri video e anteprima locale del conduttore: inoltrati al
+    // provider di streaming, come nel servizio locale (live.js).
+    // Senza questi due passaggi la schermata della diretta in cloud
+    // si rompeva a metà disegno («playLocalPreview is not a
+    // function»): anteprima nera e pulsanti sotto il riquadro video
+    // — filtri, cuori, regali, sottotitoli, negozio e perfino
+    // «Termina diretta» — mai collegati (difetto segnalato da Ivan
+    // il 2026-12-28: «la diretta non me la fa fare»).
+    setVideoFilter(css) {
+      return typeof provider.setVideoFilter === 'function' ? provider.setVideoFilter(css) : false;
+    },
+
+    playLocalPreview(element) {
+      return typeof provider.playLocalPreview === 'function' ? provider.playLocalPreview(element) : false;
+    },
+
+    async startLive(input, joinOptions = {}) {
       const errors = validateLive(input);
       if (errors.length) return { ok: false, errors };
       const inserted = await store.insert('lives', {
@@ -657,6 +690,8 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
         state: 'programmata',
+        isSaleLive: input.isSaleLive === true,
+        showcaseProductId: '',
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -664,7 +699,7 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
         endedAt: null
       });
       if (!inserted.ok) return inserted;
-      const stream = await provider.start(inserted.item);
+      const stream = await provider.start(inserted.item, joinOptions);
       const updated = await store.update('lives', inserted.item.id, {
         state: 'in-diretta',
         streamId: stream.streamId ?? null,
@@ -685,7 +720,12 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
           read: false
         });
       }
-      return { ok: true, errors: [], item: live, notificationsSent: followers.length };
+      // streamMode e streamFallback devono arrivare alla schermata
+      // anche in cloud, come nel servizio locale: senza, il modulo
+      // non può dire «sei in onda» né spiegare perché il video non
+      // è partito (permessi negati, token mancante…) e il fallimento
+      // del video restava muto — garanzia «mai muto» della 1.2.6.
+      return { ok: true, errors: [], item: live, notificationsSent: followers.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
     },
 
     async endLive(liveId) {
