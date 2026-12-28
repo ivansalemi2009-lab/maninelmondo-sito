@@ -1572,29 +1572,55 @@ $('#go-login')?.addEventListener('click', () => navigateTo({ view: 'login', cata
 
 $('#login-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.currentTarget));
-  const result = await accountService.login(data);
-  $('#login-error').textContent = result.errors.join(' ');
-  if (!result.ok) return;
-  event.currentTarget.reset();
-  state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
-  saveState(); renderAll();
-  navigateTo({ view: 'profile', catalogMode, modal: null });
-  toast(`Bentornato, ${result.user.name}!`);
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const label = button ? button.textContent : '';
+  // Stato di attesa visibile e pulsante bloccato durante l'accesso:
+  // mai più un tocco che «non dice niente» (blocco del 2026-12-28).
+  if (button) { button.disabled = true; button.textContent = 'Accesso in corso…'; }
+  $('#login-error').textContent = '';
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    const result = await accountService.login(data);
+    $('#login-error').textContent = result.errors.join(' ');
+    if (!result.ok) return;
+    form.reset();
+    state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
+    saveState(); renderAll();
+    navigateTo({ view: 'profile', catalogMode, modal: null });
+    toast(`Bentornato, ${result.user.name}!`);
+  } catch (error) {
+    // Qualsiasi guasto imprevisto diventa un esito visibile, con il
+    // dettaglio tecnico: la schermata non resta mai muta.
+    $('#login-error').textContent = `Accesso non riuscito: riprova. Dettaglio tecnico: ${error?.message || error}`;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = label; }
+  }
 });
 
 $('#register-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.currentTarget));
-  const country = COUNTRIES.find(c => normalize(c.name) === normalize(data.country));
-  const result = await accountService.register({ ...data, country: country?.name || data.country });
-  $('#register-error').textContent = result.errors.join(' ');
-  if (!result.ok) return;
-  event.currentTarget.reset();
-  state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
-  saveState(); renderAll();
-  navigateTo({ view: 'profile', catalogMode, modal: null });
-  toast(`Account creato: benvenuto, ${result.user.name}!`);
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const label = button ? button.textContent : '';
+  if (button) { button.disabled = true; button.textContent = 'Registrazione in corso…'; }
+  $('#register-error').textContent = '';
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    const country = COUNTRIES.find(c => normalize(c.name) === normalize(data.country));
+    const result = await accountService.register({ ...data, country: country?.name || data.country });
+    $('#register-error').textContent = result.errors.join(' ');
+    if (!result.ok) return;
+    form.reset();
+    state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
+    saveState(); renderAll();
+    navigateTo({ view: 'profile', catalogMode, modal: null });
+    toast(`Account creato: benvenuto, ${result.user.name}!`);
+  } catch (error) {
+    $('#register-error').textContent = `Registrazione non riuscita: riprova. Dettaglio tecnico: ${error?.message || error}`;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = label; }
+  }
 });
 
 $('#live-form').addEventListener('submit', async event => {

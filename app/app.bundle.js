@@ -2972,6 +2972,32 @@ function createFirebaseAccountService(auth, db) {
     return snap && snap.exists ? fbPublicProfile(uid, snap.data()) : null;
   };
 
+  // Lettura del profilo PROTETTA (correzione del login «muto» del
+  // 2026-12-28): nella WebView la get() di Firestore può restare
+  // appesa senza risolvere né rifiutare; senza un limite di tempo
+  // login() non restituiva mai e la schermata restava ferma, senza
+  // errori e senza entrare. Qui la lettura ha un timeout: oltre il
+  // limite, o in caso di errore di lettura, si prosegue con il
+  // profilo ricavato dai dati Auth e l'accesso si conclude comunque.
+  const PROFILE_READ_TIMEOUT_MS = 9000;
+  const loadProfileSafe = async (uid, authUser) => {
+    let timer = null;
+    try {
+      const profile = await Promise.race([
+        loadProfile(uid),
+        new Promise(resolve => {
+          timer = setTimeout(() => resolve(null), PROFILE_READ_TIMEOUT_MS);
+          if (timer && typeof timer.unref === 'function') timer.unref();
+        })
+      ]);
+      return profile || fbPublicProfile(uid, null, authUser);
+    } catch {
+      return fbPublicProfile(uid, null, authUser);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
   const service = {
     async register(input) {
       const errors = validateRegistration(input);
@@ -3002,7 +3028,7 @@ function createFirebaseAccountService(auth, db) {
       try {
         const credential = await auth.signInWithEmailAndPassword(String(input.email).trim(), String(input.password));
         const user = credential.user;
-        cachedProfile = (await loadProfile(user.uid)) || fbPublicProfile(user.uid, null, user);
+        cachedProfile = await loadProfileSafe(user.uid, user);
         return { ok: true, errors: [], user: cachedProfile };
       } catch (error) { return { ok: false, errors: fbAuthError(error) }; }
     },
@@ -3097,8 +3123,12 @@ function createFirebaseAccountService(auth, db) {
     try {
       auth.onAuthStateChanged(async user => {
         if (user) {
-          try { cachedProfile = (await loadProfile(user.uid)) || fbPublicProfile(user.uid, null, user); }
-          catch { cachedProfile = fbPublicProfile(user.uid, null, user); }
+          // Stessa protezione del login: il ripristino sessione NON
+          // deve restare appeso alla lettura del profilo; le
+          // schermate vanno avvisate comunque (markSessionReady e
+          // listener qui sotto girano solo quando questa attesa
+          // si chiude).
+          cachedProfile = await loadProfileSafe(user.uid, user);
         } else {
           cachedProfile = null;
         }
@@ -9395,29 +9425,55 @@ $('#go-login')?.addEventListener('click', () => navigateTo({ view: 'login', cata
 
 $('#login-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.currentTarget));
-  const result = await accountService.login(data);
-  $('#login-error').textContent = result.errors.join(' ');
-  if (!result.ok) return;
-  event.currentTarget.reset();
-  state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
-  saveState(); renderAll();
-  navigateTo({ view: 'profile', catalogMode, modal: null });
-  toast(`Bentornato, ${result.user.name}!`);
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const label = button ? button.textContent : '';
+  // Stato di attesa visibile e pulsante bloccato durante l'accesso:
+  // mai più un tocco che «non dice niente» (blocco del 2026-12-28).
+  if (button) { button.disabled = true; button.textContent = 'Accesso in corso…'; }
+  $('#login-error').textContent = '';
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    const result = await accountService.login(data);
+    $('#login-error').textContent = result.errors.join(' ');
+    if (!result.ok) return;
+    form.reset();
+    state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
+    saveState(); renderAll();
+    navigateTo({ view: 'profile', catalogMode, modal: null });
+    toast(`Bentornato, ${result.user.name}!`);
+  } catch (error) {
+    // Qualsiasi guasto imprevisto diventa un esito visibile, con il
+    // dettaglio tecnico: la schermata non resta mai muta.
+    $('#login-error').textContent = `Accesso non riuscito: riprova. Dettaglio tecnico: ${error?.message || error}`;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = label; }
+  }
 });
 
 $('#register-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.currentTarget));
-  const country = COUNTRIES.find(c => normalize(c.name) === normalize(data.country));
-  const result = await accountService.register({ ...data, country: country?.name || data.country });
-  $('#register-error').textContent = result.errors.join(' ');
-  if (!result.ok) return;
-  event.currentTarget.reset();
-  state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
-  saveState(); renderAll();
-  navigateTo({ view: 'profile', catalogMode, modal: null });
-  toast(`Account creato: benvenuto, ${result.user.name}!`);
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const label = button ? button.textContent : '';
+  if (button) { button.disabled = true; button.textContent = 'Registrazione in corso…'; }
+  $('#register-error').textContent = '';
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    const country = COUNTRIES.find(c => normalize(c.name) === normalize(data.country));
+    const result = await accountService.register({ ...data, country: country?.name || data.country });
+    $('#register-error').textContent = result.errors.join(' ');
+    if (!result.ok) return;
+    form.reset();
+    state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
+    saveState(); renderAll();
+    navigateTo({ view: 'profile', catalogMode, modal: null });
+    toast(`Account creato: benvenuto, ${result.user.name}!`);
+  } catch (error) {
+    $('#register-error').textContent = `Registrazione non riuscita: riprova. Dettaglio tecnico: ${error?.message || error}`;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = label; }
+  }
 });
 
 $('#live-form').addEventListener('submit', async event => {

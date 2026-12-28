@@ -148,6 +148,32 @@ export function createFirebaseAccountService(auth, db) {
     return snap && snap.exists ? fbPublicProfile(uid, snap.data()) : null;
   };
 
+  // Lettura del profilo PROTETTA (correzione del login «muto» del
+  // 2026-12-28): nella WebView la get() di Firestore può restare
+  // appesa senza risolvere né rifiutare; senza un limite di tempo
+  // login() non restituiva mai e la schermata restava ferma, senza
+  // errori e senza entrare. Qui la lettura ha un timeout: oltre il
+  // limite, o in caso di errore di lettura, si prosegue con il
+  // profilo ricavato dai dati Auth e l'accesso si conclude comunque.
+  const PROFILE_READ_TIMEOUT_MS = 9000;
+  const loadProfileSafe = async (uid, authUser) => {
+    let timer = null;
+    try {
+      const profile = await Promise.race([
+        loadProfile(uid),
+        new Promise(resolve => {
+          timer = setTimeout(() => resolve(null), PROFILE_READ_TIMEOUT_MS);
+          if (timer && typeof timer.unref === 'function') timer.unref();
+        })
+      ]);
+      return profile || fbPublicProfile(uid, null, authUser);
+    } catch {
+      return fbPublicProfile(uid, null, authUser);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
   const service = {
     async register(input) {
       const errors = validateRegistration(input);
@@ -178,7 +204,7 @@ export function createFirebaseAccountService(auth, db) {
       try {
         const credential = await auth.signInWithEmailAndPassword(String(input.email).trim(), String(input.password));
         const user = credential.user;
-        cachedProfile = (await loadProfile(user.uid)) || fbPublicProfile(user.uid, null, user);
+        cachedProfile = await loadProfileSafe(user.uid, user);
         return { ok: true, errors: [], user: cachedProfile };
       } catch (error) { return { ok: false, errors: fbAuthError(error) }; }
     },
@@ -273,8 +299,12 @@ export function createFirebaseAccountService(auth, db) {
     try {
       auth.onAuthStateChanged(async user => {
         if (user) {
-          try { cachedProfile = (await loadProfile(user.uid)) || fbPublicProfile(user.uid, null, user); }
-          catch { cachedProfile = fbPublicProfile(user.uid, null, user); }
+          // Stessa protezione del login: il ripristino sessione NON
+          // deve restare appeso alla lettura del profilo; le
+          // schermate vanno avvisate comunque (markSessionReady e
+          // listener qui sotto girano solo quando questa attesa
+          // si chiude).
+          cachedProfile = await loadProfileSafe(user.uid, user);
         } else {
           cachedProfile = null;
         }
