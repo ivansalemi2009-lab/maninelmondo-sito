@@ -1796,8 +1796,11 @@ function worldCoordsForProfile(person) {
 }
 
 // Raggruppa i lavoratori per posizione sulla mappa: un segnaposto per
-// città/Paese, con conteggio e nomi. Restituisce [{x, y, count, label,
-// names}] ordinati per conteggio decrescente.
+// città/Paese, con conteggio e nomi. Restituisce [{key, x, y, count,
+// place, label, names, people}] ordinati per conteggio decrescente:
+// `key` identifica la zona (coordinate proiettate) e `people` tiene i
+// profili della zona, per il riquadro di dettaglio al tocco sul
+// segnaposto (release 1.2.6).
 function worldMapMarkers(people) {
   const groups = new Map();
   for (const person of people || []) {
@@ -1806,14 +1809,33 @@ function worldMapMarkers(people) {
     const [x, y] = projectWorldPoint(coords[0], coords[1]);
     const key = `${x},${y}`;
     const place = [person.city, person.country].filter(Boolean).join(', ');
-    const group = groups.get(key) || { x, y, count: 0, place, names: [] };
+    const group = groups.get(key) || { key, x, y, count: 0, place, names: [], people: [] };
     group.count += 1;
     if (person.name) group.names.push(person.name);
+    group.people.push(person);
     groups.set(key, group);
   }
   return [...groups.values()]
     .map(g => ({ ...g, label: g.place ? `${g.count} · ${g.place}` : String(g.count) }))
     .sort((a, b) => b.count - a.count);
+}
+
+// Selezione del segnaposto sulla Mappa dei Mestieri: toccare un
+// segnaposto lo seleziona, toccare di nuovo lo stesso lo deseleziona
+// (il dettaglio si chiude e torna l'elenco completo). Funzione pura,
+// usata dal gestore di tocco/click in app.js.
+function toggleWorldMapSelection(selectedKey, tappedKey) {
+  if (!tappedKey) return selectedKey || null;
+  return selectedKey === tappedKey ? null : tappedKey;
+}
+
+// Profili della zona di un segnaposto: [] se la chiave non è tra i
+// segnaposto correnti (per esempio la ricerca l'ha filtrata via: in
+// quel caso il dettaglio va chiuso).
+function worldMapZonePeople(markers, key) {
+  if (!key) return [];
+  const marker = (markers || []).find(m => m.key === key);
+  return marker ? marker.people : [];
 }
 
 ;
@@ -2034,7 +2056,39 @@ const DATA_COLLECTIONS = ['profiles', 'jobPosts', 'marketItems', 'reviews', 'mes
   // Completamento 2026-12-28: risultati dei mini-giochi dei Mestieri
   // (punti classifica), regali virtuali delle dirette e registro
   // monete del portafoglio interno.
-  'gameResults', 'gifts', 'coinLedger'];
+  'gameResults', 'gifts', 'coinLedger',
+  // Sfide tra persone ai giochi (release 1.2.6): sfide asincrone
+  // con sfidante, sfidato, gioco, mestiere e punteggi.
+  'gameChallenges',
+  // Video generati con AI (release 1.3.0): richieste degli utenti
+  // con tipo, livello, durata, costo in monete e stato.
+  'aiVideos',
+  // Chat private e videochiamate (release 1.3.0): conversazioni a
+  // due partecipanti (i messaggi vivono nella sottocollezione
+  // conversations/{id}/messages, vedi CHAT_MESSAGES_PATTERN) e
+  // chiamate uno-a-uno con stato e motivo di chiusura.
+  'conversations', 'calls',
+  // Mani nel Mondo Shop (blocco E, release 1.3.0): prodotti dei
+  // commercianti e aste in diretta (le offerte vivono nella
+  // sottocollezione liveAuctions/{id}/bids).
+  'liveProducts', 'liveAuctions',
+  // Pagamenti veloci Stripe Connect (blocco F): ordini Shop con
+  // commissione piattaforma 6%, stato e scadenza di pagamento.
+  'orders'];
+
+// I messaggi di una conversazione privata stanno nella
+// sottocollezione Firestore conversations/{id}/messages: il nome
+// della collezione è dinamico e gli adapter (locale e Firestore)
+// lo riconoscono da questo schema.
+const CHAT_MESSAGES_PATTERN = /^conversations\/[^/]+\/messages$/;
+function isChatMessagesCollection(name) {
+  return typeof name === 'string' && CHAT_MESSAGES_PATTERN.test(name);
+}
+
+const AUCTION_BIDS_PATTERN = /^liveAuctions\/[^/]+\/bids$/;
+function isAuctionBidsCollection(name) {
+  return typeof name === 'string' && AUCTION_BIDS_PATTERN.test(name);
+}
 
 function dataRandomHex(bytes) {
   const size = bytes || 6;
@@ -2314,7 +2368,7 @@ function validatePhotoVote(input) {
 // punteggio per partita. I punti veri li calcola il servizio Novità
 // (src/novita.js, GAME_DEFS): qui il validatore fa da seconda rete,
 // così un punteggio gonfiato non entra nell'archivio.
-const GAME_RESULT_LIMITS = { 'indovina-mestiere': 5, 'quiz-lampo': 8, 'memoria-attrezzi': 6, 'vero-o-falso': 6, 'ordine-fasi': 5, 'attrezzo-giusto': 5, 'mestiere-attrezzo': 5, 'mestiere-quiz': 5, 'mestiere-sicurezza': 6, 'mestiere-fasi': 5 };
+const GAME_RESULT_LIMITS = { 'indovina-mestiere': 5, 'quiz-lampo': 8, 'memoria-attrezzi': 6, 'vero-o-falso': 6, 'ordine-fasi': 5, 'attrezzo-giusto': 5, 'mestiere-attrezzo': 5, 'mestiere-quiz': 5, 'mestiere-sicurezza': 6, 'mestiere-fasi': 5, 'acchiappa-attrezzi': 30, 'riflessi-cantiere': 20, 'smista-velocita': 30, 'schiva-pericoli': 30, 'sequenza-attrezzi': 20, 'fasi-velocita': 30, 'pesca-attrezzi': 30, 'centra-bersaglio': 24, 'trova-intruso': 16, 'conta-attrezzi': 12, 'memoria-tempo': 12, 'percorso-sicuro': 30, 'ruota-attrezzi': 18, 'bilancia-carico': 20, 'abbina-mestiere': 10, 'completa-parola': 16, 'caccia-attrezzi': 30, 'impila-colli': 30, 'spunta-attrezzo': 30, 'memoria-flash': 20, 'coppie-attrezzo-uso': 12, 'e-del-mestiere': 12, 'fase-mancante': 12, 'sicurezza-lampo': 16 };
 
 function validateGameResult(input) {
   const data = input && typeof input === 'object' ? input : {};
@@ -2327,6 +2381,123 @@ function validateGameResult(input) {
   if (!Number.isInteger(score) || score < 0 || (limit && score > limit)) errors.push('Punteggio della partita non valido.');
   const points = Number(data.points);
   if (!Number.isInteger(points) || points < 0 || (limit && points > limit)) errors.push('Punti della partita non validi.');
+  return errors;
+}
+
+// Sfide tra persone ai giochi (release 1.2.6): collezione
+// «gameChallenges» (distinta da «challenges», che è la funzione
+// Novità «Sfida tra Nazioni»). Forma del record: sfidante e sfidato
+// (id e nome), gioco, mestiere scelto, punteggio dello sfidante,
+// punteggio dello sfidato (null finché non gioca) e stato
+// ('in-attesa' | 'completata'). Niente auto-sfide; punteggi interi
+// entro il tetto del gioco.
+function validateGameChallenge(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'challengerId', 'Manca lo sfidante.', errors);
+  novitaRequired(data, 'challengerName', 'Manca il nome dello sfidante.', errors);
+  novitaRequired(data, 'opponentId', 'Manca la persona sfidata.', errors);
+  novitaRequired(data, 'opponentName', 'Manca il nome della persona sfidata.', errors);
+  if (data.challengerId && data.opponentId && String(data.challengerId) === String(data.opponentId)) {
+    errors.push('Non puoi sfidare te stesso.');
+  }
+  const limit = GAME_RESULT_LIMITS[String(data.game || '')];
+  if (!limit) errors.push('Gioco della sfida non riconosciuto.');
+  const challengerScore = Number(data.challengerScore);
+  if (data.challengerScore === null || data.challengerScore === undefined || data.challengerScore === ''
+    || !Number.isInteger(challengerScore) || challengerScore < 0 || (limit && challengerScore > limit)) {
+    errors.push('Punteggio dello sfidante non valido.');
+  }
+  const status = String(data.status || '');
+  if (!['in-attesa', 'completata'].includes(status)) errors.push('Stato della sfida non valido.');
+  if (status === 'completata') {
+    const opponentScore = Number(data.opponentScore);
+    if (data.opponentScore === null || data.opponentScore === undefined || data.opponentScore === ''
+      || !Number.isInteger(opponentScore) || opponentScore < 0 || (limit && opponentScore > limit)) {
+      errors.push('Punteggio dello sfidato non valido.');
+    }
+  } else if (data.opponentScore !== null && data.opponentScore !== undefined) {
+    errors.push('La sfida in attesa non può avere il punteggio dello sfidato.');
+  }
+  if (data.trade !== undefined && String(data.trade).length > 80) errors.push('Mestiere della sfida troppo lungo.');
+  return errors;
+}
+
+// Video AI (release 1.3.0): la richiesta di generazione di un
+// utente. Stati ammessi: 'in-coda', 'in-generazione', 'pronto',
+// 'fallito'. Il costo deve essere uno dei prezzi ufficiali
+// (livello × durata): 50/100 (base), 100/200 (Veo Lite),
+// 1500 (premium, 2 clip). Durate vendute: 10, 20 e ~16 secondi.
+const AI_VIDEO_COSTS = [50, 100, 200, 1500];
+function validateAiVideo(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'userId', 'Manca l’utente del video AI.', errors);
+  if (!['testo', 'foto'].includes(String(data.kind || ''))) errors.push('Tipo di video AI non valido: testo oppure foto.');
+  if (!['base', 'lite', 'premium'].includes(String(data.tier || ''))) errors.push('Livello del video AI non valido.');
+  if (![10, 16, 20].includes(Number(data.durationSeconds))) errors.push('Durata del video AI non valida: 10, 20 o circa 16 secondi.');
+  if (!AI_VIDEO_COSTS.includes(Number(data.cost))) errors.push('Costo in monete del video AI non valido.');
+  if (!['in-coda', 'in-generazione', 'pronto', 'fallito'].includes(String(data.status || ''))) errors.push('Stato del video AI non valido.');
+  if (String(data.prompt ?? '').length > 500) errors.push('Descrizione del video AI troppo lunga.');
+  if (data.status === 'pronto' && !String(data.videoUrl || '').trim()) errors.push('Video pronto senza indirizzo del file.');
+  return errors;
+}
+
+// Chat private uno-a-uno (release 1.3.0): una conversazione ha
+// ESATTAMENTE due partecipanti diversi; i nomi visualizzati sono
+// una copia comoda per l'elenco. I contatori «non letti» sono una
+// mappa {uid: numero} con valori interi non negativi.
+function validateConversation(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  const participants = Array.isArray(data.participants) ? data.participants.map(String) : [];
+  if (participants.length !== 2 || participants.some(p => !p.trim())) {
+    errors.push('La conversazione deve avere esattamente due partecipanti.');
+  } else if (participants[0] === participants[1]) {
+    errors.push('I due partecipanti devono essere persone diverse.');
+  }
+  if (String(data.lastMessageText ?? '').length > 300) errors.push('Anteprima dell’ultimo messaggio troppo lunga.');
+  if (data.unreadCounts !== undefined) {
+    const counts = data.unreadCounts && typeof data.unreadCounts === 'object' ? data.unreadCounts : null;
+    if (!counts || Object.values(counts).some(v => !Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 100000)) {
+      errors.push('Contatori dei messaggi non letti non validi.');
+    }
+  }
+  return errors;
+}
+
+// Messaggio di chat privata: solo testo, con tetto di lunghezza.
+const CHAT_MESSAGE_MAX = 1000;
+function validateChatMessage(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'senderId', 'Manca il mittente del messaggio.', errors);
+  const text = String(data.text ?? '');
+  if (!text.trim()) errors.push('Il messaggio è vuoto.');
+  if (text.length > CHAT_MESSAGE_MAX) errors.push(`Messaggio troppo lungo: massimo ${CHAT_MESSAGE_MAX} caratteri.`);
+  return errors;
+}
+
+// Videochiamata uno-a-uno (release 1.3.0): chiamante e chiamato
+// diversi, canale dedicato, stato tra quelli previsti; da chiusa
+// il motivo è obbligatorio e tra quelli previsti.
+const CALL_STATUSES = ['chiamata', 'in-corso', 'chiusa'];
+const CALL_END_REASONS = ['rifiutata', 'nessuna-risposta', 'terminata', 'annullata'];
+function validateCall(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'callerId', 'Manca chi chiama.', errors);
+  novitaRequired(data, 'calleeId', 'Manca chi riceve la chiamata.', errors);
+  if (data.callerId && data.calleeId && String(data.callerId) === String(data.calleeId)) {
+    errors.push('Non puoi videochiamare te stesso.');
+  }
+  novitaRequired(data, 'channel', 'Manca il canale della chiamata.', errors);
+  if (String(data.channel ?? '').length > 120) errors.push('Nome del canale troppo lungo.');
+  const status = String(data.status || '');
+  if (!CALL_STATUSES.includes(status)) errors.push('Stato della chiamata non valido.');
+  if (status === 'chiusa' && !CALL_END_REASONS.includes(String(data.endReason || ''))) {
+    errors.push('Motivo di chiusura della chiamata non valido.');
+  }
   return errors;
 }
 
@@ -2356,14 +2527,89 @@ function validateCoinEntry(input) {
   novitaRequired(data, 'userId', 'Manca il proprietario delle monete.', errors);
   const delta = Number(data.delta);
   if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1000000) errors.push('Movimento monete non valido.');
-  const reasons = ['bonus-benvenuto', 'acquisto', 'regalo-inviato', 'regalo-ricevuto'];
+  const reasons = ['bonus-benvenuto', 'acquisto', 'regalo-inviato', 'regalo-ricevuto', 'ai-video', 'ai-rimborso'];
   if (!reasons.includes(String(data.reason || ''))) errors.push('Motivo del movimento monete non valido.');
+  return errors;
+}
+
+const SHOP_LIMITS = { businessName: 120, productName: 80, productDescription: 300, priceCentsMax: 100000000, shippingCentsMax: 99999, photoUrl: 600 };
+const AUCTION_DURATIONS_SEC = [60, 120, 300];
+const AUCTION_MODES = ['fissa', 'prolungata'];
+const AUCTION_STATUSES = ['aperta', 'chiusa'];
+const AUCTION_OUTCOMES = ['venduta', 'riserva-non-raggiunta', 'nessuna-offerta'];
+
+function validateLiveProduct(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.ownerId ?? '').trim()) errors.push('Prodotto senza venditore.');
+  if (!String(data.name ?? '').trim()) errors.push('Dai un nome al prodotto.');
+  if (String(data.name ?? '').length > SHOP_LIMITS.productName) errors.push(`Nome prodotto troppo lungo: massimo ${SHOP_LIMITS.productName} caratteri.`);
+  if (!Number.isInteger(data.priceCents) || data.priceCents <= 0 || data.priceCents > SHOP_LIMITS.priceCentsMax) errors.push('Prezzo del prodotto non valido (in centesimi, maggiore di zero).');
+  if (!Number.isInteger(data.shippingCents) || data.shippingCents < 0 || data.shippingCents > SHOP_LIMITS.shippingCentsMax) errors.push('Spedizione non valida: da 0,00 € (gratuita) a 999,99 €.');
+  if (String(data.description ?? '').length > SHOP_LIMITS.productDescription) errors.push(`Descrizione troppo lunga: massimo ${SHOP_LIMITS.productDescription} caratteri.`);
+  if (data.photoUrl !== undefined && data.photoUrl !== '' && (typeof data.photoUrl !== 'string' || data.photoUrl.length > SHOP_LIMITS.photoUrl || !/^https:\/\//.test(data.photoUrl))) errors.push('Foto del prodotto non valida (serve un indirizzo https).');
+  return errors;
+}
+
+function validateLiveAuction(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.sellerId ?? '').trim()) errors.push('Asta senza venditore.');
+  if (!String(data.liveId ?? '').trim()) errors.push('Asta senza diretta.');
+  if (!String(data.productId ?? '').trim()) errors.push('Asta senza prodotto.');
+  if (!String(data.productName ?? '').trim()) errors.push('Asta senza nome prodotto.');
+  if (!Number.isInteger(data.startPriceCents) || data.startPriceCents <= 0) errors.push('Prezzo di partenza non valido.');
+  if (!Number.isInteger(data.minRaiseCents) || data.minRaiseCents <= 0) errors.push('Rilancio minimo non valido.');
+  if (!Number.isInteger(data.shippingCents) || data.shippingCents < 0 || data.shippingCents > SHOP_LIMITS.shippingCentsMax) errors.push('Spedizione asta non valida.');
+  if (!AUCTION_DURATIONS_SEC.includes(data.durationSec)) errors.push('Durata asta non valida: 60, 120 o 300 secondi.');
+  if (!AUCTION_MODES.includes(data.mode)) errors.push('Tipo di asta non valido: fissa o prolungata.');
+  if (data.reserveCents !== undefined && data.reserveCents !== null && (!Number.isInteger(data.reserveCents) || data.reserveCents <= 0)) errors.push('Prezzo di riserva non valido.');
+  if (data.status !== undefined && !AUCTION_STATUSES.includes(data.status)) errors.push('Stato asta non valido.');
+  if (data.outcome !== undefined && data.outcome !== null && !AUCTION_OUTCOMES.includes(data.outcome)) errors.push('Esito asta non valido.');
+  if (data.highestBidCents !== undefined && data.highestBidCents !== null && (!Number.isInteger(data.highestBidCents) || data.highestBidCents <= 0)) errors.push('Migliore offerta non valida.');
+  return errors;
+}
+
+const ORDER_STATUSES = ['in-attesa', 'pagato', 'scaduto', 'spedito'];
+
+function validateOrder(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.buyerId ?? '').trim()) errors.push('Ordine senza compratore.');
+  if (!String(data.sellerId ?? '').trim()) errors.push('Ordine senza venditore.');
+  if (!String(data.productName ?? '').trim()) errors.push('Ordine senza prodotto.');
+  if (!Number.isInteger(data.priceCents) || data.priceCents <= 0) errors.push('Prezzo ordine non valido.');
+  if (!Number.isInteger(data.shippingCents) || data.shippingCents < 0 || data.shippingCents > SHOP_LIMITS.shippingCentsMax) errors.push('Spedizione ordine non valida.');
+  if (!Number.isInteger(data.feeCents) || data.feeCents < 0) errors.push('Commissione ordine non valida.');
+  if (!Number.isInteger(data.netCents) || data.netCents < 0) errors.push('Netto venditore non valido.');
+  if (data.status !== undefined && !ORDER_STATUSES.includes(data.status)) errors.push('Stato ordine non valido.');
+  return errors;
+}
+
+function validateAuctionBid(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.bidderId ?? '').trim()) errors.push('Offerta senza offerente.');
+  if (!Number.isInteger(data.amountCents) || data.amountCents <= 0) errors.push('Importo offerta non valido.');
   return errors;
 }
 
 const DATA_VALIDATORS = { jobPosts: validateJobPost, marketItems: validateMarketItem, reviews: validateReview, messages: validateMessage, follows: validateFollow, notifications: validateNotification, stories: validateStory,
   questions: validateQuestion, groups: validateGroup, shiftSwaps: validateShiftSwap, sosRequests: validateSosRequest, priceItems: validatePriceItem, colleagueSearches: validateColleagueSearch, mentorOffers: validateMentorOffer, nightPosts: validateNightPost, challenges: validateChallenge, radioPosts: validateRadioPost, lessons: validateLesson, familyStories: validateFamilyStory, fairEvents: validateFairEvent, beforeAfter: validateBeforeAfter, tricks: validateTrick, badges: validateBadge, referrals: validateReferral, photoVotes: validatePhotoVote,
-  gameResults: validateGameResult, gifts: validateGift, coinLedger: validateCoinEntry };
+  gameResults: validateGameResult, gifts: validateGift, coinLedger: validateCoinEntry, gameChallenges: validateGameChallenge, aiVideos: validateAiVideo,
+  conversations: validateConversation, calls: validateCall, liveProducts: validateLiveProduct, liveAuctions: validateLiveAuction, orders: validateOrder };
+
+// Validatore per nome di collezione, anche per i nomi dinamici
+// delle sottocollezioni (messaggi delle conversazioni private).
+function dataValidatorFor(name) {
+  if (DATA_VALIDATORS[name]) return DATA_VALIDATORS[name];
+  if (isChatMessagesCollection(name)) return validateChatMessage;
+  if (isAuctionBidsCollection(name)) return validateAuctionBid;
+  return null;
+}
+function isKnownCollection(name) {
+  return DATA_COLLECTIONS.includes(name) || isChatMessagesCollection(name) || isAuctionBidsCollection(name);
+}
 
 function sanitizeDataStore(value) {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -2371,6 +2617,14 @@ function sanitizeDataStore(value) {
   for (const name of DATA_COLLECTIONS) {
     const items = Array.isArray(source[name]) ? source[name] : [];
     clean[name] = items.filter(item => item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string' && item.id);
+  }
+  // Sottocollezioni dinamiche (messaggi delle chat private): si
+  // conservano le chiavi riconosciute dallo schema dedicato.
+  for (const name of Object.keys(source)) {
+    if (isChatMessagesCollection(name) || isAuctionBidsCollection(name)) {
+      const items = Array.isArray(source[name]) ? source[name] : [];
+      clean[name] = items.filter(item => item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string' && item.id);
+    }
   }
   return clean;
 }
@@ -2386,50 +2640,55 @@ function createDataStore(storage) {
     catch { return sanitizeDataStore({}); }
   };
   const save = data => backend.setItem(DATA_STORAGE_KEY, JSON.stringify(data));
-  const checkCollection = name => { if (!DATA_COLLECTIONS.includes(name)) throw new Error(`Collezione sconosciuta: ${name}`); };
+  const checkCollection = name => { if (!isKnownCollection(name)) throw new Error(`Collezione sconosciuta: ${name}`); };
+  const rows = (data, collection) => {
+    if (!Array.isArray(data[collection])) data[collection] = [];
+    return data[collection];
+  };
 
   return {
     collections: [...DATA_COLLECTIONS],
 
     insert(collection, record) {
       checkCollection(collection);
-      const validator = DATA_VALIDATORS[collection];
+      const validator = dataValidatorFor(collection);
       const errors = validator ? validator(record) : [];
       if (errors.length) return { ok: false, errors };
       const data = load();
       const now = new Date().toISOString();
       const item = { ...(record || {}), id: (record && typeof record.id === 'string' && record.id) || dataId(collection), createdAt: (record && record.createdAt) || now, updatedAt: now };
-      data[collection].unshift(item);
+      rows(data, collection).unshift(item);
       save(data);
       return { ok: true, errors: [], item };
     },
 
     getById(collection, id) {
       checkCollection(collection);
-      return load()[collection].find(item => item.id === id) || null;
+      return (load()[collection] || []).find(item => item.id === id) || null;
     },
 
     list(collection) {
       checkCollection(collection);
-      return [...load()[collection]];
+      return [...(load()[collection] || [])];
     },
 
     query(collection, predicate) {
       checkCollection(collection);
-      const items = load()[collection];
+      const items = load()[collection] || [];
       return typeof predicate === 'function' ? items.filter(predicate) : [...items];
     },
 
     update(collection, id, patch) {
       checkCollection(collection);
       const data = load();
-      const index = data[collection].findIndex(item => item.id === id);
+      const items = rows(data, collection);
+      const index = items.findIndex(item => item.id === id);
       if (index < 0) return { ok: false, errors: ['Elemento non trovato.'] };
-      const next = { ...data[collection][index], ...(patch || {}), id, updatedAt: new Date().toISOString() };
-      const validator = DATA_VALIDATORS[collection];
+      const next = { ...items[index], ...(patch || {}), id, updatedAt: new Date().toISOString() };
+      const validator = dataValidatorFor(collection);
       const errors = validator ? validator(next) : [];
       if (errors.length) return { ok: false, errors };
-      data[collection][index] = next;
+      items[index] = next;
       save(data);
       return { ok: true, errors: [], item: next };
     },
@@ -2437,8 +2696,8 @@ function createDataStore(storage) {
     remove(collection, id) {
       checkCollection(collection);
       const data = load();
-      const before = data[collection].length;
-      data[collection] = data[collection].filter(item => item.id !== id);
+      const before = (data[collection] || []).length;
+      data[collection] = (data[collection] || []).filter(item => item.id !== id);
       if (data[collection].length === before) return { ok: false, errors: ['Elemento non trovato.'] };
       save(data);
       return { ok: true, errors: [] };
@@ -2446,7 +2705,7 @@ function createDataStore(storage) {
 
     count(collection) {
       checkCollection(collection);
-      return load()[collection].length;
+      return (load()[collection] || []).length;
     },
 
     clearAll() {
@@ -2561,6 +2820,21 @@ function validateLogin(input) {
   return errors;
 }
 
+// Controllo di formato della partita IVA italiana (11 cifre con
+// cifra di controllo): duplicato minimo locale per non creare
+// cicli di importazione col modulo Shop.
+function accountIsValidVat(value) {
+  const vat = String(value ?? '').replace(/\s+/g, '');
+  if (!/^\d{11}$/.test(vat)) return false;
+  let total = 0;
+  for (let i = 0; i < 10; i++) {
+    const digit = Number(vat[i]);
+    if (i % 2 === 0) total += digit;
+    else { const doubled = digit * 2; total += doubled > 9 ? doubled - 9 : doubled; }
+  }
+  return (10 - (total % 10)) % 10 === Number(vat[10]);
+}
+
 function validateProfileUpdate(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
@@ -2569,17 +2843,23 @@ function validateProfileUpdate(input) {
   if (String(data.occupation ?? '').length > ACCOUNT_LIMITS.occupation) errors.push(`Mestiere troppo lungo: massimo ${ACCOUNT_LIMITS.occupation} caratteri.`);
   if (String(data.country ?? '').length > ACCOUNT_LIMITS.country) errors.push(`Paese troppo lungo: massimo ${ACCOUNT_LIMITS.country} caratteri.`);
   if (String(data.bio ?? '').length > ACCOUNT_LIMITS.bio) errors.push(`Presentazione troppo lunga: massimo ${ACCOUNT_LIMITS.bio} caratteri.`);
+  if (data.sellerBusinessName !== undefined && String(data.sellerBusinessName).length > 120) errors.push('Ragione sociale troppo lunga: massimo 120 caratteri.');
+  if (data.sellerVat !== undefined && String(data.sellerVat).trim() && !accountIsValidVat(data.sellerVat)) errors.push('Partita IVA non valida: servono 11 cifre con cifra di controllo corretta.');
+  if (data.sellerPlan !== undefined && !['', 'lancio_gratuito'].includes(data.sellerPlan)) errors.push('Piano commerciante non valido.');
+  if (data.sellerActive !== undefined && typeof data.sellerActive !== 'boolean') errors.push('Stato commerciante non valido.');
+  if (data.stripeAccountId !== undefined && String(data.stripeAccountId).length > 100) errors.push('Account Stripe non valido.');
+  if (data.stripeOnboarded !== undefined && typeof data.stripeOnboarded !== 'boolean') errors.push('Stato pagamenti Stripe non valido.');
   return errors;
 }
 
 function accountCleanUser(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const strings = {};
-  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt']) {
+  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
     if (typeof raw[key] === 'string') strings[key] = raw[key];
   }
   if (!strings.id || !strings.email || !strings.passwordHash || !strings.salt) return null;
-  return { bio: '', occupation: '', country: '', ...strings };
+  return { bio: '', occupation: '', country: '', sellerBusinessName: '', sellerVat: '', sellerPlan: '', stripeAccountId: '', ...strings, sellerActive: raw.sellerActive === true, stripeOnboarded: raw.stripeOnboarded === true };
 }
 
 function sanitizeAccountStore(value) {
@@ -2601,6 +2881,12 @@ function publicAccountUser(user) {
     occupation: user.occupation || '',
     country: user.country || '',
     bio: user.bio || '',
+    sellerActive: user.sellerActive === true,
+    sellerBusinessName: user.sellerBusinessName || '',
+    sellerVat: user.sellerVat || '',
+    sellerPlan: user.sellerPlan || '',
+    stripeAccountId: user.stripeAccountId || '',
+    stripeOnboarded: user.stripeOnboarded === true,
     createdAt: user.createdAt || '',
     updatedAt: user.updatedAt || ''
   };
@@ -2676,9 +2962,11 @@ function createAccountService(storage = accountDefaultStorage()) {
       const store = load();
       const user = sessionUser(store);
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
-      for (const key of ['name', 'occupation', 'country', 'bio']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
         if (patch[key] !== undefined) user[key] = String(patch[key]).trim();
       }
+      if (patch.sellerActive !== undefined) user.sellerActive = patch.sellerActive === true;
+      if (patch.stripeOnboarded !== undefined) user.stripeOnboarded = patch.stripeOnboarded === true;
       user.updatedAt = new Date().toISOString();
       save(store);
       return { ok: true, errors: [], user: publicAccountUser(user) };
@@ -3150,6 +3438,8 @@ function validateLive(input) {
   if (String(data.title ?? '').length > 90) errors.push('Titolo troppo lungo: massimo 90 caratteri.');
   if (!String(data.hostName ?? '').trim()) errors.push('Indica chi tiene la diretta.');
   if (data.state !== undefined && !LIVE_STATES.includes(data.state)) errors.push('Stato diretta non valido.');
+  if (data.isSaleLive !== undefined && typeof data.isSaleLive !== 'boolean') errors.push('Tipo di diretta non valido.');
+  if (data.showcaseProductId !== undefined && (typeof data.showcaseProductId !== 'string' || data.showcaseProductId.length > 200)) errors.push('Prodotto in vetrina non valido.');
   return errors;
 }
 
@@ -3355,7 +3645,7 @@ function createGiftService(dataStore) {
       if (!pack) return { ok: false, active: false, errors: ['Pacchetto monete non riconosciuto.'] };
       const bridge = billingBridge || (typeof globalThis !== 'undefined' ? globalThis.ManiPlayBilling : null);
       if (!bridge || typeof bridge.purchase !== 'function') {
-        return { ok: false, active: false, errors: ['Gli acquisti di monete non sono ancora attivi: manca il collegamento con Google Play Billing.'] };
+        return { ok: false, active: false, errors: ['Gli acquisti di monete non sono ancora attivi: saranno disponibili nell’app Android.'] };
       }
       const result = await bridge.purchase(pack.productId);
       if (!result || result.ok !== true) {
@@ -3430,6 +3720,19 @@ function loadAgoraSdk(doc = agoraDefaultDocument()) {
     script.onerror = () => resolve(null);
     (doc.head || doc.documentElement).appendChild(script);
   }).catch(() => null);
+}
+
+// Errori di accesso a telecamera/microfono (permesso negato dal
+// browser, oppure dispositivi non disponibili): vanno distinti dagli
+// altri guasti di connessione, perché per l'utente il rimedio è
+// diverso (autorizzare i permessi nelle impostazioni del browser,
+// non «riprovare e basta»). Restituisce il motivo di ripiego
+// specifico, oppure null se l'errore non riguarda i media — 1.2.6.
+function agoraMediaErrorReason(error) {
+  const text = `${error?.name || ''} ${error?.code || ''} ${error?.message || ''}`;
+  if (/notallowed|permission|denied/i.test(text)) return 'permessi-camera-microfono-negati';
+  if (/notsupported|not supported|can_not_get_media|mediastream|getusermedia|notfound|no device/i.test(text)) return 'camera-microfono-non-disponibili';
+  return null;
 }
 
 // Nome del canale di una diretta: quello fissato in configurazione,
@@ -3556,8 +3859,18 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
       joined.uid = await client.join(cfg.appId, channel, tokenResult.token, uid);
       if (role === 'host') {
         // Conduttore: pubblica microfono e telecamera nel canale.
-        joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
-        joined.localVideoTrack = await sdk.createCameraVideoTrack();
+        // Se il browser nega i permessi (o non ha i dispositivi), il
+        // ripiego dichiara il motivo specifico: la schermata lo
+        // mostra all'utente, mai un fallimento muto — 1.2.6.
+        try {
+          joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
+          joined.localVideoTrack = await sdk.createCameraVideoTrack();
+        } catch (trackError) {
+          const reason = agoraMediaErrorReason(trackError);
+          await closeTracks(joined);
+          try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
+          return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+        }
         if (joinOptions.localElement && joined.localVideoTrack) {
           try { joined.localVideoTrack.play(joinOptions.localElement); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
         }
@@ -3598,6 +3911,18 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
     },
 
     getVideoFilter() { return videoFilterCss; },
+
+    // Microfono e camera locali (videochiamate uno-a-uno, 1.3.0):
+    // spegnere/riaccendere la traccia pubblicata nel canale.
+    async setLocalAudioEnabled(enabled) {
+      if (!session?.localAudioTrack || typeof session.localAudioTrack.setEnabled !== 'function') return false;
+      try { await session.localAudioTrack.setEnabled(Boolean(enabled)); return true; } catch { return false; }
+    },
+
+    async setLocalVideoEnabled(enabled) {
+      if (!session?.localVideoTrack || typeof session.localVideoTrack.setEnabled !== 'function') return false;
+      try { await session.localVideoTrack.setEnabled(Boolean(enabled)); return true; } catch { return false; }
+    },
 
     // Mostra (o rimostra) l'anteprima della telecamera del
     // conduttore nell'elemento dato, col filtro corrente applicato.
@@ -3660,6 +3985,8 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
         state: 'programmata',
+        isSaleLive: input.isSaleLive === true,
+        showcaseProductId: '',
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -3691,7 +4018,10 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
           read: false
         });
       }
-      return { ok: true, errors: [], item: live, notificationsSent: followers.length };
+      // streamMode e streamFallback viaggiano nel risultato: la
+      // schermata deve poter dire all'utente se è davvero in onda
+      // oppure se il video non è partito, e perché — 1.2.6.
+      return { ok: true, errors: [], item: live, notificationsSent: followers.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
     },
 
     async endLive(liveId) {
@@ -3967,7 +4297,22 @@ const initFirebase = async (config = FIREBASE_CONFIG, options = {}) => {
   if (!sdk || typeof sdk.initializeApp !== 'function') return null;
   try {
     const app = Array.isArray(sdk.apps) && sdk.apps.length ? sdk.app() : sdk.initializeApp(config);
-    return { app, auth: sdk.auth(), db: sdk.firestore() };
+    const auth = sdk.auth();
+    // Persistenza della sessione ESPLICITA (release 1.2.6, riscontro
+    // di Ivan: «l'app non mi memorizza email e password»). Il default
+    // dell'SDK web è già la persistenza locale, ma finché non era
+    // scritta nel codice non c'era garanzia su ogni ambiente
+    // (WebView Android compresa): qui si imposta LOCAL — la sessione
+    // resta sul dispositivo tra una chiusura e l'altra dell'app,
+    // finché l'utente non esce con «Esci». Le credenziali vere e
+    // proprie (email/password) le propone il browser/gestore
+    // password dopo un accesso riuscito, grazie ai campi
+    // autocomplete dei moduli; l'app non le salva mai da sé.
+    try {
+      const persistence = sdk.auth?.Auth?.Persistence?.LOCAL;
+      if (persistence && typeof auth.setPersistence === 'function') await auth.setPersistence(persistence);
+    } catch { /* persistenza non impostabile: l'SDK usa il suo default */ }
+    return { app, auth, db: sdk.firestore() };
   } catch { return null; }
 };
 
@@ -4004,6 +4349,12 @@ function fbPublicProfile(uid, data, authUser) {
     occupation: source.occupation || '',
     country: source.country || '',
     bio: source.bio || '',
+    sellerActive: source.sellerActive === true,
+    sellerBusinessName: source.sellerBusinessName || '',
+    sellerVat: source.sellerVat || '',
+    sellerPlan: source.sellerPlan || '',
+    stripeAccountId: source.stripeAccountId || '',
+    stripeOnboarded: source.stripeOnboarded === true,
     createdAt: source.createdAt || '',
     updatedAt: source.updatedAt || ''
   };
@@ -4100,9 +4451,11 @@ function createFirebaseAccountService(auth, db) {
       const user = authUser();
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
       const clean = {};
-      for (const key of ['name', 'occupation', 'country', 'bio']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
         if (patch[key] !== undefined) clean[key] = String(patch[key]).trim();
       }
+      if (patch.sellerActive !== undefined) clean.sellerActive = patch.sellerActive === true;
+      if (patch.stripeOnboarded !== undefined) clean.stripeOnboarded = patch.stripeOnboarded === true;
       clean.updatedAt = new Date().toISOString();
       try {
         await profiles().doc(user.uid).set(clean, { merge: true });
@@ -4217,8 +4570,27 @@ const FIRESTORE_VALIDATORS = {
   tricks: validateTrick,
   badges: validateBadge,
   referrals: validateReferral,
-  photoVotes: validatePhotoVote
+  photoVotes: validatePhotoVote,
+  gameResults: validateGameResult,
+  gifts: validateGift,
+  coinLedger: validateCoinEntry,
+  gameChallenges: validateGameChallenge,
+  aiVideos: validateAiVideo,
+  conversations: validateConversation,
+  calls: validateCall,
+  liveProducts: validateLiveProduct,
+  liveAuctions: validateLiveAuction,
+  orders: validateOrder
 };
+
+// Validatore per nome di collezione, anche per i nomi dinamici
+// delle sottocollezioni (messaggi delle conversazioni private).
+function firestoreValidatorFor(name) {
+  if (FIRESTORE_VALIDATORS[name]) return FIRESTORE_VALIDATORS[name];
+  if (isChatMessagesCollection(name)) return validateChatMessage;
+  if (isAuctionBidsCollection(name)) return validateAuctionBid;
+  return null;
+}
 
 function fbRandomHex(bytes) {
   const size = bytes || 6;
@@ -4235,7 +4607,7 @@ function fbRandomHex(bytes) {
 
 function createFirestoreDataStore(db) {
   if (!db) throw new Error('createFirestoreDataStore richiede Firestore.');
-  const checkCollection = name => { if (!DATA_COLLECTIONS.includes(name)) throw new Error(`Collezione sconosciuta: ${name}`); };
+  const checkCollection = name => { if (!isKnownCollection(name)) throw new Error(`Collezione sconosciuta: ${name}`); };
   const coll = name => db.collection(name);
   const docToItem = doc => ({ ...(typeof doc.data === 'function' ? doc.data() : {}), id: doc.id });
 
@@ -4253,7 +4625,7 @@ function createFirestoreDataStore(db) {
 
     async insert(collection, record) {
       checkCollection(collection);
-      const validator = FIRESTORE_VALIDATORS[collection];
+      const validator = firestoreValidatorFor(collection);
       const errors = validator ? validator(record) : [];
       if (errors.length) return { ok: false, errors };
       const now = new Date().toISOString();
@@ -4282,7 +4654,7 @@ function createFirestoreDataStore(db) {
       const snap = await coll(collection).doc(id).get();
       if (!snap || !snap.exists) return { ok: false, errors: ['Elemento non trovato.'] };
       const next = { ...docToItem(snap), ...(patch || {}), id, updatedAt: new Date().toISOString() };
-      const validator = FIRESTORE_VALIDATORS[collection];
+      const validator = firestoreValidatorFor(collection);
       const errors = validator ? validator(next) : [];
       if (errors.length) return { ok: false, errors };
       await coll(collection).doc(id).set(next);
@@ -6488,6 +6860,1342 @@ function tradeGameCoverage() {
 
 
 ;
+// ------------------------------------------------------------------
+// ACCHIAPPA GLI ATTREZZI — minigioco arcade vero (release 1.2.6,
+// richiesta di Ivan: «i giochi attuali sono quasi tutti quiz a
+// tocchi; manca un minigioco vero, giocabile, tipo videogioco»).
+// Motore PURO, niente DOM: gli attrezzi cadono dall'alto, il
+// giocatore muove la cassetta degli attrezzi in basso e deve
+// prendere gli attrezzi GIUSTI del mestiere scelto, evitando quelli
+// sbagliati e gli oggetti pericolosi. 60 secondi, 3 vite (oggetto
+// sbagliato o pericoloso preso = una vita in meno), 1 punto per
+// attrezzo giusto, caduta sempre più veloce col passare del tempo.
+// La schermata (app.js) disegna lo stato e inoltra tocchi e tasti;
+// qui vivono solo regole e fisica semplificata per posizione, così
+// tutto è collaudabile da test.
+// Coordinate in percentuale dell'area di gioco: x 0-100 da sinistra,
+// y 0-100 dall'alto; la cassetta sta in basso (zona di presa y>=92).
+// ------------------------------------------------------------------
+
+const ARCADE_DURATION_MS = 60000;
+const ARCADE_START_LIVES = 3;
+const ARCADE_CATCH_Y = 92;        // altezza (%) dove la cassetta prende gli oggetti
+const ARCADE_BASKET_HALF = 11;    // semilarghezza (%) della zona di presa
+const ARCADE_MAX_POINTS = 30;     // tetto punti per partita (1 punto a cattura giusta)
+const ARCADE_DANGERS = ['⚠️', '💣', '☠️', '🧨', '⚡'];
+
+// Velocità di caduta (% dell'altezza al secondo): cresce col tempo.
+function arcadeFallSpeed(state) {
+  const seconds = (state?.elapsedMs || 0) / 1000;
+  return 24 + seconds * 0.6;
+}
+
+// Intervallo tra un oggetto e il prossimo (ms): si accorcia col tempo.
+function arcadeSpawnEvery(state) {
+  const seconds = (state?.elapsedMs || 0) / 1000;
+  return Math.max(520, 950 - seconds * 7);
+}
+
+// Crea la partita. goods/wrongs: nomi degli attrezzi giusti (del
+// mestiere scelto) e sbagliati (di altri mestieri). rng iniettabile.
+function createArcadeGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const goodLabels = [...new Set((goods || []).map(String).filter(Boolean))];
+  const wrongLabels = [...new Set((wrongs || []).map(String).filter(Boolean))].filter(label => !goodLabels.includes(label));
+  return {
+    items: [],
+    basketX: 50,
+    lives: ARCADE_START_LIVES,
+    score: 0,
+    total: ARCADE_MAX_POINTS,
+    elapsedMs: 0,
+    durationMs: ARCADE_DURATION_MS,
+    spawnInMs: 250,
+    nextId: 1,
+    finished: false,
+    over: null, // 'tempo' | 'vite'
+    caughtGood: 0,
+    caughtBad: 0,
+    missed: 0,
+    pools: { goodLabels, wrongLabels },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+}
+
+// Muove la cassetta alla posizione x (%), tenendola dentro l'area.
+function arcadeMoveBasket(state, xPercent) {
+  if (!state || state.finished) return state;
+  const x = Number(xPercent);
+  if (Number.isFinite(x)) state.basketX = Math.max(6, Math.min(94, x));
+  return state;
+}
+
+function spawnItem(state) {
+  const rng = state.rng;
+  const roll = rng();
+  let kind = 'good';
+  if (roll >= 0.85) kind = 'danger';
+  else if (roll >= 0.55) kind = 'wrong';
+  if (kind === 'good' && !state.pools.goodLabels.length) kind = 'wrong';
+  if (kind === 'wrong' && !state.pools.wrongLabels.length) kind = 'good';
+  const label = kind === 'danger'
+    ? ARCADE_DANGERS[Math.floor(rng() * ARCADE_DANGERS.length)]
+    : (kind === 'good' ? state.pools.goodLabels : state.pools.wrongLabels)[Math.floor(rng() * (kind === 'good' ? state.pools.goodLabels : state.pools.wrongLabels).length)];
+  state.items.push({
+    id: state.nextId++,
+    kind,
+    label,
+    x: Math.round((8 + rng() * 84) * 10) / 10,
+    y: -6,
+    speedFactor: 0.9 + rng() * 0.25
+  });
+}
+
+// Avanza la partita di dtMs millisecondi: genera oggetti, li fa
+// cadere, risolve prese e cadute a terra, aggiorna tempo e vite.
+// Restituisce gli eventi del passo ({type:'good'|'bad', item}) per
+// i riscontri visivi della schermata.
+function arcadeStep(state, dtMs) {
+  const events = [];
+  if (!state || state.finished) return events;
+  const dt = Math.max(0, Math.min(100, Number(dtMs) || 0));
+  state.elapsedMs += dt;
+  state.spawnInMs -= dt;
+  if (state.spawnInMs <= 0) {
+    spawnItem(state);
+    state.spawnInMs = arcadeSpawnEvery(state);
+  }
+  const speed = arcadeFallSpeed(state);
+  const stillFalling = [];
+  for (const item of state.items) {
+    item.y += speed * item.speedFactor * (dt / 1000);
+    if (item.y >= ARCADE_CATCH_Y) {
+      const caught = Math.abs(item.x - state.basketX) <= ARCADE_BASKET_HALF;
+      if (caught) {
+        if (item.kind === 'good') {
+          state.score += 1;
+          state.caughtGood += 1;
+          events.push({ type: 'good', item });
+        } else {
+          state.lives -= 1;
+          state.caughtBad += 1;
+          events.push({ type: 'bad', item });
+        }
+        continue;
+      }
+      if (item.y > 106) { state.missed += 1; continue; }
+    }
+    stillFalling.push(item);
+  }
+  state.items = stillFalling;
+  if (state.lives <= 0) { state.lives = 0; state.finished = true; state.over = 'vite'; }
+  else if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return events;
+}
+
+// Secondi interi mancanti alla fine (per la barra del tempo).
+function arcadeSecondsLeft(state) {
+  return Math.max(0, Math.ceil(((state?.durationMs || 0) - (state?.elapsedMs || 0)) / 1000));
+}
+
+// ------------------------------------------------------------------
+// RIFLESSI DA CANTIERE — griglia 3×3 di attrezzi: il gioco nomina
+// l'attrezzo giusto del mestiere scelto e il giocatore deve toccare
+// proprio quello, in fretta, tra i distrattori. 10 manche; risposta
+// giusta veloce (entro 1,5 s) = 2 punti, giusta lenta = 1 punto;
+// tocco sbagliato = −3 secondi sul tempo della manche (5 s). Tetto
+// 20 punti. Motore puro: il tempo avanza solo con reflexTick.
+// ------------------------------------------------------------------
+const REFLEX_ROUNDS = 10;
+const REFLEX_ROUND_MS = 5000;
+const REFLEX_FAST_MS = 1500;
+const REFLEX_WRONG_PENALTY_MS = 3000;
+const REFLEX_MAX_POINTS = 20;
+
+function createReflexGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const state = {
+    cells: [], target: '', targetIndex: -1,
+    index: 0, total: REFLEX_ROUNDS, score: 0,
+    roundElapsedMs: 0, finished: false, hits: 0, misses: 0,
+    pools: { goodLabels: [...new Set((goods || []).map(String).filter(Boolean))], wrongLabels: [...new Set((wrongs || []).map(String).filter(Boolean))] },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  reflexDealRound(state);
+  return state;
+}
+
+function reflexDealRound(state) {
+  const rng = state.rng;
+  const goods = state.pools.goodLabels.length ? state.pools.goodLabels : ['Martello'];
+  const wrongs = state.pools.wrongLabels;
+  state.target = goods[Math.floor(rng() * goods.length)];
+  const pool = wrongs.filter(label => label !== state.target);
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const distractors = pool.slice(0, 8);
+  while (distractors.length < 8) distractors.push(goods[Math.floor(rng() * goods.length)]);
+  state.cells = [...distractors];
+  state.targetIndex = Math.floor(rng() * 9);
+  state.cells.splice(state.targetIndex, 0, state.target);
+  state.cells = state.cells.slice(0, 9);
+  state.targetIndex = state.cells.indexOf(state.target);
+  state.roundElapsedMs = 0;
+}
+
+function reflexTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.roundElapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.roundElapsedMs >= REFLEX_ROUND_MS) reflexAdvance(state);
+  return state;
+}
+
+function reflexAdvance(state) {
+  state.index += 1;
+  if (state.index >= state.total) { state.finished = true; return; }
+  reflexDealRound(state);
+}
+
+// Tocca una cella: giusta → punti per velocità e manche successiva;
+// sbagliata → penalità di tempo sulla manche corrente.
+function reflexTap(state, cellIndex) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  if (state.cells[Number(cellIndex)] === state.target) {
+    const fast = state.roundElapsedMs <= REFLEX_FAST_MS;
+    state.score += fast ? 2 : 1;
+    state.hits += 1;
+    reflexAdvance(state);
+    return { correct: true, fast };
+  }
+  state.misses += 1;
+  state.roundElapsedMs += REFLEX_WRONG_PENALTY_MS;
+  if (state.roundElapsedMs >= REFLEX_ROUND_MS) reflexAdvance(state);
+  return { correct: false, fast: false };
+}
+
+// ------------------------------------------------------------------
+// SMISTA IN VELOCITÀ — gli attrezzi compaiono uno alla volta e il
+// giocatore li smista toccando la cassa giusta: «Del mestiere» o
+// «Non è del mestiere». 60 secondi, massimo 3 errori, 1 punto per
+// smistamento corretto. Tetto 30 punti. Motore puro.
+// ------------------------------------------------------------------
+const SORT_DURATION_MS = 60000;
+const SORT_MAX_ERRORS = 3;
+const SORT_MAX_POINTS = 30;
+
+function createSortGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const state = {
+    current: null, score: 0, total: SORT_MAX_POINTS,
+    errors: 0, sorted: 0, elapsedMs: 0, durationMs: SORT_DURATION_MS,
+    finished: false, over: null,
+    pools: { goodLabels: [...new Set((goods || []).map(String).filter(Boolean))], wrongLabels: [...new Set((wrongs || []).map(String).filter(Boolean))] },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  sortDeal(state);
+  return state;
+}
+
+function sortDeal(state) {
+  const rng = state.rng;
+  const wantGood = rng() < 0.5 && state.pools.goodLabels.length > 0;
+  const isGood = wantGood || state.pools.wrongLabels.length === 0;
+  const pool = isGood ? state.pools.goodLabels : state.pools.wrongLabels;
+  state.current = { label: pool.length ? pool[Math.floor(rng() * pool.length)] : 'Martello', isGood };
+}
+
+function sortTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.elapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return state;
+}
+
+// claim=true: il giocatore dice «è del mestiere». Restituisce
+// l'esito; a 3 errori la partita finisce subito.
+function sortChoose(state, claim) {
+  if (!state || state.finished || !state.current) return { correct: false, ignored: true };
+  const correct = Boolean(claim) === state.current.isGood;
+  if (correct) { state.score += 1; state.sorted += 1; }
+  else {
+    state.errors += 1;
+    if (state.errors >= SORT_MAX_ERRORS) { state.finished = true; state.over = 'errori'; return { correct }; }
+  }
+  sortDeal(state);
+  return { correct };
+}
+
+function sortSecondsLeft(state) {
+  return Math.max(0, Math.ceil(((state?.durationMs || 0) - (state?.elapsedMs || 0)) / 1000));
+}
+
+// ------------------------------------------------------------------
+// SCHIVA I PERICOLI — il lavoratore si muove in basso col dito o
+// con le frecce: dall'alto cadono pericoli (⚠️ e oggetti pesanti)
+// da evitare e attrezzi giusti da raccogliere al volo. 3 vite
+// (pericolo preso = una vita in meno), 60 secondi; punti: 1 per
+// attrezzo raccolto + 1 ogni 5 secondi sopravvissuti. Tetto 30.
+// Stessa fisica per posizione di Acchiappa gli attrezzi.
+// ------------------------------------------------------------------
+const DODGE_DURATION_MS = 60000;
+const DODGE_MAX_POINTS = 30;
+const DODGE_DANGERS = ['⚠️', '🧱', '🔩', '🪨', '💣', '☠️'];
+
+function createDodgeGame({ goods = [], rng = Math.random } = {}) {
+  return {
+    items: [], basketX: 50, lives: ARCADE_START_LIVES,
+    score: 0, total: DODGE_MAX_POINTS,
+    elapsedMs: 0, durationMs: DODGE_DURATION_MS,
+    spawnInMs: 250, nextId: 1, finished: false, over: null,
+    caughtGood: 0, hitDanger: 0, survivalAwarded: 0,
+    pools: { goodLabels: [...new Set((goods || []).map(String).filter(Boolean))] },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+}
+
+function dodgeMoveBasket(state, xPercent) {
+  return arcadeMoveBasket(state, xPercent);
+}
+
+function dodgeStep(state, dtMs) {
+  const events = [];
+  if (!state || state.finished) return events;
+  const dt = Math.max(0, Math.min(100, Number(dtMs) || 0));
+  state.elapsedMs += dt;
+  state.spawnInMs -= dt;
+  if (state.spawnInMs <= 0) {
+    const rng = state.rng;
+    const danger = rng() < 0.6 || !state.pools.goodLabels.length;
+    state.items.push({
+      id: state.nextId++,
+      kind: danger ? 'danger' : 'good',
+      label: danger ? DODGE_DANGERS[Math.floor(rng() * DODGE_DANGERS.length)] : state.pools.goodLabels[Math.floor(rng() * state.pools.goodLabels.length)],
+      x: Math.round((8 + rng() * 84) * 10) / 10,
+      y: -6,
+      speedFactor: 0.95 + rng() * 0.3
+    });
+    state.spawnInMs = arcadeSpawnEvery(state);
+  }
+  const speed = arcadeFallSpeed(state) * 1.1;
+  const stillFalling = [];
+  for (const item of state.items) {
+    item.y += speed * item.speedFactor * (dt / 1000);
+    if (item.y >= ARCADE_CATCH_Y) {
+      const caught = Math.abs(item.x - state.basketX) <= ARCADE_BASKET_HALF;
+      if (caught) {
+        if (item.kind === 'good') { state.score += 1; state.caughtGood += 1; events.push({ type: 'good', item }); }
+        else { state.lives -= 1; state.hitDanger += 1; events.push({ type: 'bad', item }); }
+        continue;
+      }
+      if (item.y > 106) continue;
+    }
+    stillFalling.push(item);
+  }
+  state.items = stillFalling;
+  const survival = Math.floor(state.elapsedMs / 5000);
+  if (survival > state.survivalAwarded) {
+    state.score += survival - state.survivalAwarded;
+    state.survivalAwarded = survival;
+  }
+  if (state.lives <= 0) { state.lives = 0; state.finished = true; state.over = 'vite'; }
+  else if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return events;
+}
+
+// ------------------------------------------------------------------
+// SEQUENZA DEGLI ATTREZZI (stile Simon) — una sequenza di attrezzi
+// del mestiere si illumina uno dopo l'altro e il giocatore la
+// ripete toccando gli attrezzi nello stesso ordine. Ogni round la
+// sequenza cresce di uno; un errore chiude la partita. Punteggio:
+// lunghezza della sequenza più lunga ripetuta per intero. Tetto 20.
+// Motore puro: la schermata mostra la sequenza (sequenceToShow) e
+// poi raccoglie i tocchi con sequenceTap.
+// ------------------------------------------------------------------
+const SEQUENCE_MAX_POINTS = 20;
+
+function createSequenceGame({ goods = [], rng = Math.random } = {}) {
+  const pads = [...new Set((goods || []).map(String).filter(Boolean))];
+  const state = {
+    pads: pads.length >= 2 ? pads : ['Martello', 'Chiave inglese'],
+    sequence: [], inputIndex: 0, score: 0, total: SEQUENCE_MAX_POINTS,
+    finished: false, round: 0,
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  sequenceGrow(state);
+  return state;
+}
+
+function sequenceGrow(state) {
+  const label = state.pads[Math.floor(state.rng() * state.pads.length)];
+  state.sequence.push(label);
+  state.round += 1;
+  state.inputIndex = 0;
+}
+
+// La sequenza da mostrare in questo round (copia, così la schermata
+// non può mutare il motore).
+function sequenceToShow(state) {
+  return state ? [...state.sequence] : [];
+}
+
+// Tocca un attrezzo: giusto → avanza; completata la sequenza →
+// punteggio aggiornato e round successivo; sbagliato → fine.
+function sequenceTap(state, label) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  const expected = state.sequence[state.inputIndex];
+  if (String(label) !== expected) {
+    state.finished = true;
+    return { correct: false, expected };
+  }
+  state.inputIndex += 1;
+  if (state.inputIndex >= state.sequence.length) {
+    state.score = state.sequence.length;
+    if (state.score >= SEQUENCE_MAX_POINTS) { state.finished = true; return { correct: true, roundComplete: true, finished: true }; }
+    sequenceGrow(state);
+    return { correct: true, roundComplete: true };
+  }
+  return { correct: true, roundComplete: false };
+}
+
+// ------------------------------------------------------------------
+// FASI IN VELOCITÀ — gli elementi delle fasi di un lavoro del
+// mestiere compaiono sparsi sullo schermo e vanno toccati
+// nell'ordine giusto, contro il tempo (60 secondi). Tocco fuori
+// ordine: penalità di 3 secondi. Punti: 1 per fase giusta + 2 di
+// bonus a lavoro completato; completato un lavoro, ne parte un
+// altro. Tetto 30 punti. Motore puro.
+// ------------------------------------------------------------------
+const PHASES_DURATION_MS = 60000;
+const PHASES_WRONG_PENALTY_MS = 3000;
+const PHASES_MAX_POINTS = 30;
+
+function createPhasesGame({ jobs = [], rng = Math.random } = {}) {
+  const cleanJobs = (jobs || []).filter(j => j && Array.isArray(j.phases) && j.phases.length >= 3);
+  const state = {
+    jobs: cleanJobs.length ? cleanJobs : [{ job: 'Lavoro del mestiere', phases: ['Prepara', 'Esegui', 'Controlla'] }],
+    jobIndex: -1, job: '', order: [], shuffled: [], picked: [],
+    score: 0, total: PHASES_MAX_POINTS, jobsDone: 0, wrongTaps: 0,
+    elapsedMs: 0, durationMs: PHASES_DURATION_MS,
+    finished: false, over: null,
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  phasesDealJob(state);
+  return state;
+}
+
+function phasesDealJob(state) {
+  state.jobIndex = (state.jobIndex + 1) % state.jobs.length;
+  const entry = state.jobs[state.jobIndex];
+  state.job = entry.job;
+  state.order = [...entry.phases];
+  state.shuffled = [...entry.phases];
+  const rng = state.rng;
+  for (let i = state.shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [state.shuffled[i], state.shuffled[j]] = [state.shuffled[j], state.shuffled[i]];
+  }
+  if (state.shuffled.every((p, i) => p === state.order[i]) && state.shuffled.length > 1) {
+    state.shuffled.push(state.shuffled.shift());
+  }
+  state.picked = [];
+}
+
+function phasesTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.elapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return state;
+}
+
+// Tocca un elemento: se è la prossima fase giusta → punto e
+// avanza (a lavoro finito: bonus e nuovo lavoro); altrimenti
+// penalità di tempo.
+function phasesTap(state, label) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  const expected = state.order[state.picked.length];
+  if (String(label) === expected) {
+    state.picked.push(label);
+    state.score += 1;
+    if (state.picked.length >= state.order.length) {
+      state.score += 2;
+      state.jobsDone += 1;
+      phasesDealJob(state);
+      return { correct: true, jobComplete: true };
+    }
+    return { correct: true, jobComplete: false };
+  }
+  state.wrongTaps += 1;
+  state.elapsedMs += PHASES_WRONG_PENALTY_MS;
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return { correct: false, expected };
+}
+
+function phasesSecondsLeft(state) {
+  return Math.max(0, Math.ceil(((state?.durationMs || 0) - (state?.elapsedMs || 0)) / 1000));
+}
+
+// ==================================================================
+// CATALOGO ARCADE COMPLETO (decisione di Ivan del 2026-12-28 ore
+// 17:30: 24 minigiochi veri già in questa versione, con grafica
+// curata). Qui sotto gli altri 18 motori, tutti puri e collaudabili
+// come i primi 6: niente DOM, tempo che avanza solo coi tick della
+// schermata, casualità iniettabile. Ogni gioco ha punteggio,
+// tetto proprio e condizione di fine; le schermate (app.js)
+// disegnano lo stato e raccolgono i tocchi.
+// ==================================================================
+
+// Nucleo condiviso delle manche a scelta con tempo: prompt,
+// opzioni, risposta giusta, orologio per manche. Ogni gioco lo
+// specializza con i suoi contenuti e il suo punteggio.
+function createRoundCore({ items = [], roundMs = 6000, rng = Math.random } = {}) {
+  return {
+    items, roundMs, index: 0, total: items.length, score: 0,
+    roundElapsedMs: 0, finished: items.length === 0, hits: 0, misses: 0,
+    rng: typeof rng === 'function' ? rng : Math.random,
+    current() { return this.items[this.index] || null; },
+    tick(dtMs) {
+      if (this.finished) return this;
+      this.roundElapsedMs += Math.max(0, Number(dtMs) || 0);
+      if (this.roundElapsedMs >= this.roundMs) this.advance(false);
+      return this;
+    },
+    advance() {
+      this.index += 1;
+      this.roundElapsedMs = 0;
+      if (this.index >= this.total) this.finished = true;
+    }
+  };
+}
+
+// 7. PESCA L'ATTREZZO GIUSTO — gli attrezzi scorrono sul nastro da
+// sinistra a destra su 3 corsie: tocca quelli del mestiere prima
+// che escano; sbagliati o pericolosi toccati = una vita in meno.
+const CONVEYOR_DURATION_MS = 60000;
+const CONVEYOR_MAX_POINTS = 30;
+function createConveyorGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  return {
+    items: [], lives: ARCADE_START_LIVES, score: 0, total: CONVEYOR_MAX_POINTS,
+    elapsedMs: 0, durationMs: CONVEYOR_DURATION_MS, spawnInMs: 200, nextId: 1,
+    finished: false, over: null, caughtGood: 0, caughtBad: 0,
+    pools: { goodLabels: [...new Set((goods || []).map(String).filter(Boolean))], wrongLabels: [...new Set((wrongs || []).map(String).filter(Boolean))] },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+}
+function conveyorTick(state, dtMs) {
+  const events = [];
+  if (!state || state.finished) return events;
+  const dt = Math.max(0, Math.min(100, Number(dtMs) || 0));
+  state.elapsedMs += dt;
+  state.spawnInMs -= dt;
+  if (state.spawnInMs <= 0) {
+    const rng = state.rng;
+    const roll = rng();
+    const kind = roll >= 0.82 ? 'danger' : roll >= 0.5 ? 'wrong' : 'good';
+    const pool = kind === 'good' ? state.pools.goodLabels : state.pools.wrongLabels;
+    state.items.push({
+      id: state.nextId++, kind,
+      label: kind === 'danger' ? ARCADE_DANGERS[Math.floor(rng() * ARCADE_DANGERS.length)] : (pool.length ? pool[Math.floor(rng() * pool.length)] : 'Martello'),
+      x: -8, lane: Math.floor(rng() * 3), speed: 14 + rng() * 8 + state.elapsedMs / 4000
+    });
+    state.spawnInMs = 700;
+  }
+  const still = [];
+  for (const item of state.items) {
+    item.x += item.speed * (dt / 1000);
+    if (item.x > 108) { events.push({ type: 'exit', item }); continue; }
+    still.push(item);
+  }
+  state.items = still;
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return events;
+}
+function conveyorTap(state, itemId) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  const idx = state.items.findIndex(i => i.id === itemId);
+  if (idx < 0) return { correct: false, ignored: true };
+  const [item] = state.items.splice(idx, 1);
+  if (item.kind === 'good') { state.score += 1; state.caughtGood += 1; return { correct: true, item }; }
+  state.lives -= 1; state.caughtBad += 1;
+  if (state.lives <= 0) { state.lives = 0; state.finished = true; state.over = 'vite'; }
+  return { correct: false, item };
+}
+
+// 8. CENTRA IL BERSAGLIO — un indicatore corre avanti e indietro
+// sulla barra: fermalo nella zona verde dell'attrezzo nominato.
+// 8 manche: centro perfetto 3 punti, zona verde 2, vicino 1.
+const AIM_ROUNDS = 8;
+const AIM_MAX_POINTS = 24;
+function createAimGame({ goods = [], rng = Math.random } = {}) {
+  const labels = [...new Set((goods || []).map(String).filter(Boolean))];
+  const state = {
+    pos: 0, dir: 1, speed: 55, index: 0, total: AIM_ROUNDS, score: 0,
+    zoneCenter: 50, zoneHalf: 12, target: '', finished: false, hits: 0,
+    labels: labels.length ? labels : ['Martello'],
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  aimDeal(state);
+  return state;
+}
+function aimDeal(state) {
+  const rng = state.rng;
+  state.zoneCenter = 22 + Math.floor(rng() * 56);
+  state.zoneHalf = Math.max(6, 12 - state.index);
+  state.target = state.labels[Math.floor(rng() * state.labels.length)];
+  state.speed = 55 + state.index * 9;
+  state.pos = rng() < 0.5 ? 0 : 100;
+  state.dir = state.pos === 0 ? 1 : -1;
+}
+function aimTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  const dt = Math.max(0, Math.min(100, Number(dtMs) || 0));
+  state.pos += state.dir * state.speed * (dt / 1000);
+  if (state.pos >= 100) { state.pos = 100; state.dir = -1; }
+  if (state.pos <= 0) { state.pos = 0; state.dir = 1; }
+  return state;
+}
+function aimStop(state) {
+  if (!state || state.finished) return { points: 0, ignored: true };
+  const dist = Math.abs(state.pos - state.zoneCenter);
+  const points = dist <= 2 ? 3 : dist <= state.zoneHalf ? 2 : dist <= state.zoneHalf + 8 ? 1 : 0;
+  state.score += points;
+  if (points >= 2) state.hits += 1;
+  state.index += 1;
+  if (state.index >= state.total) state.finished = true; else aimDeal(state);
+  return { points, dist };
+}
+
+// 9. TROVA L'INTRUSO — griglia di attrezzi del mestiere con UN
+// attrezzo di un altro mestiere nascosto dentro: trovalo in fretta.
+// 8 manche, 8 secondi a manche: intruso trovato 2 punti, tocco
+// sbagliato −1 punto (minimo 0).
+const INTRUDER_ROUNDS = 8;
+const INTRUDER_ROUND_MS = 8000;
+const INTRUDER_MAX_POINTS = 16;
+function createIntruderGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const state = {
+    cells: [], intruderIndex: -1, index: 0, total: INTRUDER_ROUNDS, score: 0,
+    roundElapsedMs: 0, finished: false, found: 0,
+    pools: { goodLabels: [...new Set((goods || []).map(String).filter(Boolean))], wrongLabels: [...new Set((wrongs || []).map(String).filter(Boolean))] },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  intruderDeal(state);
+  return state;
+}
+function intruderDeal(state) {
+  const rng = state.rng;
+  const goods = state.pools.goodLabels.length ? state.pools.goodLabels : ['Martello'];
+  const wrongs = state.pools.wrongLabels.length ? state.pools.wrongLabels : ['Stetoscopio'];
+  const cells = [];
+  while (cells.length < 8) cells.push(goods[Math.floor(rng() * goods.length)]);
+  const intruder = wrongs[Math.floor(rng() * wrongs.length)];
+  state.intruderIndex = Math.floor(rng() * 9);
+  cells.splice(state.intruderIndex, 0, intruder);
+  state.cells = cells.slice(0, 9);
+  state.intruderIndex = state.cells.indexOf(intruder);
+  state.roundElapsedMs = 0;
+}
+function intruderTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.roundElapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.roundElapsedMs >= INTRUDER_ROUND_MS) intruderAdvance(state);
+  return state;
+}
+function intruderAdvance(state) {
+  state.index += 1;
+  if (state.index >= state.total) { state.finished = true; return; }
+  intruderDeal(state);
+}
+function intruderTap(state, cellIndex) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  if (Number(cellIndex) === state.intruderIndex) {
+    state.score += 2; state.found += 1;
+    intruderAdvance(state);
+    return { correct: true };
+  }
+  state.score = Math.max(0, state.score - 1);
+  return { correct: false };
+}
+
+// 10. CONTA GLI ATTREZZI — un gruppo di attrezzi si mostra per
+// 3 secondi, poi sparisce: quanti erano quelli nominati? 6 manche,
+// risposta giusta 2 punti. Tetto 12.
+const COUNT_ROUNDS = 6;
+const COUNT_SHOW_MS = 3000;
+const COUNT_MAX_POINTS = 12;
+function createCountGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const state = {
+    shown: [], target: '', answer: 0, options: [], phase: 'show', showElapsedMs: 0,
+    index: 0, total: COUNT_ROUNDS, score: 0, finished: false, hits: 0,
+    pools: { goodLabels: [...new Set((goods || []).map(String).filter(Boolean))], wrongLabels: [...new Set((wrongs || []).map(String).filter(Boolean))] },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  countDeal(state);
+  return state;
+}
+function countDeal(state) {
+  const rng = state.rng;
+  const goods = state.pools.goodLabels.length ? state.pools.goodLabels : ['Martello'];
+  const wrongs = state.pools.wrongLabels;
+  state.target = goods[Math.floor(rng() * goods.length)];
+  const targetCount = 2 + Math.floor(rng() * 5);
+  const shown = [];
+  for (let i = 0; i < targetCount; i++) shown.push(state.target);
+  const others = 2 + Math.floor(rng() * 3);
+  const otherPool = [...goods.filter(g => g !== state.target), ...wrongs];
+  for (let i = 0; i < others && otherPool.length; i++) shown.push(otherPool[Math.floor(rng() * otherPool.length)]);
+  for (let i = shown.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [shown[i], shown[j]] = [shown[j], shown[i]]; }
+  state.shown = shown;
+  state.answer = targetCount;
+  const candidates = [targetCount + 1, targetCount + 2, Math.max(0, targetCount - 1), Math.max(0, targetCount - 2), targetCount + 3]
+    .filter((v, i, arr) => v !== targetCount && arr.indexOf(v) === i);
+  state.options = [targetCount, candidates[0], candidates[1]].sort((a, b) => a - b);
+  state.phase = 'show';
+  state.showElapsedMs = 0;
+}
+function countTick(state, dtMs) {
+  if (!state || state.finished || state.phase !== 'show') return state;
+  state.showElapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.showElapsedMs >= COUNT_SHOW_MS) state.phase = 'ask';
+  return state;
+}
+function countAnswer(state, value) {
+  if (!state || state.finished || state.phase !== 'ask') return { correct: false, ignored: true };
+  const correct = Number(value) === state.answer;
+  if (correct) { state.score += 2; state.hits += 1; }
+  state.index += 1;
+  if (state.index >= state.total) state.finished = true; else countDeal(state);
+  return { correct };
+}
+
+// 11. MEMORIA A TEMPO — coppie di attrezzi uguali da scoprire
+// contro il tempo (60 secondi): 6 coppie, 2 punti a coppia.
+const TIMED_MEMORY_PAIRS = 6;
+const TIMED_MEMORY_MS = 60000;
+const TIMED_MEMORY_MAX_POINTS = 12;
+function createTimedMemoryGame({ goods = [], rng = Math.random } = {}) {
+  const labels = [...new Set((goods || []).map(String).filter(Boolean))];
+  const chosen = [];
+  const rngFn = typeof rng === 'function' ? rng : Math.random;
+  const pool = [...labels];
+  while (chosen.length < TIMED_MEMORY_PAIRS && pool.length) {
+    chosen.push(pool.splice(Math.floor(rngFn() * pool.length), 1)[0]);
+  }
+  while (chosen.length < TIMED_MEMORY_PAIRS) chosen.push('Martello');
+  const deck = [];
+  for (const label of chosen) { deck.push({ label, matched: false }); deck.push({ label, matched: false }); }
+  for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(rngFn() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  return {
+    deck, open: [], found: 0, pairs: TIMED_MEMORY_PAIRS, total: TIMED_MEMORY_MAX_POINTS, moves: 0, score: 0,
+    elapsedMs: 0, durationMs: TIMED_MEMORY_MS, finished: false, over: null,
+    rng: rngFn
+  };
+}
+function timedMemoryTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.elapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return state;
+}
+function timedMemoryFlip(state, index) {
+  if (!state || state.finished) return { ignored: true };
+  const card = state.deck[Number(index)];
+  if (!card || card.matched || state.open.includes(Number(index)) || state.open.length >= 2) return { ignored: true };
+  state.open.push(Number(index));
+  if (state.open.length === 2) {
+    state.moves += 1;
+    const [a, b] = state.open;
+    if (state.deck[a].label === state.deck[b].label) {
+      state.deck[a].matched = true; state.deck[b].matched = true;
+      state.found += 1; state.score += 2;
+      state.open = [];
+      if (state.found >= state.pairs) { state.finished = true; state.over = 'completata'; }
+      return { match: true };
+    }
+    return { match: false, pendingClose: true };
+  }
+  return { match: null };
+}
+function timedMemoryClose(state) {
+  if (state && state.open.length === 2) state.open = [];
+  return state;
+}
+
+// 12. PERCORSO SICURO — griglia 4×5: sali riga per riga toccando
+// solo le caselle sicure; ogni riga nasconde dei pericoli (una vita
+// in meno se li tocchi). Riga superata 1 punto, percorso completo
+// (5 righe) 3 punti di bonus. 60 secondi, 3 vite. Tetto 30.
+const PATH_ROWS = 5;
+const PATH_COLS = 4;
+const PATH_DURATION_MS = 60000;
+const PATH_MAX_POINTS = 30;
+function createPathGame({ rng = Math.random } = {}) {
+  const state = {
+    dangers: [], revealed: [], row: PATH_ROWS - 1, score: 0, total: PATH_MAX_POINTS,
+    lives: ARCADE_START_LIVES, pathsDone: 0, elapsedMs: 0, durationMs: PATH_DURATION_MS,
+    finished: false, over: null,
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  pathDeal(state);
+  return state;
+}
+function pathDeal(state) {
+  const rng = state.rng;
+  state.dangers = [];
+  state.revealed = [];
+  for (let r = 0; r < PATH_ROWS; r++) {
+    const rowDangers = new Set();
+    const count = r === PATH_ROWS - 1 ? 1 : 2;
+    while (rowDangers.size < count) rowDangers.add(Math.floor(rng() * PATH_COLS));
+    state.dangers.push(rowDangers);
+    state.revealed.push(new Set());
+  }
+  state.row = PATH_ROWS - 1;
+}
+function pathTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.elapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return state;
+}
+function pathTap(state, row, col) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  if (Number(row) !== state.row) return { correct: false, ignored: true, wrongRow: true };
+  const c = Number(col);
+  if (state.dangers[state.row].has(c)) {
+    state.revealed[state.row].add(c);
+    state.lives -= 1;
+    if (state.lives <= 0) { state.lives = 0; state.finished = true; state.over = 'vite'; }
+    return { correct: false, danger: true };
+  }
+  state.score += 1;
+  state.row -= 1;
+  if (state.row < 0) {
+    state.score += 3;
+    state.pathsDone += 1;
+    pathDeal(state);
+    return { correct: true, pathComplete: true };
+  }
+  return { correct: true };
+}
+
+// 13. RUOTA DEGLI ATTREZZI — l'evidenziazione gira sulla ruota
+// degli attrezzi sempre più in fretta: fermala sull'attrezzo
+// nominato. 6 manche: fermata giusta 3 punti. Tetto 18.
+const WHEEL_ROUNDS = 6;
+const WHEEL_MAX_POINTS = 18;
+function createWheelGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const rngFn = typeof rng === 'function' ? rng : Math.random;
+  const goodLabels = [...new Set((goods || []).map(String).filter(Boolean))];
+  const wrongLabels = [...new Set((wrongs || []).map(String).filter(Boolean))].filter(l => !goodLabels.includes(l));
+  const ring = [];
+  const pool = [...goodLabels, ...wrongLabels];
+  while (ring.length < 8 && pool.length) ring.push(pool.splice(Math.floor(rngFn() * pool.length), 1)[0]);
+  while (ring.length < 8) ring.push('Martello');
+  const state = {
+    ring, highlight: 0, stepMs: 380, stepElapsedMs: 0,
+    target: '', index: 0, total: WHEEL_ROUNDS, score: 0, finished: false, hits: 0,
+    goodLabels: goodLabels.length ? goodLabels : ['Martello'],
+    rng: rngFn
+  };
+  wheelDeal(state);
+  return state;
+}
+function wheelDeal(state) {
+  state.target = state.goodLabels[Math.floor(state.rng() * state.goodLabels.length)];
+  if (!state.ring.includes(state.target)) state.ring[Math.floor(state.rng() * state.ring.length)] = state.target;
+  state.stepMs = Math.max(140, 380 - state.index * 45);
+  state.stepElapsedMs = 0;
+}
+function wheelTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.stepElapsedMs += Math.max(0, Number(dtMs) || 0);
+  while (state.stepElapsedMs >= state.stepMs) {
+    state.stepElapsedMs -= state.stepMs;
+    state.highlight = (state.highlight + 1) % state.ring.length;
+  }
+  return state;
+}
+function wheelStop(state) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  const correct = state.ring[state.highlight] === state.target;
+  if (correct) { state.score += 3; state.hits += 1; }
+  state.index += 1;
+  if (state.index >= state.total) state.finished = true; else wheelDeal(state);
+  return { correct };
+}
+
+// 14. BILANCIA IL CARICO — l'indicatore del carico scivola da solo
+// fuori centro: riportalo nella zona verde coi pulsanti ◀ ▶ e
+// tienilo lì. 45 secondi: 1 punto ogni 2 secondi in zona verde.
+// Tetto 20.
+const BALANCE_DURATION_MS = 45000;
+const BALANCE_ZONE = 15;
+const BALANCE_MAX_POINTS = 20;
+function createBalanceGame({ rng = Math.random } = {}) {
+  return {
+    value: 0, pull: 6, elapsedMs: 0, durationMs: BALANCE_DURATION_MS,
+    inZoneMs: 0, score: 0, total: BALANCE_MAX_POINTS, finished: false,
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+}
+function balanceTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  const dt = Math.max(0, Math.min(100, Number(dtMs) || 0));
+  state.elapsedMs += dt;
+  if (state.rng() < 0.02) state.pull = (state.rng() * 2 - 1) * 14;
+  state.value += state.pull * (dt / 1000) + (state.rng() * 2 - 1) * 6 * (dt / 1000);
+  state.value = Math.max(-60, Math.min(60, state.value));
+  if (Math.abs(state.value) <= BALANCE_ZONE) {
+    state.inZoneMs += dt;
+    state.score = Math.min(state.total, Math.floor(state.inZoneMs / 2000));
+  }
+  if (state.elapsedMs >= state.durationMs) state.finished = true;
+  return state;
+}
+function balancePush(state, dir) {
+  if (!state || state.finished) return state;
+  state.value = Math.max(-60, Math.min(60, state.value + (Number(dir) < 0 ? -11 : 11)));
+  return state;
+}
+function balanceSecondsLeft(state) {
+  return Math.max(0, Math.ceil(((state?.durationMs || 0) - (state?.elapsedMs || 0)) / 1000));
+}
+
+// 15. ABBINA ATTREZZO E MESTIERE — un attrezzo al centro: di quale
+// mestiere è? 10 manche a tempo (6 s), 1 punto per abbinamento
+// giusto. Contenuti: attrezzi e famiglie di TUTTI i mestieri.
+// Tetto 10.
+const MATCH_MAX_POINTS = 10;
+function createMatchGame({ items = [], rng = Math.random } = {}) {
+  const core = createRoundCore({ items, roundMs: 6000, rng });
+  core.total = items.length;
+  return Object.assign(core, { maxPoints: MATCH_MAX_POINTS });
+}
+function matchTick(state, dtMs) { return state?.tick(dtMs); }
+function matchAnswer(state, optionIndex) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  const item = state.current();
+  if (!item) return { correct: false, ignored: true };
+  const correct = Number(optionIndex) === item.answerIndex;
+  if (correct) { state.score += 1; state.hits += 1; } else state.misses += 1;
+  state.advance();
+  return { correct };
+}
+
+// 16. COMPLETA LA PAROLA — il nome di un attrezzo del mestiere con
+// un pezzo mancante: scegli il pezzo giusto tra 3, in fretta.
+// 8 manche (6 s): giusto veloce 2 punti, giusto lento 1. Tetto 16.
+const WORD_MAX_POINTS = 16;
+function createWordGame({ items = [], rng = Math.random } = {}) {
+  return Object.assign(createRoundCore({ items, roundMs: 6000, rng }), { maxPoints: WORD_MAX_POINTS });
+}
+function wordTick(state, dtMs) { return state?.tick(dtMs); }
+function wordAnswer(state, optionIndex) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  const item = state.current();
+  if (!item) return { correct: false, ignored: true };
+  const correct = Number(optionIndex) === item.answerIndex;
+  const fast = state.roundElapsedMs <= 2000;
+  if (correct) { state.score += fast ? 2 : 1; state.hits += 1; } else state.misses += 1;
+  state.advance();
+  return { correct, fast };
+}
+
+// 17. CACCIA AGLI ATTREZZI — attrezzi sparsi sullo schermo: trova e
+// tocca i 3 attrezzi del mestiere richiesti, tra i distrattori.
+// Tocco sbagliato: −2 secondi. Trovati tutti, parte una nuova
+// ondata. 45 secondi, 1 punto per attrezzo trovato. Tetto 30.
+const HUNT_DURATION_MS = 45000;
+const HUNT_MAX_POINTS = 30;
+function createHuntGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const state = {
+    items: [], targets: [], foundInWave: 0, waves: 0, score: 0, total: HUNT_MAX_POINTS,
+    elapsedMs: 0, durationMs: HUNT_DURATION_MS, finished: false, over: null, nextId: 1,
+    pools: { goodLabels: [...new Set((goods || []).map(String).filter(Boolean))], wrongLabels: [...new Set((wrongs || []).map(String).filter(Boolean))] },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  huntDeal(state);
+  return state;
+}
+function huntDeal(state) {
+  const rng = state.rng;
+  const goods = state.pools.goodLabels.length ? state.pools.goodLabels : ['Martello'];
+  const wrongs = state.pools.wrongLabels;
+  const targetPool = [...goods];
+  const targets = [];
+  while (targets.length < 3 && targetPool.length) targets.push(targetPool.splice(Math.floor(rng() * targetPool.length), 1)[0]);
+  while (targets.length < 3) targets.push(goods[0]);
+  state.targets = targets;
+  state.foundInWave = 0;
+  const items = [];
+  const usedSpots = [];
+  const spot = () => {
+    for (let tries = 0; tries < 12; tries++) {
+      const x = 6 + Math.floor(rng() * 84);
+      const y = 6 + Math.floor(rng() * 78);
+      if (usedSpots.every(([ux, uy]) => Math.abs(ux - x) > 14 || Math.abs(uy - y) > 16)) { usedSpots.push([x, y]); return { x, y }; }
+    }
+    return { x: 6 + Math.floor(rng() * 84), y: 6 + Math.floor(rng() * 78) };
+  };
+  for (const label of targets) items.push({ id: state.nextId++, label, kind: 'target', found: false, ...spot() });
+  const distractors = 6;
+  for (let i = 0; i < distractors; i++) {
+    const pool = wrongs.length ? wrongs : goods;
+    items.push({ id: state.nextId++, label: pool[Math.floor(rng() * pool.length)], kind: 'distractor', found: false, ...spot() });
+  }
+  state.items = items;
+}
+function huntTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.elapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return state;
+}
+function huntTap(state, itemId) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  const item = state.items.find(i => i.id === itemId);
+  if (!item || item.found) return { correct: false, ignored: true };
+  if (item.kind === 'target') {
+    item.found = true;
+    state.score += 1;
+    state.foundInWave += 1;
+    if (state.foundInWave >= state.targets.length) { state.waves += 1; huntDeal(state); return { correct: true, waveComplete: true }; }
+    return { correct: true };
+  }
+  state.elapsedMs += 2000;
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return { correct: false };
+}
+function huntSecondsLeft(state) {
+  return Math.max(0, Math.ceil(((state?.durationMs || 0) - (state?.elapsedMs || 0)) / 1000));
+}
+
+// 18. IMPILA I COLLI — un collo scorre sopra la pila: tocca per
+// lasciarlo cadere nel punto giusto. Allineamento perfetto 3
+// punti, buono 2, sufficiente 1; fuori pila: una vita in meno.
+// 10 lanci o 3 errori. Tetto 30.
+const STACK_DROPS = 10;
+const STACK_MAX_POINTS = 30;
+function createStackGame({ rng = Math.random } = {}) {
+  return {
+    x: 0, dir: 1, speed: 46, baseX: 50, drops: 0, total: STACK_MAX_POINTS,
+    maxDrops: STACK_DROPS, score: 0, lives: ARCADE_START_LIVES, stack: [],
+    finished: false, over: null,
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+}
+function stackTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  const dt = Math.max(0, Math.min(100, Number(dtMs) || 0));
+  state.x += state.dir * state.speed * (dt / 1000);
+  if (state.x >= 92) { state.x = 92; state.dir = -1; }
+  if (state.x <= 8) { state.x = 8; state.dir = 1; }
+  return state;
+}
+function stackDrop(state) {
+  if (!state || state.finished) return { points: 0, ignored: true };
+  const diff = Math.abs(state.x - state.baseX);
+  const points = diff <= 3 ? 3 : diff <= 10 ? 2 : diff <= 18 ? 1 : 0;
+  state.drops += 1;
+  if (points > 0) {
+    state.score += points;
+    state.stack.push(state.x);
+    state.baseX = state.x;
+    state.speed += 4;
+  } else {
+    state.lives -= 1;
+    if (state.lives <= 0) { state.lives = 0; state.finished = true; state.over = 'vite'; return { points, diff }; }
+  }
+  if (state.drops >= state.maxDrops) { state.finished = true; state.over = 'lanci'; }
+  return { points, diff };
+}
+
+// 19. SPUNTA L'ATTREZZO — gli attrezzi spuntano a sorpresa nelle
+// caselle della griglia: tocca in fretta quelli del mestiere,
+// lascia stare i distrattori ed evita i pericoli (una vita in
+// meno). 45 secondi, 3 vite, 1 punto per attrezzo giusto. Tetto 30.
+const POP_DURATION_MS = 45000;
+const POP_SHOW_MS = 950;
+const POP_MAX_POINTS = 30;
+function createPopGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const state = {
+    current: null, gapMs: 0, score: 0, total: POP_MAX_POINTS,
+    lives: ARCADE_START_LIVES, elapsedMs: 0, durationMs: POP_DURATION_MS,
+    finished: false, over: null, caught: 0,
+    pools: { goodLabels: [...new Set((goods || []).map(String).filter(Boolean))], wrongLabels: [...new Set((wrongs || []).map(String).filter(Boolean))] },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  popSpawn(state);
+  return state;
+}
+function popSpawn(state) {
+  const rng = state.rng;
+  const roll = rng();
+  const kind = roll >= 0.82 ? 'danger' : roll >= 0.55 ? 'wrong' : 'good';
+  const pool = kind === 'good' ? state.pools.goodLabels : state.pools.wrongLabels;
+  state.current = {
+    kind,
+    label: kind === 'danger' ? ARCADE_DANGERS[Math.floor(rng() * ARCADE_DANGERS.length)] : (pool.length ? pool[Math.floor(rng() * pool.length)] : 'Martello'),
+    cell: Math.floor(rng() * 9),
+    leftMs: POP_SHOW_MS
+  };
+}
+function popTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  const dt = Math.max(0, Number(dtMs) || 0);
+  state.elapsedMs += dt;
+  if (state.current) {
+    state.current.leftMs -= dt;
+    if (state.current.leftMs <= 0) { state.current = null; state.gapMs = 220; }
+  } else {
+    state.gapMs -= dt;
+    if (state.gapMs <= 0) popSpawn(state);
+  }
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return state;
+}
+function popTap(state, cellIndex) {
+  if (!state || state.finished || !state.current) return { correct: false, ignored: true };
+  if (Number(cellIndex) !== state.current.cell) return { correct: false, ignored: true };
+  const kind = state.current.kind;
+  state.current = null;
+  state.gapMs = 220;
+  if (kind === 'good') { state.score += 1; state.caught += 1; return { correct: true }; }
+  if (kind === 'danger') {
+    state.lives -= 1;
+    if (state.lives <= 0) { state.lives = 0; state.finished = true; state.over = 'vite'; }
+    return { correct: false, danger: true };
+  }
+  state.elapsedMs += 2000;
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return { correct: false };
+}
+function popSecondsLeft(state) {
+  return Math.max(0, Math.ceil(((state?.durationMs || 0) - (state?.elapsedMs || 0)) / 1000));
+}
+
+// 20. MEMORIA FLASH — 4 attrezzi si mostrano per 3 secondi, poi si
+// nascondono: ritrovali nella griglia da 9. 5 manche: 1 punto per
+// attrezzo ritrovato, tocco sbagliato −1 (minimo 0). Tetto 20.
+const FLASH_ROUNDS = 5;
+const FLASH_SHOW_MS = 3000;
+const FLASH_MAX_POINTS = 20;
+function createFlashGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const state = {
+    shownSet: [], grid: [], picked: [], phase: 'show', showElapsedMs: 0,
+    index: 0, rounds: FLASH_ROUNDS, score: 0, total: FLASH_MAX_POINTS, finished: false,
+    pools: { goodLabels: [...new Set((goods || []).map(String).filter(Boolean))], wrongLabels: [...new Set((wrongs || []).map(String).filter(Boolean))] },
+    rng: typeof rng === 'function' ? rng : Math.random
+  };
+  flashDeal(state);
+  return state;
+}
+function flashDeal(state) {
+  const rng = state.rng;
+  const goods = state.pools.goodLabels.length ? state.pools.goodLabels : ['Martello'];
+  const shownPool = [...goods];
+  const shown = [];
+  while (shown.length < 4 && shownPool.length) shown.push(shownPool.splice(Math.floor(rng() * shownPool.length), 1)[0]);
+  while (shown.length < 4) shown.push(goods[0]);
+  state.shownSet = shown;
+  const others = [...goods.filter(g => !shown.includes(g)), ...state.pools.wrongLabels];
+  const grid = [...shown];
+  while (grid.length < 9 && others.length) {
+    const pick = others.splice(Math.floor(rng() * others.length), 1)[0];
+    if (!grid.includes(pick)) grid.push(pick);
+  }
+  while (grid.length < 9) grid.push(goods[0]);
+  for (let i = grid.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [grid[i], grid[j]] = [grid[j], grid[i]]; }
+  state.grid = grid;
+  state.picked = [];
+  state.phase = 'show';
+  state.showElapsedMs = 0;
+}
+function flashTick(state, dtMs) {
+  if (!state || state.finished || state.phase !== 'show') return state;
+  state.showElapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.showElapsedMs >= FLASH_SHOW_MS) state.phase = 'pick';
+  return state;
+}
+function flashTap(state, label) {
+  if (!state || state.finished || state.phase !== 'pick') return { correct: false, ignored: true };
+  const name = String(label);
+  if (state.picked.includes(name)) return { correct: false, ignored: true };
+  if (state.shownSet.includes(name)) {
+    state.picked.push(name);
+    state.score += 1;
+    if (state.picked.length >= state.shownSet.length) {
+      state.index += 1;
+      if (state.index >= state.rounds) state.finished = true; else flashDeal(state);
+      return { correct: true, roundComplete: true };
+    }
+    return { correct: true };
+  }
+  state.score = Math.max(0, state.score - 1);
+  return { correct: false };
+}
+
+// 21. COPPIE ATTREZZO–USO — sul tavolo, scoperte, le carte degli
+// attrezzi e quelle dei loro usi, mescolate: tocca un attrezzo e
+// poi il suo uso giusto. 6 coppie, 2 punti a coppia, 60 secondi.
+// Tetto 12.
+const PAIRS_COUNT = 6;
+const PAIRS_DURATION_MS = 60000;
+const PAIRS_MAX_POINTS = 12;
+function createPairsGame({ pairs = [], rng = Math.random } = {}) {
+  const rngFn = typeof rng === 'function' ? rng : Math.random;
+  const clean = (pairs || []).filter(p => p && p.tool && p.use).slice(0, PAIRS_COUNT);
+  const cards = [];
+  for (const p of clean) {
+    cards.push({ id: `t-${p.tool}`, kind: 'tool', key: p.tool, label: p.tool, matched: false });
+    cards.push({ id: `u-${p.tool}`, kind: 'use', key: p.tool, label: p.use, matched: false });
+  }
+  for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rngFn() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+  return {
+    cards, selected: null, found: 0, pairsTotal: clean.length, total: PAIRS_MAX_POINTS,
+    score: 0, errors: 0, elapsedMs: 0, durationMs: PAIRS_DURATION_MS,
+    finished: clean.length === 0, over: null,
+    rng: rngFn
+  };
+}
+function pairsTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.elapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.elapsedMs >= state.durationMs) { state.finished = true; state.over = 'tempo'; }
+  return state;
+}
+function pairsSelect(state, cardId) {
+  if (!state || state.finished) return { ignored: true };
+  const card = state.cards.find(c => c.id === cardId);
+  if (!card || card.matched) return { ignored: true };
+  if (!state.selected) { state.selected = cardId; return { selected: true }; }
+  if (state.selected === cardId) { state.selected = null; return { deselected: true }; }
+  const first = state.cards.find(c => c.id === state.selected);
+  state.selected = null;
+  if (first && first.kind !== card.kind && first.key === card.key) {
+    first.matched = true; card.matched = true;
+    state.found += 1; state.score += 2;
+    if (state.found >= state.pairsTotal) { state.finished = true; state.over = 'completata'; }
+    return { match: true };
+  }
+  state.errors += 1;
+  return { match: false };
+}
+
+// 22. È DEL MESTIERE? (vai/non vai) — gli attrezzi scorrono uno
+// alla volta: tocca il pulsante SOLO quando l'attrezzo è del
+// mestiere scelto. Tocco su attrezzo estraneo: una vita in meno.
+// Mazzo fisso: 12 giusti e 8 estranei; punti = giusti presi.
+// Tetto 12.
+const GNG_GOOD = 12;
+const GNG_WRONG = 8;
+const GNG_ITEM_MS = 1400;
+const GNG_MAX_POINTS = 12;
+function createGoNoGoGame({ goods = [], wrongs = [], rng = Math.random } = {}) {
+  const rngFn = typeof rng === 'function' ? rng : Math.random;
+  const goodLabels = [...new Set((goods || []).map(String).filter(Boolean))];
+  const wrongLabels = [...new Set((wrongs || []).map(String).filter(Boolean))].filter(l => !goodLabels.includes(l));
+  const deck = [];
+  for (let i = 0; i < GNG_GOOD; i++) deck.push({ label: goodLabels.length ? goodLabels[Math.floor(rngFn() * goodLabels.length)] : 'Martello', isGood: true });
+  for (let i = 0; i < GNG_WRONG; i++) deck.push({ label: wrongLabels.length ? wrongLabels[Math.floor(rngFn() * wrongLabels.length)] : 'Stetoscopio', isGood: false });
+  for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(rngFn() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  return {
+    deck, index: 0, itemElapsedMs: 0, tapped: false,
+    score: 0, total: GNG_MAX_POINTS, lives: ARCADE_START_LIVES,
+    finished: false, over: null, taken: 0,
+    rng: rngFn
+  };
+}
+function gngCurrent(state) { return state && !state.finished ? state.deck[state.index] || null : null; }
+function gngAdvance(state) {
+  state.index += 1;
+  state.itemElapsedMs = 0;
+  state.tapped = false;
+  if (state.index >= state.deck.length) { state.finished = true; state.over = 'mazzo'; }
+}
+function gngTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.itemElapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.itemElapsedMs >= GNG_ITEM_MS) gngAdvance(state);
+  return state;
+}
+function gngTap(state) {
+  if (!state || state.finished || state.tapped) return { correct: false, ignored: true };
+  const item = gngCurrent(state);
+  if (!item) return { correct: false, ignored: true };
+  state.tapped = true;
+  if (item.isGood) {
+    state.score += 1; state.taken += 1;
+    gngAdvance(state);
+    return { correct: true };
+  }
+  state.lives -= 1;
+  if (state.lives <= 0) { state.lives = 0; state.finished = true; state.over = 'vite'; return { correct: false }; }
+  gngAdvance(state);
+  return { correct: false };
+}
+
+// 23. LA FASE MANCANTE — un lavoro del mestiere con una fase
+// sostituita da «_____»: scegli la fase giusta tra 3, contro il
+// tempo. 6 manche (8 s): fase giusta 2 punti. Tetto 12.
+const MISSING_MAX_POINTS = 12;
+function createMissingPhaseGame({ items = [], rng = Math.random } = {}) {
+  return Object.assign(createRoundCore({ items, roundMs: 8000, rng }), { maxPoints: MISSING_MAX_POINTS });
+}
+function missingPhaseTick(state, dtMs) { return state?.tick(dtMs); }
+function missingPhaseAnswer(state, optionIndex) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  const item = state.current();
+  if (!item) return { correct: false, ignored: true };
+  const correct = Number(optionIndex) === item.answerIndex;
+  if (correct) { state.score += 2; state.hits += 1; } else state.misses += 1;
+  state.advance();
+  return { correct };
+}
+
+// 24. SICUREZZA LAMPO — frasi di sicurezza del mestiere, una alla
+// volta con 4 secondi per rispondere Vero o Falso: giusta 1 punto,
+// ogni 3 giuste di fila 1 punto bonus. 12 frasi. Tetto 16.
+const SAFETY_DASH_COUNT = 12;
+const SAFETY_DASH_MS = 4000;
+const SAFETY_DASH_MAX_POINTS = 16;
+function createSafetyDashGame({ bank = [], rng = Math.random } = {}) {
+  const rngFn = typeof rng === 'function' ? rng : Math.random;
+  const items = [...(bank || [])];
+  for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(rngFn() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
+  return {
+    items: items.slice(0, SAFETY_DASH_COUNT), index: 0, total: SAFETY_DASH_MAX_POINTS,
+    count: Math.min(SAFETY_DASH_COUNT, items.length), score: 0, streak: 0,
+    roundElapsedMs: 0, finished: items.length === 0,
+    rng: rngFn,
+    current() { return this.items[this.index] || null; }
+  };
+}
+function safetyDashTick(state, dtMs) {
+  if (!state || state.finished) return state;
+  state.roundElapsedMs += Math.max(0, Number(dtMs) || 0);
+  if (state.roundElapsedMs >= SAFETY_DASH_MS) {
+    state.streak = 0;
+    safetyDashAdvance(state);
+  }
+  return state;
+}
+function safetyDashAdvance(state) {
+  state.index += 1;
+  state.roundElapsedMs = 0;
+  if (state.index >= state.count) state.finished = true;
+}
+function safetyDashAnswer(state, value) {
+  if (!state || state.finished) return { correct: false, ignored: true };
+  const item = state.current();
+  if (!item) return { correct: false, ignored: true };
+  const correct = Boolean(value) === Boolean(item.truth);
+  if (correct) {
+    state.score += 1;
+    state.streak += 1;
+    if (state.streak % 3 === 0) state.score += 1;
+  } else state.streak = 0;
+  safetyDashAdvance(state);
+  return { correct };
+}
+
+;
 // SEZIONE «NOVITÀ» — i 30 servizi approvati da Ivan il 2026-12-26
 // (piano di sviluppo, Parti 1-bis → 1-sexies), costruiti sull'archivio
 // dati unico (src/store.js): con l'adapter locale funzionano sul
@@ -6798,11 +8506,74 @@ const GAME_DEFS = [
   { id: 'mestiere-attrezzo', name: 'L’attrezzo del mestiere', desc: 'Gli attrezzi del mestiere scelto: per ogni lavoro, scegli l’attrezzo giusto tra 4. 5 manche, 1 punto per scelta giusta.', maxPoints: 5, perTrade: true },
   { id: 'mestiere-quiz', name: 'Quiz del mestiere', desc: '5 domande vere sul mestiere scelto: attrezzi, regole e trucchi del lavoro. 1 punto per risposta giusta.', maxPoints: 5, perTrade: true },
   { id: 'mestiere-sicurezza', name: 'Vero o falso — Sicurezza del mestiere', desc: '6 frasi sulla sicurezza nel mestiere scelto: sono vere o false? 1 punto per risposta giusta.', maxPoints: 6, perTrade: true },
-  { id: 'mestiere-fasi', name: 'Le fasi del lavoro', desc: 'Un lavoro vero del mestiere scelto, scomposto in 5 fasi mescolate: rimettile in ordine, un tocco alla volta.', maxPoints: 5, perTrade: true }
+  { id: 'mestiere-fasi', name: 'Le fasi del lavoro', desc: 'Un lavoro vero del mestiere scelto, scomposto in 5 fasi mescolate: rimettile in ordine, un tocco alla volta.', maxPoints: 5, perTrade: true },
+  // Giochi ARCADE (release 1.2.6, richiesta di Ivan: «manca un
+  // minigioco vero, giocabile, tipo videogioco», poi allargata a 6
+  // meccaniche diverse): motori puri in src/arcade.js, contenuti
+  // della famiglia del mestiere scelto (arcade: true — la schermata
+  // li mostra nel gruppo «Arcade» e li avvia col mestiere scelto).
+  // Il catalogo è fatto per crescere: nuovi giochi entrano in
+  // GAME_DEFS con il loro gruppo, senza rifare la pagina.
+  { id: 'acchiappa-attrezzi', name: 'Acchiappa gli attrezzi', desc: 'Gli attrezzi cadono dall’alto: muovi la cassetta col dito e prendi solo quelli del mestiere scelto. Oggetti sbagliati o pericolosi: una vita in meno. 60 secondi, 3 vite, 1 punto per attrezzo giusto.', maxPoints: 30, arcade: true },
+  { id: 'riflessi-cantiere', name: 'Riflessi da cantiere', desc: 'Griglia di attrezzi: tocca in fretta quello giusto del mestiere scelto, tra i distrattori. 10 manche: giusto veloce 2 punti, giusto lento 1; tocco sbagliato, −3 secondi.', maxPoints: 20, arcade: true },
+  { id: 'smista-velocita', name: 'Smista in velocità', desc: 'Gli attrezzi compaiono uno alla volta: smistali nella cassa giusta, «Del mestiere» o «Non è del mestiere». 60 secondi, massimo 3 errori, 1 punto per smistamento corretto.', maxPoints: 30, arcade: true },
+  { id: 'schiva-pericoli', name: 'Schiva i pericoli', desc: 'Muovi il lavoratore col dito: schiva i pericoli che cadono (⚠️, mattoni, bulloni) e raccogli al volo gli attrezzi giusti. 3 vite, 60 secondi: punti per attrezzi presi e secondi sopravvissuti.', maxPoints: 30, arcade: true },
+  { id: 'sequenza-attrezzi', name: 'Sequenza degli attrezzi', desc: 'Guarda la sequenza di attrezzi che si illumina e ripetila nello stesso ordine: ogni round cresce di uno. Un errore chiude la partita; il punteggio è la lunghezza raggiunta.', maxPoints: 20, arcade: true },
+  { id: 'fasi-velocita', name: 'Fasi in velocità', desc: 'Le fasi di un lavoro del mestiere compaiono sparse: toccale nell’ordine giusto contro il tempo. Tocco fuori ordine: −3 secondi. 60 secondi, punti per fasi giuste e lavori completati.', maxPoints: 30, arcade: true },
+  // Catalogo arcade completo (decisione di Ivan, 2026-12-28 ore
+  // 17:30: 24 minigiochi veri già in questa versione, nella
+  // forchetta 20–30 chiesta; motori in src/arcade.js).
+  { id: 'pesca-attrezzi', name: 'Pesca l’attrezzo giusto', desc: 'Gli attrezzi scorrono sul nastro: tocca solo quelli del mestiere scelto, prima che escano. Sbagliati o pericolosi: una vita in meno. 60 secondi, 3 vite.', maxPoints: 30, arcade: true },
+  { id: 'centra-bersaglio', name: 'Centra il bersaglio', desc: 'L’indicatore corre sulla barra: fermalo nella zona verde dell’attrezzo nominato. 8 manche: centro perfetto 3 punti, zona verde 2, vicino 1.', maxPoints: 24, arcade: true },
+  { id: 'trova-intruso', name: 'Trova l’intruso', desc: 'Nella griglia degli attrezzi del mestiere ce n’è uno di un altro mestiere: trovalo in fretta. 8 manche da 8 secondi: intruso 2 punti, tocco sbagliato −1.', maxPoints: 16, arcade: true },
+  { id: 'conta-attrezzi', name: 'Conta gli attrezzi', desc: 'Un gruppo di attrezzi si mostra per 3 secondi e poi sparisce: quanti erano quelli nominati? 6 manche, risposta giusta 2 punti.', maxPoints: 12, arcade: true },
+  { id: 'memoria-tempo', name: 'Memoria a tempo', desc: 'Le coppie di attrezzi uguali da scoprire contro il tempo: 6 coppie in 60 secondi, 2 punti a coppia.', maxPoints: 12, arcade: true },
+  { id: 'percorso-sicuro', name: 'Percorso sicuro', desc: 'Sali riga per riga toccando solo le caselle sicure: ogni riga nasconde dei pericoli. 60 secondi, 3 vite: riga superata 1 punto, percorso completo 3 di bonus.', maxPoints: 30, arcade: true },
+  { id: 'ruota-attrezzi', name: 'Ruota degli attrezzi', desc: 'La luce gira sulla ruota degli attrezzi sempre più in fretta: fermala sull’attrezzo nominato. 6 manche, fermata giusta 3 punti.', maxPoints: 18, arcade: true },
+  { id: 'bilancia-carico', name: 'Bilancia il carico', desc: 'L’indicatore del carico scivola fuori centro: riportalo nella zona verde coi pulsanti e tienilo lì. 45 secondi: 1 punto ogni 2 secondi in zona verde.', maxPoints: 20, arcade: true },
+  { id: 'abbina-mestiere', name: 'Abbina attrezzo e mestiere', desc: 'Un attrezzo al centro: di quale mestiere è? 10 manche da 6 secondi con attrezzi di tutti i mestieri, 1 punto per abbinamento giusto.', maxPoints: 10, arcade: true },
+  { id: 'completa-parola', name: 'Completa la parola', desc: 'Il nome di un attrezzo del mestiere con un pezzo mancante: scegli il pezzo giusto tra 3, in fretta. 8 manche: veloce 2 punti, lento 1.', maxPoints: 16, arcade: true },
+  { id: 'caccia-attrezzi', name: 'Caccia agli attrezzi', desc: 'Attrezzi sparsi sullo schermo: trova e tocca i 3 del mestiere richiesti tra i distrattori. Tocco sbagliato −2 secondi. 45 secondi, ondate a raffica.', maxPoints: 30, arcade: true },
+  { id: 'impila-colli', name: 'Impila i colli', desc: 'Il collo scorre sopra la pila: tocca per lasciarlo cadere nel punto giusto. Allineamento perfetto 3 punti, buono 2, sufficiente 1; fuori pila, una vita in meno.', maxPoints: 30, arcade: true },
+  { id: 'spunta-attrezzo', name: 'Spunta l’attrezzo', desc: 'Gli attrezzi spuntano a sorpresa nella griglia: tocca in fretta quelli del mestiere, evita i pericoli. 45 secondi, 3 vite, 1 punto per attrezzo giusto.', maxPoints: 30, arcade: true },
+  { id: 'memoria-flash', name: 'Memoria flash', desc: '4 attrezzi si mostrano per 3 secondi e poi si nascondono: ritrovali nella griglia da 9. 5 manche, 1 punto per attrezzo ritrovato.', maxPoints: 20, arcade: true },
+  { id: 'coppie-attrezzo-uso', name: 'Coppie attrezzo–uso', desc: 'Sul tavolo, scoperte, le carte degli attrezzi e dei loro usi: tocca un attrezzo e poi il suo uso giusto. 6 coppie in 60 secondi, 2 punti a coppia.', maxPoints: 12, arcade: true },
+  { id: 'e-del-mestiere', name: 'È del mestiere?', desc: 'Gli attrezzi scorrono uno alla volta: tocca il pulsante solo quando l’attrezzo è del mestiere scelto. Tocco su un estraneo: una vita in meno. 12 attrezzi giusti da prendere.', maxPoints: 12, arcade: true },
+  { id: 'fase-mancante', name: 'La fase mancante', desc: 'Un lavoro del mestiere con una fase sostituita da «_____»: scegli la fase giusta tra 3, contro il tempo. 6 manche da 8 secondi, fase giusta 2 punti.', maxPoints: 12, arcade: true },
+  { id: 'sicurezza-lampo', name: 'Sicurezza lampo', desc: 'Frasi di sicurezza del mestiere, 4 secondi per rispondere Vero o Falso: giusta 1 punto, ogni 3 giuste di fila 1 punto bonus. 12 frasi.', maxPoints: 16, arcade: true }
 ];
 
 function gameDef(gameId) {
   return GAME_DEFS.find(g => g.id === gameId) || null;
+}
+
+// ------------------------------------------------------------------
+// SFIDE TRA PERSONE ai giochi (release 1.2.6, richiesta di Ivan:
+// «devo sfidare altre persone, chi voglio sfidare»). Sfide
+// ASINCRONE: lo sfidante crea la sfida con il suo punteggio, lo
+// sfidato gioca la stessa partita (stesso gioco e stesso mestiere)
+// quando vuole e il suo punteggio chiude la sfida. Niente sfide in
+// tempo reale simultanee in questa versione.
+// Collezione «gameChallenges» — nome distinto da «challenges», che
+// è già la collezione della funzione Novità «Sfida tra Nazioni»
+// (post tra nazioni con partecipanti): riusarla avrebbe mescolato
+// due forme di documento e rotto la classifica tra nazioni.
+// ------------------------------------------------------------------
+
+// Esito di una sfida completata per uno dei due partecipanti:
+// 'vinta' | 'persa' | 'pari'; null se la sfida non è completata o
+// se l'utente non è uno dei due partecipanti.
+function gameChallengeOutcome(challenge, userId) {
+  if (!challenge || challenge.status !== 'completata') return null;
+  const me = String(userId || '');
+  const isChallenger = String(challenge.challengerId || '') === me;
+  const isOpponent = String(challenge.opponentId || '') === me;
+  if (!isChallenger && !isOpponent) return null;
+  const mine = Number(isChallenger ? challenge.challengerScore : challenge.opponentScore) || 0;
+  const theirs = Number(isChallenger ? challenge.opponentScore : challenge.challengerScore) || 0;
+  if (mine > theirs) return 'vinta';
+  if (mine < theirs) return 'persa';
+  return 'pari';
 }
 
 // Punti da registrare per una partita: il punteggio grezzo, mai
@@ -7257,8 +9028,1041 @@ function createNovitaService(store) {
       return userId ? all.filter(r => String(r.userId) === String(userId)) : all;
     },
 
+    // Crea una sfida tra persone: chi crea è lo sfidante e il suo
+    // punteggio (già giocato) viene chiuso nel tetto del gioco.
+    // Auto-sfida rifiutata qui e nel validatore dell'archivio.
+    async createGameChallenge(input) {
+      const def = gameDef(input?.game);
+      if (!def) return { ok: false, errors: ['Gioco non riconosciuto.'] };
+      const challengerId = String(input?.challengerId || '');
+      const opponentId = String(input?.opponentId || '');
+      if (!challengerId || !opponentId) return { ok: false, errors: ['Mancano sfidante o sfidato.'] };
+      if (challengerId === opponentId) return { ok: false, errors: ['Non puoi sfidare te stesso.'] };
+      return store.insert('gameChallenges', {
+        challengerId,
+        challengerName: String(input?.challengerName || ''),
+        opponentId,
+        opponentName: String(input?.opponentName || ''),
+        game: def.id,
+        trade: String(input?.trade || ''),
+        challengerScore: gameResultPoints(def.id, input?.challengerScore),
+        opponentScore: null,
+        status: 'in-attesa'
+      });
+    },
+
+    // Le sfide di un utente: inviate e ricevute, in un solo elenco.
+    async gameChallengesFor(userId) {
+      const all = await store.list('gameChallenges');
+      const me = String(userId || '');
+      return all.filter(c => String(c.challengerId) === me || String(c.opponentId) === me);
+    },
+
+    // Chiude una sfida: può farlo solo lo sfidato, solo se la sfida
+    // è ancora in attesa; il suo punteggio viene chiuso nel tetto
+    // del gioco. L'esito lo calcola gameChallengeOutcome.
+    async completeGameChallenge(challengeId, input) {
+      const challenge = await store.getById('gameChallenges', challengeId);
+      if (!challenge) return { ok: false, errors: ['Sfida non trovata.'] };
+      if (challenge.status !== 'in-attesa') return { ok: false, errors: ['Questa sfida è già stata completata.'] };
+      if (String(challenge.opponentId) !== String(input?.opponentId || '')) {
+        return { ok: false, errors: ['Solo la persona sfidata può chiudere questa sfida.'] };
+      }
+      const opponentScore = gameResultPoints(challenge.game, input?.opponentScore);
+      return store.update('gameChallenges', challengeId, { opponentScore, status: 'completata' });
+    },
+
     async nationLeaderboard() {
       return computeNationLeaderboard(await store.list('challenges'));
+    }
+  };
+}
+
+;
+// ------------------------------------------------------------------
+// SEZIONE «INTELLIGENZA ARTIFICIALE» — video generati con AI
+// (release 1.3.0, specifica di Ivan del 2026-12-28 e proposta in
+// ~/workspace/proactivity/video-ai-app/proposta-video-ai.md).
+//
+// Come funziona, in breve:
+// - l'utente sceglie tipo (testo→video o foto→video), qualità e
+//   scrive la descrizione; il costo in monete si vede PRIMA di
+//   confermare;
+// - i video si pagano SOLO con monete COMPRATE (pacchetti Google
+//   Play): il bonus di benvenuto e le monete ricevute in regalo non
+//   si possono spendere qui, perché la generazione costa soldi veri
+//   al proprietario dell'app (regola della proposta, punto 3);
+// - la generazione la fa il NOSTRO server (lo stesso dei token
+//   Agora, esteso): la chiave fal.ai sta solo lì, mai nell'app.
+//   Senza chiave sul server la sezione è in stato «in arrivo» e
+//   NON addebita nulla (gate obbligatorio);
+// - stati visibili: in coda, in generazione, pronto, fallito;
+//   fallito = rimborso automatico delle monete;
+// - a video pronto: anteprima, Scarica e Condividi (share sheet di
+//   sistema) e l'etichetta «Creato con AI».
+//
+// Questo modulo è logica pura + servizio su archivio: collaudabile
+// senza rete né chiave vera (fetch iniettabile).
+// ------------------------------------------------------------------
+
+// Livelli e durate (decisione di Ivan, 2026-12-28 ore 17:40: i
+// video da 5–10 secondi sono troppo corti). Si vende da 10 o 20
+// secondi; i modelli generano clip singole corte (Veo: 8 s fissi),
+// quindi il video lungo nasce da 2 generazioni consecutive unite
+// dal servizio (clips: 2). Il premium è a clip (750 monete a clip):
+// l'offerta è 2 clip ≈ 16 secondi a 1.500 monete. L'utente sceglie
+// PRIMA livello e durata, vede il costo totale e poi conferma.
+const AI_VIDEO_LEVELS = [
+  { id: 'base', name: 'Video base', detail: 'Da una frase o da una foto, modello economico', durations: [{ seconds: 10, cost: 50, clips: 1 }, { seconds: 20, cost: 100, clips: 2 }] },
+  { id: 'lite', name: 'Veo Lite', detail: 'Qualità migliore, con audio (Veo di Google)', durations: [{ seconds: 10, cost: 100, clips: 1 }, { seconds: 20, cost: 200, clips: 2 }] },
+  { id: 'premium', name: 'Video premium', detail: 'Massima qualità (Veo): due clip unite, circa 16 secondi', durations: [{ seconds: 16, cost: 1500, clips: 2 }] }
+];
+
+function aiLevelById(levelId) {
+  return AI_VIDEO_LEVELS.find(t => t.id === String(levelId || '')) || null;
+}
+
+// Prezzo pieno di una combinazione livello+durata, o null se la
+// combinazione non esiste: è il numero che l'utente vede prima di
+// confermare e che viene addebitato, né più né meno.
+function aiPrice(levelId, seconds) {
+  const level = aiLevelById(levelId);
+  if (!level) return null;
+  const duration = level.durations.find(d => d.seconds === Number(seconds));
+  if (!duration) return null;
+  return { level, seconds: duration.seconds, cost: duration.cost, clips: duration.clips };
+}
+
+const AI_VIDEO_KINDS = [
+  { id: 'testo', name: 'Testo → video', detail: 'Scrivi una frase e l’AI crea il video da zero' },
+  { id: 'foto', name: 'Foto → video', detail: 'Parti da una tua foto e l’AI la anima' }
+];
+
+function aiKindById(kindId) {
+  return AI_VIDEO_KINDS.find(k => k.id === String(kindId || '')) || null;
+}
+
+// Saldo monete distinto per origine, dal registro (coinLedger):
+// - total: tutte le monete (bonus + comprate + regali − spese);
+// - purchasedNet: monete comprate meno quelle già spese per i
+//   video AI (al netto dei rimborsi);
+// - aiSpendable: quanto si può spendere ORA per i video AI: mai
+//   più del netto comprato e mai più del saldo totale (se le
+//   monete comprate sono già uscite in regali, non tornano).
+function computeCoinBalances(entries) {
+  let total = 0;
+  let purchasedNet = 0;
+  for (const entry of entries || []) {
+    const delta = Number(entry?.delta) || 0;
+    total += delta;
+    if (entry?.reason === 'acquisto') purchasedNet += delta;
+    if (entry?.reason === 'ai-video') purchasedNet += delta;
+    if (entry?.reason === 'ai-rimborso') purchasedNet += delta;
+  }
+  return {
+    total,
+    purchasedNet,
+    aiSpendable: Math.max(0, Math.min(purchasedNet, total))
+  };
+}
+
+// Indirizzo base del server Mani nel Mondo (token Agora + AI):
+// stessa origine del generatore di token.
+const AI_SERVER_BASE = 'https://mani-token-server.onrender.com';
+
+function createAiVideoService(store, { serverBase = AI_SERVER_BASE, fetchFn } = {}) {
+  if (!store) throw new Error('createAiVideoService richiede un archivio dati.');
+  const doFetch = fetchFn || (typeof globalThis !== 'undefined' ? globalThis.fetch : null);
+  const base = String(serverBase || '').replace(/\/+$/, '');
+
+  async function ledgerOf(userId) {
+    const all = await store.list('coinLedger');
+    return all.filter(e => String(e.userId) === String(userId));
+  }
+
+  return {
+    // Stato del servizio AI sul server: { available } è vero solo
+    // se il server ha la chiave del fornitore. Qualunque errore di
+    // rete o risposta strana = non disponibile (gate chiuso, mai
+    // addebiti a scatola chiusa).
+    async status() {
+      if (!doFetch) return { available: false, reason: 'rete-non-disponibile' };
+      try {
+        const res = await doFetch(`${base}/ai/status`);
+        if (!res || !res.ok) return { available: false, reason: 'server-non-pronto' };
+        const data = await res.json();
+        return { available: Boolean(data && data.available), reason: data?.available ? '' : 'chiave-mancante' };
+      } catch {
+        return { available: false, reason: 'server-non-raggiungibile' };
+      }
+    },
+
+    async balances(userId) {
+      return computeCoinBalances(await ledgerOf(userId));
+    },
+
+    async myVideos(userId) {
+      const all = await store.list('aiVideos');
+      return all.filter(v => String(v.userId) === String(userId));
+    },
+
+    // Crea la richiesta: controlla il saldo acquistato, addebita le
+    // monete, registra la richiesta e la inoltra al server. Se il
+    // server non accetta il lavoro, rimborso immediato e stato
+    // «fallito»: l'utente non perde mai monete per un video mai
+    // partito.
+    async requestVideo(input) {
+      const price = aiPrice(input?.tier, input?.durationSeconds);
+      if (!price) return { ok: false, errors: ['Livello o durata del video non riconosciuti.'] };
+      const tier = price.level;
+      const kind = aiKindById(input?.kind);
+      if (!kind) return { ok: false, errors: ['Scegli se partire da un testo o da una foto.'] };
+      const prompt = String(input?.prompt || '').trim();
+      if (prompt.length < 3) return { ok: false, errors: ['Scrivi la descrizione del video (almeno 3 caratteri).'] };
+      if (prompt.length > 500) return { ok: false, errors: ['Descrizione troppo lunga: massimo 500 caratteri.'] };
+      const userId = String(input?.userId || '');
+      if (!userId) return { ok: false, errors: ['Devi accedere con il tuo account.'] };
+      const imageUrl = String(input?.imageUrl || '').trim();
+      if (kind.id === 'foto' && !imageUrl) return { ok: false, errors: ['Per il video da foto serve l’indirizzo della foto di partenza.'] };
+
+      const gate = await this.status();
+      if (!gate.available) {
+        return { ok: false, errors: ['La creazione video AI è in arrivo: attivazione in corso. Nessuna moneta è stata addebitata.'], gated: true };
+      }
+      const balances = await this.balances(userId);
+      if (balances.aiSpendable < price.cost) {
+        return { ok: false, errors: [`Monete acquistate insufficienti: questo video costa ${price.cost} monete e ne hai ${balances.aiSpendable} acquistate disponibili. Il bonus di benvenuto e i regali non valgono per i video AI: servono monete comprate con i pacchetti.`] };
+      }
+      const inserted = await store.insert('aiVideos', {
+        userId,
+        userName: String(input?.userName || ''),
+        kind: kind.id,
+        tier: tier.id,
+        durationSeconds: price.seconds,
+        clips: price.clips,
+        prompt,
+        imageUrl,
+        cost: price.cost,
+        status: 'in-coda',
+        videoUrl: '',
+        clipUrls: [],
+        providerJobId: '',
+        refunded: false
+      });
+      if (!inserted.ok) return inserted;
+      const video = inserted.item;
+      const debit = await store.insert('coinLedger', { userId, delta: -price.cost, reason: 'ai-video', ref: video.id });
+      if (!debit.ok) {
+        await store.update('aiVideos', video.id, { status: 'fallito' });
+        return { ok: false, errors: ['Addebito monete non riuscito: nessuna generazione avviata.'] };
+      }
+      try {
+        const res = await doFetch(`${base}/ai/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jobId: video.id, kind: kind.id, tier: tier.id, prompt, imageUrl, clips: price.clips, durationSeconds: price.seconds })
+        });
+        const data = res && res.ok ? await res.json() : null;
+        if (!data || !data.providerJobId) throw new Error('server-rifiutato');
+        const updated = await store.update('aiVideos', video.id, { status: 'in-generazione', providerJobId: String(data.providerJobId) });
+        return { ok: true, errors: [], video: updated.item || { ...video, status: 'in-generazione', providerJobId: String(data.providerJobId) } };
+      } catch {
+        // Il lavoro non è partito: rimborso immediato e completo.
+        await store.insert('coinLedger', { userId, delta: price.cost, reason: 'ai-rimborso', ref: video.id });
+        const updated = await store.update('aiVideos', video.id, { status: 'fallito', refunded: true });
+        return { ok: false, errors: ['Il server di generazione non ha accettato il lavoro: le monete ti sono state rimborsate.'], video: updated.item || video, refunded: true };
+      }
+    },
+
+    // Aggiorna lo stato di un video dal server: pronto (con
+    // indirizzo del video) o fallito (con rimborso automatico, una
+    // sola volta).
+    async refreshVideo(videoId) {
+      const video = await store.getById('aiVideos', videoId);
+      if (!video) return { ok: false, errors: ['Video non trovato.'] };
+      if (video.status === 'pronto' || video.status === 'fallito') return { ok: true, errors: [], video };
+      if (!doFetch || !video.providerJobId) return { ok: true, errors: [], video };
+      let data = null;
+      try {
+        const res = await doFetch(`${base}/ai/jobs/${encodeURIComponent(video.providerJobId)}`);
+        if (res && res.ok) data = await res.json();
+      } catch { data = null; }
+      if (!data || !data.status) return { ok: true, errors: [], video };
+      if (data.status === 'pronto' && data.videoUrl) {
+        const clipUrls = Array.isArray(data.clipUrls) ? data.clipUrls.map(String) : [String(data.videoUrl)];
+        const updated = await store.update('aiVideos', video.id, { status: 'pronto', videoUrl: String(data.videoUrl), clipUrls });
+        return { ok: true, errors: [], video: updated.item || video };
+      }
+      if (data.status === 'fallito') {
+        if (!video.refunded) {
+          await store.insert('coinLedger', { userId: video.userId, delta: Number(video.cost) || 0, reason: 'ai-rimborso', ref: video.id });
+        }
+        const updated = await store.update('aiVideos', video.id, { status: 'fallito', refunded: true });
+        return { ok: true, errors: [], video: updated.item || video, refunded: true };
+      }
+      if (data.status === 'in-coda' || data.status === 'in-generazione') {
+        if (data.status !== video.status) {
+          const updated = await store.update('aiVideos', video.id, { status: data.status });
+          return { ok: true, errors: [], video: updated.item || video };
+        }
+      }
+      return { ok: true, errors: [], video };
+    }
+  };
+}
+
+;
+// ------------------------------------------------------------------
+// CHAT PRIVATE UNO-A-UNO (release 1.3.0, funzione aggiunta da Ivan).
+// Conversazioni tra due utenti registrati: collezione
+// «conversations» (partecipanti, anteprima ultimo messaggio,
+// contatori non letti) e messaggi nella sottocollezione
+// conversations/{id}/messages. L'id della conversazione è
+// deterministico (i due uid ordinati): la stessa coppia non può
+// creare due conversazioni diverse. Solo i due partecipanti
+// possono leggere e scrivere (regole Firestore dedicate).
+// ------------------------------------------------------------------
+
+function chatConversationIdFor(userA, userB) {
+  return [String(userA || ''), String(userB || '')].sort().join('__');
+}
+
+function chatMessagesCollection(conversationId) {
+  return `conversations/${conversationId}/messages`;
+}
+
+function chatOtherParticipant(conversation, userId) {
+  const participants = Array.isArray(conversation?.participants) ? conversation.participants : [];
+  return participants.find(p => String(p) !== String(userId)) || '';
+}
+
+function chatUnreadFor(conversation, userId) {
+  const counts = conversation?.unreadCounts && typeof conversation.unreadCounts === 'object' ? conversation.unreadCounts : {};
+  const value = Number(counts[userId]);
+  return Number.isInteger(value) && value > 0 ? value : 0;
+}
+
+function chatTotalUnread(conversations, userId) {
+  return (conversations || []).reduce((sum, conv) => sum + chatUnreadFor(conv, userId), 0);
+}
+
+let chatSeq = 0;
+function chatMessageId() {
+  chatSeq += 1;
+  return `msg-${Date.now().toString(36)}-${chatSeq}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+}
+
+function createChatService(store) {
+  if (!store) throw new Error('createChatService richiede un archivio dati.');
+
+  async function getConversation(id) {
+    return store.getById('conversations', id);
+  }
+
+  return {
+    // Apre (o crea) la conversazione tra due persone. Rifiuta
+    // l'auto-conversazione e i dati mancanti.
+    async openConversation(me, other) {
+      const meId = String(me?.id || '');
+      const otherId = String(other?.id || '');
+      if (!meId || !otherId) return { ok: false, errors: ['Persona non valida per la chat.'] };
+      if (meId === otherId) return { ok: false, errors: ['Non puoi scrivere a te stesso.'] };
+      const id = chatConversationIdFor(meId, otherId);
+      const existing = await getConversation(id);
+      if (existing) return { ok: true, errors: [], item: existing, created: false };
+      const record = {
+        id,
+        participants: [meId, otherId],
+        names: { [meId]: String(me?.name || ''), [otherId]: String(other?.name || '') },
+        lastMessageText: '',
+        lastMessageAt: '',
+        unreadCounts: { [meId]: 0, [otherId]: 0 }
+      };
+      const inserted = await store.insert('conversations', record);
+      if (!inserted.ok) return inserted;
+      return { ok: true, errors: [], item: inserted.item, created: true };
+    },
+
+    async getConversation(id) { return getConversation(id); },
+
+    async listConversationsFor(userId) {
+      const all = await store.list('conversations');
+      return all
+        .filter(conv => Array.isArray(conv.participants) && conv.participants.map(String).includes(String(userId)))
+        .sort((a, b) => String(b.lastMessageAt || b.createdAt || '').localeCompare(String(a.lastMessageAt || a.createdAt || '')));
+    },
+
+    async listMessages(conversationId) {
+      const items = await store.list(chatMessagesCollection(conversationId));
+      return items.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    },
+
+    // Invia un messaggio: solo un partecipante, testo non vuoto e
+    // entro il tetto. Aggiorna anteprima e non-letti della
+    // conversazione (il destinatario +1, il mittente a zero).
+    async sendMessage(conversationId, sender, rawText) {
+      const conv = await getConversation(conversationId);
+      if (!conv) return { ok: false, errors: ['Conversazione non trovata.'] };
+      const senderId = String(sender?.id || '');
+      if (!Array.isArray(conv.participants) || !conv.participants.map(String).includes(senderId)) {
+        return { ok: false, errors: ['Solo i due partecipanti possono scrivere in questa conversazione.'] };
+      }
+      const text = String(rawText ?? '').trim();
+      if (!text) return { ok: false, errors: ['Il messaggio è vuoto.'] };
+      if (text.length > CHAT_MESSAGE_MAX) return { ok: false, errors: [`Messaggio troppo lungo: massimo ${CHAT_MESSAGE_MAX} caratteri.`] };
+      const inserted = await store.insert(chatMessagesCollection(conversationId), {
+        id: chatMessageId(),
+        senderId,
+        senderName: String(sender?.name || ''),
+        text
+      });
+      if (!inserted.ok) return inserted;
+      const otherId = chatOtherParticipant(conv, senderId);
+      const counts = { ...(conv.unreadCounts || {}) };
+      counts[senderId] = 0;
+      if (otherId) counts[otherId] = chatUnreadFor(conv, otherId) + 1;
+      await store.update('conversations', conversationId, {
+        lastMessageText: text.slice(0, 300),
+        lastMessageAt: inserted.item.createdAt || new Date().toISOString(),
+        unreadCounts: counts
+      });
+      return { ok: true, errors: [], item: inserted.item };
+    },
+
+    async markConversationRead(conversationId, userId) {
+      const conv = await getConversation(conversationId);
+      if (!conv) return { ok: false, errors: ['Conversazione non trovata.'] };
+      if (!Array.isArray(conv.participants) || !conv.participants.map(String).includes(String(userId))) {
+        return { ok: false, errors: ['Solo i due partecipanti possono aprire questa conversazione.'] };
+      }
+      if (chatUnreadFor(conv, userId) === 0) return { ok: true, errors: [], item: conv };
+      const counts = { ...(conv.unreadCounts || {}), [userId]: 0 };
+      return store.update('conversations', conversationId, { unreadCounts: counts });
+    }
+  };
+}
+
+;
+// ------------------------------------------------------------------
+// VIDEOCHIAMATE PRIVATE UNO-A-UNO (release 1.3.0, funzione
+// aggiunta da Ivan). Il flusso vive nella collezione «calls»:
+// chi chiama crea la chiamata (stato «chiamata»), chi riceve —
+// con l'app aperta — vede la schermata di arrivo e può accettare
+// (stato «in-corso»: entrambi entrano nel canale Agora dedicato)
+// o rifiutare (stato «chiusa», motivo «rifiutata»). Senza risposta
+// entro CALL_RING_TIMEOUT_MS la chiamata si chiude con motivo
+// «nessuna-risposta»: mai attese mute. La chiusura normale è
+// «terminata», l'annullo di chi chiama mentre suona «annullata».
+// LIMITE DICHIARATO: senza notifiche push (decisione aperta) la
+// chiamata suona solo se chi riceve ha l'app aperta.
+// ------------------------------------------------------------------
+
+const CALL_RING_TIMEOUT_MS = 45000;
+
+function callChannelFor(callId) {
+  return `call-${String(callId || '')}`;
+}
+
+function callIsParticipant(call, userId) {
+  return Boolean(call) && (String(call.callerId) === String(userId) || String(call.calleeId) === String(userId));
+}
+
+function callOtherParty(call, userId) {
+  if (!call) return null;
+  if (String(call.callerId) === String(userId)) return { id: String(call.calleeId), name: String(call.calleeName || '') };
+  if (String(call.calleeId) === String(userId)) return { id: String(call.callerId), name: String(call.callerName || '') };
+  return null;
+}
+
+// Macchina a stati PURA: dato lo stato attuale e un'azione,
+// restituisce il nuovo stato o gli errori. Le azioni: 'accetta'
+// e 'rifiuta' (solo chi riceve, solo da «chiamata»), 'chiudi'
+// (entrambi: da «in-corso» = terminata, da «chiamata» di chi
+// chiama = annullata), 'scade' (solo da «chiamata» oltre il tempo
+// di squillo = nessuna-risposta).
+function callTransition(call, action, actorId, nowMs = Date.now()) {
+  if (!call) return { ok: false, errors: ['Chiamata non trovata.'] };
+  if (!callIsParticipant(call, actorId)) return { ok: false, errors: ['Solo i due partecipanti possono gestire questa chiamata.'] };
+  if (call.status === 'chiusa') return { ok: false, errors: ['La chiamata è già chiusa.'] };
+  const isCaller = String(call.callerId) === String(actorId);
+  if (action === 'accetta') {
+    if (isCaller) return { ok: false, errors: ['Chi chiama non può accettare la propria chiamata.'] };
+    if (call.status !== 'chiamata') return { ok: false, errors: ['La chiamata non sta più squillando.'] };
+    return { ok: true, errors: [], patch: { status: 'in-corso', answeredAt: new Date(nowMs).toISOString() } };
+  }
+  if (action === 'rifiuta') {
+    if (isCaller) return { ok: false, errors: ['Chi chiama non può rifiutare la propria chiamata: può annullarla.'] };
+    if (call.status !== 'chiamata') return { ok: false, errors: ['La chiamata non sta più squillando.'] };
+    return { ok: true, errors: [], patch: { status: 'chiusa', endReason: 'rifiutata', endedAt: new Date(nowMs).toISOString() } };
+  }
+  if (action === 'chiudi') {
+    const endReason = call.status === 'in-corso' ? 'terminata' : (isCaller ? 'annullata' : 'rifiutata');
+    return { ok: true, errors: [], patch: { status: 'chiusa', endReason, endedAt: new Date(nowMs).toISOString() } };
+  }
+  if (action === 'scade') {
+    if (call.status !== 'chiamata') return { ok: false, errors: ['Solo una chiamata che squilla può scadere.'] };
+    const started = Date.parse(call.createdAt || '') || 0;
+    if (nowMs - started < CALL_RING_TIMEOUT_MS) return { ok: false, errors: ['La chiamata sta ancora squillando.'] };
+    return { ok: true, errors: [], patch: { status: 'chiusa', endReason: 'nessuna-risposta', endedAt: new Date(nowMs).toISOString() } };
+  }
+  return { ok: false, errors: ['Azione sulla chiamata non riconosciuta.'] };
+}
+
+function callEndReasonText(reason) {
+  return {
+    'rifiutata': 'Chiamata rifiutata.',
+    'nessuna-risposta': 'Nessuna risposta.',
+    'terminata': 'Chiamata terminata.',
+    'annullata': 'Chiamata annullata.'
+  }[reason] || 'Chiamata chiusa.';
+}
+
+let callSeq = 0;
+function newCallId() {
+  callSeq += 1;
+  return `call-${Date.now().toString(36)}-${callSeq}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+}
+
+function createCallService(store) {
+  if (!store) throw new Error('createCallService richiede un archivio dati.');
+
+  async function applyTransition(id, action, actorId) {
+    const call = await store.getById('calls', id);
+    if (!call) return { ok: false, errors: ['Chiamata non trovata.'] };
+    const transition = callTransition(call, action, actorId);
+    if (!transition.ok) return transition;
+    return store.update('calls', id, transition.patch);
+  }
+
+  return {
+    // Crea la chiamata: canale dedicato derivato dall'id, stato
+    // «chiamata». Rifiuta auto-chiamate e destinatari mancanti.
+    async startCall(caller, callee) {
+      const callerId = String(caller?.id || '');
+      const calleeId = String(callee?.id || '');
+      if (!callerId || !calleeId) return { ok: false, errors: ['Persona non valida per la videochiamata.'] };
+      if (callerId === calleeId) return { ok: false, errors: ['Non puoi videochiamare te stesso.'] };
+      const id = newCallId();
+      const record = {
+        id,
+        callerId, callerName: String(caller?.name || ''),
+        calleeId, calleeName: String(callee?.name || ''),
+        channel: callChannelFor(id),
+        status: 'chiamata',
+        endReason: ''
+      };
+      const inserted = await store.insert('calls', record);
+      if (!inserted.ok) return inserted;
+      return { ok: true, errors: [], item: inserted.item };
+    },
+
+    async getCall(id) { return store.getById('calls', id); },
+
+    async acceptCall(id, actorId) { return applyTransition(id, 'accetta', actorId); },
+    async rejectCall(id, actorId) { return applyTransition(id, 'rifiuta', actorId); },
+    async endCall(id, actorId) { return applyTransition(id, 'chiudi', actorId); },
+    async expireCall(id, actorId) { return applyTransition(id, 'scade', actorId); },
+
+    async listCallsFor(userId) {
+      const all = await store.list('calls');
+      return all
+        .filter(call => callIsParticipant(call, userId))
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    },
+
+    // La chiamata in arrivo più recente per questo utente.
+    async incomingCallFor(userId) {
+      const calls = await this.listCallsFor(userId);
+      return calls.find(call => call.status === 'chiamata' && String(call.calleeId) === String(userId)) || null;
+    }
+  };
+}
+
+;
+// Mani nel Mondo Shop (blocco E, release 1.3.0): dirette di
+// vendita dei commercianti con partita IVA. Tre parti:
+// 1) profilo commerciante (ragione sociale + partita IVA con
+//    controllo di formato italiano, piano «lancio_gratuito»);
+// 2) prodotti con prezzo e SPEDIZIONE a prezzo fisso (0 = gratuita),
+//    vetrina in diretta e contatto in chat col venditore — nessun
+//    pagamento dentro l'app: si concorda col venditore in chat;
+// 3) ASTE in diretta: base, rilancio minimo, durata 60/120/300 s,
+//    tipo fissa o prolungata (rilancio negli ultimi 10 s → il
+//    timer riparte da 10 s), prezzo di riserva opzionale e NASCOSTO
+//    (mai mostrato agli spettatori): sotto la riserva l'asta si
+//    chiude senza vendita. A vendita conclusa, venditore e
+//    vincitore vengono collegati in chat privata con un messaggio
+//    automatico di riepilogo (prodotto, prezzo, spedizione,
+//    totale) — pagamento e consegna si chiudono fuori dall'app.
+
+
+const SELLER_PLANS = ['lancio_gratuito'];
+const AUCTION_ANTI_SNIPE_MS = 10000;
+
+// Partita IVA italiana: 11 cifre, l'ultima è la cifra di controllo
+// (algoritmo ufficiale: posizioni dispari sommate, pari raddoppiate
+// con sottrazione di 9 se > 9; controllo = (10 - tot % 10) % 10).
+function isValidItalianVat(value) {
+  const vat = String(value ?? '').replace(/\s+/g, '');
+  if (!/^\d{11}$/.test(vat)) return false;
+  let total = 0;
+  for (let i = 0; i < 10; i++) {
+    const digit = Number(vat[i]);
+    if (i % 2 === 0) total += digit;
+    else {
+      const doubled = digit * 2;
+      total += doubled > 9 ? doubled - 9 : doubled;
+    }
+  }
+  const check = (10 - (total % 10)) % 10;
+  return check === Number(vat[10]);
+}
+
+function isSellerProfile(profile) {
+  return !!(profile && profile.sellerActive === true && String(profile.sellerVat || '').trim());
+}
+
+function shopTotalCents(priceCents, shippingCents) {
+  return (Number(priceCents) || 0) + (Number(shippingCents) || 0);
+}
+
+function formatEuroCents(cents) {
+  const value = (Number(cents) || 0) / 100;
+  return `${value.toFixed(2).replace('.', ',')} €`;
+}
+
+
+
+
+function auctionBidsCollection(auctionId) {
+  return `liveAuctions/${auctionId}/bids`;
+}
+
+function auctionCurrentPriceCents(auction) {
+  if (!auction) return 0;
+  return Number.isInteger(auction.highestBidCents) ? auction.highestBidCents : auction.startPriceCents;
+}
+
+function auctionMinNextBidCents(auction) {
+  if (!auction) return 0;
+  return Number.isInteger(auction.highestBidCents)
+    ? auction.highestBidCents + auction.minRaiseCents
+    : auction.startPriceCents;
+}
+
+function auctionTimeLeftMs(auction, nowMs = Date.now()) {
+  if (!auction || auction.status !== 'aperta') return 0;
+  const end = Date.parse(auction.endsAt || '');
+  return Number.isFinite(end) ? Math.max(0, end - nowMs) : 0;
+}
+
+function auctionSummaryText(auction, product) {
+  const price = auctionCurrentPriceCents(auction);
+  const shipping = Number.isInteger(auction?.shippingCents) ? auction.shippingCents : (product?.shippingCents || 0);
+  const total = shopTotalCents(price, shipping);
+  return `🛍️ Mani nel Mondo Shop — vendita in diretta conclusa.\nProdotto: ${auction?.productName || product?.name || 'prodotto'}\nPrezzo finale: ${formatEuroCents(price)}\nSpedizione: ${formatEuroCents(shipping)}\nTotale: ${formatEuroCents(total)}\nPagamento e consegna si concordano qui in chat: in app non si paga.`;
+}
+
+function createShopService(store, { accountService = null, chatService = null } = {}) {
+  if (!store) throw new Error('createShopService richiede un archivio dati.');
+  const nowIso = ms => new Date(ms).toISOString();
+
+  return {
+    isValidItalianVat,
+    isSellerProfile,
+
+    async activateSeller({ businessName, vat } = {}) {
+      if (!accountService) return { ok: false, errors: ['Servizio account non disponibile.'] };
+      const name = String(businessName ?? '').trim();
+      const vatClean = String(vat ?? '').replace(/\s+/g, '');
+      const errors = [];
+      if (!name) errors.push('Scrivi la ragione sociale.');
+      if (name.length > SHOP_LIMITS.businessName) errors.push(`Ragione sociale troppo lunga: massimo ${SHOP_LIMITS.businessName} caratteri.`);
+      if (!isValidItalianVat(vatClean)) errors.push('Partita IVA non valida: servono 11 cifre con cifra di controllo corretta (solo controllo di formato).');
+      if (errors.length) return { ok: false, errors };
+      const updated = await accountService.updateProfile({
+        sellerActive: true,
+        sellerBusinessName: name,
+        sellerVat: vatClean,
+        sellerPlan: 'lancio_gratuito'
+      });
+      return updated;
+    },
+
+    async createProduct(owner, data = {}) {
+      if (!isSellerProfile(owner)) return { ok: false, errors: ['Solo i commercianti attivi di Mani nel Mondo Shop possono creare prodotti.'] };
+      const record = {
+        ownerId: owner.id,
+        ownerName: owner.name || '',
+        name: String(data.name ?? '').trim(),
+        priceCents: data.priceCents,
+        shippingCents: data.shippingCents,
+        photoUrl: String(data.photoUrl ?? ''),
+        description: String(data.description ?? '').trim()
+      };
+      const errors = validateLiveProduct(record);
+      if (errors.length) return { ok: false, errors };
+      return store.insert('liveProducts', record);
+    },
+
+    async listProductsFor(ownerId) {
+      const items = await store.list('liveProducts');
+      return items.filter(p => String(p.ownerId) === String(ownerId));
+    },
+
+    async getProduct(productId) {
+      return store.getById('liveProducts', productId);
+    },
+
+    async deleteProduct(owner, productId) {
+      const product = await store.getById('liveProducts', productId);
+      if (!product) return { ok: false, errors: ['Prodotto non trovato.'] };
+      if (String(product.ownerId) !== String(owner?.id)) return { ok: false, errors: ['Puoi eliminare solo i tuoi prodotti.'] };
+      return store.remove('liveProducts', productId);
+    },
+
+    async setShowcase(owner, live, productId) {
+      if (!live || String(live.hostId) !== String(owner?.id)) return { ok: false, errors: ['Solo chi tiene la diretta può mettere un prodotto in vetrina.'] };
+      if (productId) {
+        const product = await store.getById('liveProducts', productId);
+        if (!product || String(product.ownerId) !== String(owner.id)) return { ok: false, errors: ['Puoi mettere in vetrina solo i tuoi prodotti.'] };
+      }
+      return store.update('lives', live.id, { showcaseProductId: productId || '' });
+    },
+
+    async startAuction(seller, live, product, options = {}) {
+      if (!isSellerProfile(seller)) return { ok: false, errors: ['Solo i commercianti attivi possono aprire un’asta.'] };
+      if (!live || String(live.hostId) !== String(seller.id)) return { ok: false, errors: ['Puoi aprire un’asta solo nella tua diretta.'] };
+      if (!product || String(product.ownerId) !== String(seller.id)) return { ok: false, errors: ['Puoi mettere all’asta solo i tuoi prodotti.'] };
+      const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+      const durationSec = AUCTION_DURATIONS_SEC.includes(options.durationSec) ? options.durationSec : 120;
+      const record = {
+        sellerId: seller.id,
+        sellerName: seller.name || '',
+        liveId: live.id,
+        productId: product.id,
+        productName: product.name,
+        photoUrl: product.photoUrl || '',
+        startPriceCents: options.startPriceCents,
+        minRaiseCents: options.minRaiseCents,
+        shippingCents: product.shippingCents,
+        durationSec,
+        mode: AUCTION_MODES.includes(options.mode) ? options.mode : 'fissa',
+        reserveCents: Number.isInteger(options.reserveCents) && options.reserveCents > 0 ? options.reserveCents : null,
+        status: 'aperta',
+        outcome: null,
+        highestBidCents: null,
+        highestBidderId: null,
+        highestBidderName: '',
+        winnerId: null,
+        startsAt: nowIso(nowMs),
+        endsAt: nowIso(nowMs + durationSec * 1000),
+        summarySentAt: null
+      };
+      const errors = validateLiveAuction(record);
+      if (errors.length) return { ok: false, errors };
+      return store.insert('liveAuctions', record);
+    },
+
+    async listAuctionsForLive(liveId) {
+      const items = await store.list('liveAuctions');
+      return items.filter(a => String(a.liveId) === String(liveId));
+    },
+
+    async openAuctionForLive(liveId) {
+      const items = await this.listAuctionsForLive(liveId);
+      return items.find(a => a.status === 'aperta') || null;
+    },
+
+    async getAuction(auctionId) {
+      return store.getById('liveAuctions', auctionId);
+    },
+
+    async placeBid(auctionId, bidder, amountCents, nowMs = Date.now()) {
+      const auction = await store.getById('liveAuctions', auctionId);
+      if (!auction) return { ok: false, errors: ['Asta non trovata.'] };
+      if (!bidder || !bidder.id) return { ok: false, errors: ['Devi essere registrato per rilanciare.'] };
+      if (String(bidder.id) === String(auction.sellerId)) return { ok: false, errors: ['Il venditore non può rilanciare sulla propria asta.'] };
+      if (auction.status !== 'aperta') return { ok: false, errors: ['Asta chiusa: non si può più rilanciare.'] };
+      if (auctionTimeLeftMs(auction, nowMs) <= 0) return { ok: false, errors: ['Asta scaduta: non si può più rilanciare.'] };
+      const minNext = auctionMinNextBidCents(auction);
+      if (!Number.isInteger(amountCents) || amountCents < minNext) {
+        return { ok: false, errors: [`Offerta troppo bassa: il minimo ora è ${formatEuroCents(minNext)} (offerta attuale + rilancio minimo).`] };
+      }
+      const bidErrors = validateAuctionBid({ bidderId: bidder.id, amountCents });
+      if (bidErrors.length) return { ok: false, errors: bidErrors };
+      const bid = await store.insert(auctionBidsCollection(auctionId), {
+        bidderId: bidder.id,
+        bidderName: bidder.name || '',
+        amountCents
+      });
+      if (!bid.ok) return bid;
+      const patch = {
+        highestBidCents: amountCents,
+        highestBidderId: bidder.id,
+        highestBidderName: bidder.name || ''
+      };
+      // Asta prolungata: rilancio negli ultimi 10 secondi → il
+      // timer riparte da 10 secondi.
+      if (auction.mode === 'prolungata' && auctionTimeLeftMs(auction, nowMs) < AUCTION_ANTI_SNIPE_MS) {
+        patch.endsAt = nowIso(nowMs + AUCTION_ANTI_SNIPE_MS);
+      }
+      const updated = await store.update('liveAuctions', auctionId, patch);
+      return { ok: true, errors: [], item: updated.item, bid: bid.item };
+    },
+
+    async closeAuctionIfExpired(auctionId, nowMs = Date.now()) {
+      const auction = await store.getById('liveAuctions', auctionId);
+      if (!auction || auction.status !== 'aperta') return { ok: true, errors: [], item: auction, closedNow: false };
+      if (auctionTimeLeftMs(auction, nowMs) > 0) return { ok: true, errors: [], item: auction, closedNow: false };
+      let outcome = 'nessuna-offerta';
+      let winnerId = null;
+      if (Number.isInteger(auction.highestBidCents) && auction.highestBidderId) {
+        if (Number.isInteger(auction.reserveCents) && auction.highestBidCents < auction.reserveCents) {
+          outcome = 'riserva-non-raggiunta';
+        } else {
+          outcome = 'venduta';
+          winnerId = auction.highestBidderId;
+        }
+      }
+      const updated = await store.update('liveAuctions', auctionId, { status: 'chiusa', outcome, winnerId });
+      return { ok: true, errors: [], item: updated.item, closedNow: true };
+    },
+
+    // Messaggio automatico di riepilogo in chat privata tra
+    // venditore e vincitore. Lo invia il client del venditore o
+    // del vincitore che vede per primo l'asta chiusa «venduta»;
+    // il campo summarySentAt evita i doppioni.
+    async sendAuctionSummaryIfNeeded(auctionId, me) {
+      if (!chatService || !me) return { ok: false, errors: ['Chat non disponibile.'] };
+      const auction = await store.getById('liveAuctions', auctionId);
+      if (!auction || auction.status !== 'chiusa' || auction.outcome !== 'venduta' || auction.summarySentAt) {
+        return { ok: true, errors: [], sent: false };
+      }
+      const isSeller = String(me.id) === String(auction.sellerId);
+      const isWinner = String(me.id) === String(auction.winnerId);
+      if (!isSeller && !isWinner) return { ok: true, errors: [], sent: false };
+      const otherId = isSeller ? auction.winnerId : auction.sellerId;
+      const otherName = isSeller ? (auction.highestBidderName || '') : (auction.sellerName || '');
+      const opened = await chatService.openConversation({ id: me.id, name: me.name || '' }, { id: otherId, name: otherName });
+      if (!opened.ok) return opened;
+      const sent = await chatService.sendMessage(opened.item.id, { id: me.id, name: me.name || '' }, auctionSummaryText(auction));
+      if (!sent.ok) return sent;
+      try { await store.update('liveAuctions', auctionId, { summarySentAt: new Date().toISOString() }); } catch { /* riepilogo già inviato: il flag è un di più */ }
+      return { ok: true, errors: [], sent: true };
+    }
+  };
+}
+
+;
+// Pagamenti veloci in app (blocco F, release 1.3.0): Stripe
+// Connect. Commissione Mani nel Mondo fissata da Ivan: 6%
+// sull'importo totale pagato (prodotto + spedizione), mostrata in
+// chiaro al venditore nel riepilogo. I dati carta non passano mai
+// dai nostri server: il pagamento avviene nel foglio sicuro
+// Stripe; l'app considera pagato un ordine SOLO dopo che il
+// server ha riletto da Stripe lo stato «succeeded» del
+// PaymentIntent (mai fidarsi del solo client; il webhook firmato
+// lato server è la fonte di riconciliazione).
+//
+// Gate: finché l'account Stripe di Mani nel Mondo non è attivo
+// (chiave sul server), i pulsanti di pagamento mostrano «Pagamenti
+// in attivazione» e non si addebita nulla — stesso schema del
+// gate fal.ai. Il venditore deve prima collegare il suo account
+// Stripe (onboarding Connect) dal profilo Shop: senza onboarding
+// può fare vetrina e aste, ma il pagamento in app resta
+// disattivato con la spiegazione in una riga.
+
+
+const PLATFORM_FEE_PERCENT = 6;
+const ORDER_PAYMENT_WINDOW_MS = 15 * 60 * 1000;
+
+function stripeFeeCents(totalCents) {
+  const total = Number(totalCents);
+  if (!Number.isInteger(total) || total <= 0) return 0;
+  return Math.round(total * PLATFORM_FEE_PERCENT / 100);
+}
+
+function sellerNetCents(totalCents) {
+  const total = Number(totalCents) || 0;
+  return total - stripeFeeCents(total);
+}
+
+function orderTotalCents(order) {
+  return (Number(order?.priceCents) || 0) + (Number(order?.shippingCents) || 0);
+}
+
+function orderIsExpired(order, nowMs = Date.now()) {
+  if (!order || order.status !== 'in-attesa') return false;
+  const end = Date.parse(order.expiresAt || '');
+  return Number.isFinite(end) && nowMs >= end;
+}
+
+function canSellerAcceptPayments(profile) {
+  return !!(profile && profile.sellerActive === true && profile.stripeOnboarded === true && String(profile.stripeAccountId || '').trim());
+}
+
+function orderSummaryText(order) {
+  const total = orderTotalCents(order);
+  const fmt = cents => `${((Number(cents) || 0) / 100).toFixed(2).replace('.', ',')} €`;
+  return `🧾 Mani nel Mondo Shop — ordine ${order.status === 'pagato' ? 'pagato' : order.status}.\nProdotto: ${order.productName}\nPrezzo: ${fmt(order.priceCents)}\nSpedizione: ${fmt(order.shippingCents)}\nTotale pagato: ${fmt(total)}\nCommissione Mani nel Mondo (6%): ${fmt(order.feeCents)}\nNetto venditore: ${fmt(order.netCents)}\nPagamento e consegna si seguono qui in chat.`;
+}
+
+function createPaymentsService(store, { chatService = null } = {}) {
+  if (!store) throw new Error('createPaymentsService richiede un archivio dati.');
+
+  async function buildOrder({ buyer, sellerProfile, productName, productId = '', auctionId = '', priceCents, shippingCents, nowMs }) {
+    if (!buyer || !buyer.id) return { ok: false, errors: ['Devi essere registrato per comprare.'] };
+    if (!sellerProfile || String(sellerProfile.id) === String(buyer.id)) return { ok: false, errors: ['Non puoi comprare da te stesso.'] };
+    if (!canSellerAcceptPayments(sellerProfile)) {
+      return { ok: false, errors: ['Pagamenti in app non attivi per questo venditore: deve prima collegare il suo account Stripe dal profilo Mani nel Mondo Shop. La vendita si può comunque concordare in chat.'] };
+    }
+    const total = (Number(priceCents) || 0) + (Number(shippingCents) || 0);
+    const record = {
+      buyerId: buyer.id,
+      buyerName: buyer.name || '',
+      sellerId: sellerProfile.id,
+      sellerName: sellerProfile.name || '',
+      sellerStripeAccountId: sellerProfile.stripeAccountId,
+      productId: productId || '',
+      auctionId: auctionId || '',
+      productName: String(productName || 'Prodotto'),
+      priceCents,
+      shippingCents,
+      feeCents: stripeFeeCents(total),
+      netCents: sellerNetCents(total),
+      status: 'in-attesa',
+      paymentIntentId: null,
+      secondChance: false,
+      createdAt: new Date(nowMs).toISOString(),
+      expiresAt: new Date(nowMs + ORDER_PAYMENT_WINDOW_MS).toISOString(),
+      summarySentAt: null
+    };
+    return record;
+  }
+
+  return {
+    async createOrderFromAuction(auction, buyer, sellerProfile, nowMs = Date.now()) {
+      if (!auction || auction.status !== 'chiusa' || auction.outcome !== 'venduta') return { ok: false, errors: ['L’asta non è conclusa con una vendita.'] };
+      if (String(auction.winnerId) !== String(buyer?.id)) return { ok: false, errors: ['Solo il vincitore dell’asta può pagare questo ordine.'] };
+      const existing = (await store.list('orders')).find(o => o.auctionId === auction.id && o.status !== 'scaduto');
+      if (existing) return { ok: true, errors: [], item: existing, existing: true };
+      const record = await buildOrder({
+        buyer, sellerProfile,
+        productName: auction.productName, productId: auction.productId, auctionId: auction.id,
+        priceCents: auction.highestBidCents, shippingCents: auction.shippingCents, nowMs
+      });
+      if (record.errors) return record;
+      return store.insert('orders', record);
+    },
+
+    async createOrderFromProduct(product, buyer, sellerProfile, nowMs = Date.now()) {
+      if (!product) return { ok: false, errors: ['Prodotto non trovato.'] };
+      const record = await buildOrder({
+        buyer, sellerProfile,
+        productName: product.name, productId: product.id, auctionId: '',
+        priceCents: product.priceCents, shippingCents: product.shippingCents, nowMs
+      });
+      if (record.errors) return record;
+      return store.insert('orders', record);
+    },
+
+    async getOrder(orderId) { return store.getById('orders', orderId); },
+
+    async listOrdersFor(userId) {
+      const items = await store.list('orders');
+      return items.filter(o => String(o.buyerId) === String(userId) || String(o.sellerId) === String(userId));
+    },
+
+    async attachPaymentIntent(orderId, paymentIntentId) {
+      const order = await store.getById('orders', orderId);
+      if (!order) return { ok: false, errors: ['Ordine non trovato.'] };
+      if (order.status !== 'in-attesa') return { ok: false, errors: ['Ordine non più in attesa di pagamento.'] };
+      return store.update('orders', orderId, { paymentIntentId: String(paymentIntentId || '') });
+    },
+
+    // Pagato SOLO con conferma riletta dal server (l'app passa
+    // l'esito della verifica /payments/intent). Doppio pagamento
+    // sullo stesso ordine: rifiutato.
+    async markPaid(orderId, paymentIntentId, serverConfirmedStatus) {
+      const order = await store.getById('orders', orderId);
+      if (!order) return { ok: false, errors: ['Ordine non trovato.'] };
+      if (order.status === 'pagato') return { ok: false, errors: ['Ordine già pagato: un secondo pagamento non è possibile.'] };
+      if (order.status !== 'in-attesa') return { ok: false, errors: ['Ordine non pagabile in questo stato.'] };
+      if (serverConfirmedStatus !== 'succeeded') return { ok: false, errors: ['Pagamento non confermato dal server: non segno l’ordine come pagato.'] };
+      if (!paymentIntentId || String(order.paymentIntentId || '') !== String(paymentIntentId)) return { ok: false, errors: ['Pagamento non collegato a questo ordine.'] };
+      return store.update('orders', orderId, { status: 'pagato' });
+    },
+
+    async expireOrderIfNeeded(orderId, nowMs = Date.now()) {
+      const order = await store.getById('orders', orderId);
+      if (!order || !orderIsExpired(order, nowMs)) return { ok: true, errors: [], item: order, expiredNow: false };
+      const updated = await store.update('orders', orderId, { status: 'scaduto' });
+      return { ok: true, errors: [], item: updated.item, expiredNow: true };
+    },
+
+    // Second Chance: il vincitore non ha pagato in 15 minuti →
+    // il venditore offre l'acquisto al secondo miglior offerente
+    // (offerta più alta tra gli altri, offerenti distinti).
+    async offerSecondChance(auction, seller, nowMs = Date.now()) {
+      if (!auction || String(auction.sellerId) !== String(seller?.id)) return { ok: false, errors: ['Solo il venditore può offrire la Second Chance.'] };
+      let bids = [];
+      try { bids = await store.list(`liveAuctions/${auction.id}/bids`); } catch { bids = []; }
+      const winnerOrder = (await store.list('orders')).find(o => o.auctionId === auction.id && !o.secondChance);
+      if (!winnerOrder || winnerOrder.status !== 'scaduto') return { ok: false, errors: ['La Second Chance parte solo quando l’ordine del vincitore è scaduto senza pagamento.'] };
+      const already = (await store.list('orders')).find(o => o.auctionId === auction.id && o.secondChance);
+      if (already) return { ok: true, errors: [], item: already, existing: true };
+      const others = bids
+        .filter(b => String(b.bidderId) !== String(auction.winnerId))
+        .sort((x, y) => y.amountCents - x.amountCents);
+      if (!others.length) return { ok: false, errors: ['Nessun altro offerente per la Second Chance.'] };
+      const second = others[0];
+      const record = {
+        buyerId: second.bidderId,
+        buyerName: second.bidderName || '',
+        sellerId: auction.sellerId,
+        sellerName: auction.sellerName || '',
+        sellerStripeAccountId: seller.stripeAccountId || '',
+        productId: auction.productId,
+        auctionId: auction.id,
+        productName: auction.productName,
+        priceCents: second.amountCents,
+        shippingCents: auction.shippingCents,
+        feeCents: stripeFeeCents(second.amountCents + auction.shippingCents),
+        netCents: sellerNetCents(second.amountCents + auction.shippingCents),
+        status: 'in-attesa',
+        paymentIntentId: null,
+        secondChance: true,
+        createdAt: new Date(nowMs).toISOString(),
+        expiresAt: new Date(nowMs + ORDER_PAYMENT_WINDOW_MS).toISOString(),
+        summarySentAt: null
+      };
+      if (!canSellerAcceptPayments({ ...seller, sellerActive: true })) return { ok: false, errors: ['Pagamenti in app non attivi per questo venditore (onboarding Stripe incompleto).'] };
+      return store.insert('orders', record);
+    },
+
+    async markShipped(orderId, seller) {
+      const order = await store.getById('orders', orderId);
+      if (!order) return { ok: false, errors: ['Ordine non trovato.'] };
+      if (String(order.sellerId) !== String(seller?.id)) return { ok: false, errors: ['Solo il venditore può segnare l’ordine come spedito.'] };
+      if (order.status !== 'pagato') return { ok: false, errors: ['Puoi spedire solo un ordine pagato.'] };
+      return store.update('orders', orderId, { status: 'spedito' });
+    },
+
+    async sendOrderSummaryIfNeeded(orderId, me) {
+      if (!chatService || !me) return { ok: false, errors: ['Chat non disponibile.'] };
+      const order = await store.getById('orders', orderId);
+      if (!order || order.status !== 'pagato' || order.summarySentAt) return { ok: true, errors: [], sent: false };
+      const isBuyer = String(me.id) === String(order.buyerId);
+      const isSeller = String(me.id) === String(order.sellerId);
+      if (!isBuyer && !isSeller) return { ok: true, errors: [], sent: false };
+      const other = isBuyer ? { id: order.sellerId, name: order.sellerName } : { id: order.buyerId, name: order.buyerName };
+      const opened = await chatService.openConversation({ id: me.id, name: me.name || '' }, other);
+      if (!opened.ok) return opened;
+      const sent = await chatService.sendMessage(opened.item.id, { id: me.id, name: me.name || '' }, orderSummaryText(order));
+      if (!sent.ok) return sent;
+      try { await store.update('orders', orderId, { summarySentAt: new Date().toISOString() }); } catch { /* flag di cortesia */ }
+      return { ok: true, errors: [], sent: true };
     }
   };
 }
@@ -10634,6 +13438,12 @@ const UI_STRINGS = {
 
 
 
+
+
+
+
+
+
 const STORAGE_KEY = 'mani-nel-mondo-v1';
 const defaultState = { moments: [], reactedIds: [], comments: {}, reports: [], blockedIds: [], profile: {} };
 let state = loadState();
@@ -10694,6 +13504,16 @@ let storyService = createStoryService(localDataStore, { storageAdapter: mediaSto
 let liveService = createLiveService(localDataStore, createAgoraStreamingProvider());
 let novitaService = createNovitaService(localDataStore);
 let giftService = createGiftService(localDataStore);
+let aiVideoService = createAiVideoService(localDataStore);
+let chatService = createChatService(localDataStore);
+let callService = createCallService(localDataStore);
+let shopService = null;
+let paymentsService = null;
+function rebuildLocalShopService() {
+  shopService = createShopService(localDataStore, { accountService, chatService });
+  paymentsService = createPaymentsService(localDataStore, { chatService });
+}
+rebuildLocalShopService();
 
 // Innesto cloud (Firebase): progetto «mani-nel-mondo» con Auth e
 // Firestore attivi e configurazione vera in firebase-config.js.
@@ -10767,6 +13587,11 @@ async function bootBackend() {
     liveService = backend.liveService;
     novitaService = createNovitaService(backend.dataStore);
     giftService = createGiftService(backend.dataStore);
+    aiVideoService = createAiVideoService(backend.dataStore);
+    chatService = createChatService(backend.dataStore);
+    callService = createCallService(backend.dataStore);
+    shopService = createShopService(backend.dataStore, { accountService, chatService });
+    paymentsService = createPaymentsService(backend.dataStore, { chatService });
     // Ripristino sessione: quando Firebase segnala il login (anche
     // quello recuperato al riavvio dell'app), la schermata si
     // aggiorna da sola invece di restare ferma sull'accesso.
@@ -10781,6 +13606,31 @@ async function bootBackend() {
   renderAll();
 }
 bootBackend();
+
+// ------------------------------------------------------------------
+// PONTE GOOGLE PLAY BILLING (release 1.3.0, solo app Android).
+// Il plugin nativo Capacitor «ManiPlayBilling» (Java, libreria
+// ufficiale Play Billing) viene adattato alla forma che il
+// servizio monete si aspetta (src/live.js):
+// globalThis.ManiPlayBilling.purchase(productId) deve risolvere
+// { ok, purchaseToken }. Sul web il plugin non esiste: gli
+// acquisti restano non disponibili, con il messaggio chiaro già
+// previsto — Google Play vende solo dentro l'app Android.
+// ------------------------------------------------------------------
+function setupBillingBridge() {
+  try {
+    const native = globalThis.Capacitor?.Plugins?.ManiPlayBilling;
+    if (!native || typeof native.purchase !== 'function') return false;
+    globalThis.ManiPlayBilling = {
+      purchase: productId => native.purchase({ productId }),
+      finalize: purchaseToken => (typeof native.finalize === 'function'
+        ? native.finalize({ purchaseToken })
+        : Promise.resolve({ ok: false }))
+    };
+    return true;
+  } catch { return false; }
+}
+setupBillingBridge();
 let selectedVideoFile = null;
 let selectedStoryFile = null;
 let selectedStoryDuration = null;
@@ -10862,6 +13712,9 @@ function applyNavigationEntry(entry) {
   if (entry.modal === 'report' && !dialog.open) dialog.showModal();
   if (!entry.modal && dialog.open) dialog.close();
   if (currentView === 'people') renderCatalog();
+  if (currentView === 'messages') renderMessages();
+  if (currentView !== 'messages') stopMessagesPolling();
+  startPresenceLoops();
   updateBackButton();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -11026,7 +13879,7 @@ async function renderCatalog() {
     const me = currentAccountId();
     const followStates = new Map();
     for (const p of people) followStates.set(p.id, await liveService.isFollowing(me, p.id));
-    html = people.map(p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${[escapeHtml(p.city || ''), escapeHtml(p.country || '')].filter(Boolean).join(', ')}${simulated ? ' · profilo simulato' : ''}</span><p>${escapeHtml(p.story || p.bio || '')}</p><button data-follow="${escapeHtml(p.id)}">${followStates.get(p.id) ? '✓ Seguito · ricevi le notifiche dirette' : 'Segui · avvisami quando va in diretta'}</button> <button data-block="${escapeHtml(p.id)}">Blocca</button></div>`).join('')
+    html = people.map(p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${[escapeHtml(p.city || ''), escapeHtml(p.country || '')].filter(Boolean).join(', ')}${simulated ? ' · profilo simulato' : ''}</span><p>${escapeHtml(p.story || p.bio || '')}</p><button data-follow="${escapeHtml(p.id)}">${followStates.get(p.id) ? '✓ Seguito · ricevi le notifiche dirette' : 'Segui · avvisami quando va in diretta'}</button> <button data-block="${escapeHtml(p.id)}">Blocca</button>${p.id !== me ? ` <button data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi</button> <button data-call-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">📹 Videochiama</button>` : ''}</div>`).join('')
       || '<div class="card">Nessun iscritto trovato: le persone vere compaiono qui appena si registrano su Mani nel Mondo.</div>';
   } else if (catalogMode === 'occupations') {
     const occupations = searchItems(OCCUPATIONS, query, ['name','category']);
@@ -11405,14 +14258,47 @@ async function refreshLiveCaptions(live) {
   box.innerHTML = rows.join('');
 }
 
+// Perché il video della diretta non è partito (motivi di ripiego
+// dichiarati dal provider in src/live.js): ogni motivo diventa un
+// avviso visibile e specifico per l'utente — mai un fallimento
+// muto (riscontro di Ivan sulla web da telefono, 1.2.6).
+function liveFallbackMessage(reason) {
+  switch (reason) {
+    case 'permessi-camera-microfono-negati':
+      return 'Il video non è partito: telecamera o microfono non autorizzati. Autorizza telecamera e microfono per questo sito nelle impostazioni del browser, poi riprova. La diretta è stata creata, ma senza video.';
+    case 'camera-microfono-non-disponibili':
+      return 'Il video non è partito: questo browser non dà accesso a telecamera e microfono (la pagina va aperta dal browser del telefono, in HTTPS). La diretta è stata creata, ma senza video.';
+    case 'token-mancante':
+      return 'Il video non è partito: il generatore di accesso al servizio video non ha risposto. La diretta è stata creata, ma senza video: riprova tra qualche minuto.';
+    case 'sdk-non-raggiungibile':
+      return 'Il video non è partito: il servizio video non è raggiungibile, controlla la connessione. La diretta è stata creata, ma senza video.';
+    case 'agora-non-configurato':
+      return 'Il video non è partito: il servizio video non è configurato. La diretta è stata creata, ma senza video.';
+    default:
+      return 'Il video non è partito: la connessione al servizio video non è riuscita. La diretta è stata creata, ma senza video: riprova.';
+  }
+}
+
 async function renderLive() {
   const panel = $('#live-panel');
   if (!panel) return;
+  // Mani nel Mondo Shop: l'opzione «Diretta di vendita» si vede
+  // solo ai commercianti attivi; agli altri, la riga che spiega
+  // come diventarlo.
+  {
+    const meProfile = isAuthenticated() && accountService.currentUser();
+    const seller = !!meProfile && isSellerProfile(meProfile);
+    const opt = $('#sale-live-option');
+    const hint = $('#sale-live-hint');
+    if (opt) opt.hidden = !seller;
+    if (hint) hint.hidden = seller || !isAuthenticated();
+  }
   const me = currentAccountId();
   const followers = (await liveService.listFollowers(me)).length;
   const active = await liveService.listLives('in-diretta');
   const mine = active.find(l => l.hostId === me) || active[0];
   if (!mine) {
+    stopLiveShopPolling();
     stopLiveCaptionPolling();
     if (liveCaptionState.active) stopHostCaptions();
     liveCaptionState.liveId = null;
@@ -11457,7 +14343,8 @@ async function renderLive() {
         <details class="coin-packs">
           <summary>Compra monete con Google Play</summary>
           <div class="actions">${COIN_PACKS.map(p => `<button class="secondary" type="button" data-coin-pack="${p.productId}">${p.coins} monete · ${p.priceLabel}</button>`).join('')}</div>
-          <p class="muted">Gli acquisti passano da Google Play Billing: scheda di pagamento, prezzo finale e ricevuta sono quelli di Google Play.</p>
+          <p class="muted">Gli acquisti di monete non sono ancora attivi: saranno disponibili nell’app Android. Intanto i regali si mandano con le monete che hai già, bonus di benvenuto incluso.</p>
+          <p class="coin-pack-note" id="coin-pack-note" role="alert"></p>
         </details>
       </div>
       <div class="comments">
@@ -11491,6 +14378,8 @@ async function renderLive() {
   const stageEl = panel.querySelector('#live-video-stage');
   if (stageEl && isHost) liveService.playLocalPreview(stageEl);
   applyLiveVideoFilter(panel, mine);
+  // Mani nel Mondo Shop: vetrina, pannello venditore e aste.
+  setupLiveShop(panel, mine, isHost);
   panel.querySelectorAll('[data-live-filter]').forEach(chip => chip.addEventListener('click', () => {
     liveFilterState.id = chip.dataset.liveFilter;
     applyLiveVideoFilter(panel, mine);
@@ -11524,11 +14413,27 @@ async function renderLive() {
     refreshGiftUi().catch(() => {});
   }));
   panel.querySelectorAll('[data-coin-pack]').forEach(btn => btn.addEventListener('click', async () => {
-    const purchase = await giftService.purchaseCoins(btn.dataset.coinPack);
-    if (!purchase.ok) { toast(purchase.errors.join(' ')); return; }
-    const credited = await giftService.creditPurchasedPack(me, purchase.pack.productId, purchase.purchaseToken);
-    toast(credited.ok ? `Monete accreditate: saldo ${credited.balance}.` : credited.errors.join(' '));
-    refreshGiftUi().catch(() => {});
+    // Esito SEMPRE visibile nel riquadro dei pacchetti (non solo un
+    // toast che sparisce): oggi gli acquisti non sono attivi e il
+    // pulsante deve dirlo chiaro, senza accreditare nulla e senza
+    // errori silenziosi — riscontro di Ivan, 1.2.6.
+    const noteEl = panel.querySelector('#coin-pack-note');
+    const showPackNote = message => { if (noteEl) noteEl.textContent = message; toast(message); };
+    try {
+      const purchase = await giftService.purchaseCoins(btn.dataset.coinPack);
+      if (!purchase.ok) { showPackNote(purchase.errors.join(' ')); return; }
+      const credited = await giftService.creditPurchasedPack(me, purchase.pack.productId, purchase.purchaseToken);
+      showPackNote(credited.ok ? `Monete accreditate: saldo ${credited.balance}.` : credited.errors.join(' '));
+      if (credited.ok) {
+        // Acquisto consumabile: si consuma il token SOLO dopo
+        // l'accredito riuscito, così il pacchetto si può ricomprare
+        // e un accredito fallito non brucia l'acquisto.
+        try { await globalThis.ManiPlayBilling?.finalize?.(purchase.purchaseToken); } catch { /* consumo rimandato al prossimo avvio */ }
+        refreshGiftUi().catch(() => {});
+      }
+    } catch (error) {
+      showPackNote(`Acquisto non riuscito: riprova. Dettaglio tecnico: ${error?.message || error}`);
+    }
   }));
   panel.querySelector('#live-end').addEventListener('click', async () => {
     stopHostCaptions();
@@ -11569,7 +14474,7 @@ async function renderAll() {
   // con iscrizione»): si aggiorna solo l'area account, che invita ad
   // accedere o a registrarsi.
   const steps = isAuthenticated()
-    ? [renderStats, renderStories, renderVetrina, renderFeed, renderCatalog, renderProfile, renderProfileGifts, renderAccount, renderNotifications, renderLive, renderNovita]
+    ? [renderStats, renderStories, renderVetrina, renderFeed, renderCatalog, renderProfile, renderProfileGifts, renderAccount, renderNotifications, renderLive, renderNovita, updateMessagesBadge, renderShopSection, renderOrders]
     : [renderAccount];
   for (const step of steps) {
     try { await step(); } catch (error) { console.warn('Aggiornamento schermata non riuscito:', error); }
@@ -11578,7 +14483,366 @@ async function renderAll() {
   // locali) mentre la schermata visibile è una di contenuti, il
   // cancello la riporta da sola ad accesso/registrazione.
   if (!isAuthenticated() && !PUBLIC_VIEWS.has(currentView)) applyNavigationEntry(currentNavigationEntry());
+  maybeShowWelcome();
 }
+
+// ------------------------------------------------------------------
+// MESSAGGI PRIVATI E VIDEOCHIAMATE (release 1.3.0, funzioni
+// aggiunte da Ivan): chat uno-a-uno in tempo reale via Firestore
+// (la conversazione aperta si ricarica da sola ogni pochi secondi)
+// e videochiamate sullo stesso motore Agora delle dirette, con
+// flusso di chiamata nella collezione «calls». Guide e pulsanti
+// dicono sempre l'azione per esteso; gli stati vuoti spiegano il
+// primo passo. LIMITE DICHIARATO IN APP: senza notifiche push la
+// chiamata suona solo se chi riceve ha l'app aperta.
+// ------------------------------------------------------------------
+const messagesUi = { openId: null, timer: null };
+const callUi = { callId: null, provider: null, muted: false, cameraOff: false, timer: null, joined: false, incomingId: null };
+let presenceTimer = null;
+
+function stopMessagesPolling() {
+  if (messagesUi.timer) { clearInterval(messagesUi.timer); messagesUi.timer = null; }
+}
+
+async function updateMessagesBadge() {
+  const badge = $('#messages-badge');
+  if (!badge) return;
+  if (!isAuthenticated()) { badge.hidden = true; return; }
+  try {
+    const me = novitaMe();
+    const conversations = await chatService.listConversationsFor(me.id);
+    const total = chatTotalUnread(conversations, me.id);
+    badge.textContent = total > 0 ? String(total) : '';
+    badge.hidden = total <= 0;
+  } catch { badge.hidden = true; }
+}
+
+async function renderMessages() {
+  const root = $('#messages-root');
+  if (!root || !isAuthenticated()) return;
+  const me = novitaMe();
+  if (messagesUi.openId) return renderConversationThread(root, me);
+  stopMessagesPolling();
+  let conversations = [];
+  try { conversations = await chatService.listConversationsFor(me.id); } catch { conversations = []; }
+  if (!conversations.length) {
+    root.innerHTML = '<div class="card"><strong>Nessuna conversazione ancora.</strong><p class="muted">Primo passo: vai su «Persone» o sulla mappa dei mestieri e tocca «✉️ Scrivi» vicino al nome di una persona.</p></div>';
+    return;
+  }
+  root.innerHTML = `<div class="catalog-list">${conversations.map(conv => {
+    const otherId = chatOtherParticipant(conv, me.id);
+    const otherName = (conv.names && conv.names[otherId]) || 'Persona';
+    const unread = chatUnreadFor(conv, me.id);
+    return `<div class="catalog-item"><strong>${escapeHtml(otherName)}</strong><span>${escapeHtml(conv.lastMessageText || 'Nessun messaggio ancora')}</span>${unread ? `<span class="nav-badge">${unread} non lett${unread === 1 ? 'o' : 'i'}</span>` : ''}<div class="actions"><button class="primary" type="button" data-conv-open="${escapeHtml(conv.id)}">Apri la conversazione con ${escapeHtml(otherName)}</button></div></div>`;
+  }).join('')}</div>`;
+  root.querySelectorAll('[data-conv-open]').forEach(btn => btn.addEventListener('click', () => {
+    messagesUi.openId = btn.dataset.convOpen;
+    renderMessages();
+  }));
+}
+
+async function renderConversationThread(root, me) {
+  const conv = await chatService.getConversation(messagesUi.openId).catch(() => null);
+  if (!conv) { messagesUi.openId = null; return renderMessages(); }
+  const otherId = chatOtherParticipant(conv, me.id);
+  const otherName = (conv.names && conv.names[otherId]) || 'Persona';
+  await chatService.markConversationRead(conv.id, me.id).catch(() => {});
+  updateMessagesBadge();
+  const messages = await chatService.listMessages(conv.id).catch(() => []);
+  root.innerHTML = `
+    <div class="card chat-thread">
+      <div class="actions">
+        <button class="secondary" type="button" data-conv-back>⬅ Torna a tutte le conversazioni</button>
+        <button class="primary" type="button" data-call-start>📹 Videochiama ${escapeHtml(otherName)}</button>
+      </div>
+      <h3>Conversazione con ${escapeHtml(otherName)}</h3>
+      <div class="chat-messages" data-chat-messages>
+        ${messages.length ? messages.map(m => `<div class="chat-bubble${String(m.senderId) === String(me.id) ? ' mine' : ''}"><p>${escapeHtml(m.text)}</p><span>${escapeHtml(m.senderName || '')}</span></div>`).join('') : '<p class="muted">Nessun messaggio ancora: scrivi tu il primo messaggio qui sotto.</p>'}
+      </div>
+      <form id="chat-form" class="form">
+        <label><span>Scrivi un messaggio a ${escapeHtml(otherName)}</span>
+          <input name="text" type="text" maxlength="1000" autocomplete="off" placeholder="Scrivi qui il messaggio…">
+        </label>
+        <p class="error" data-chat-error role="alert" hidden></p>
+        <button class="primary arcade-big-btn" type="submit">Invia il messaggio</button>
+      </form>
+    </div>`;
+  root.querySelector('[data-conv-back]').addEventListener('click', () => { messagesUi.openId = null; stopMessagesPolling(); renderMessages(); });
+  root.querySelector('[data-call-start]').addEventListener('click', () => startVideoCall({ id: otherId, name: otherName }));
+  const form = root.querySelector('#chat-form');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const input = form.querySelector('[name="text"]');
+    const errorEl = form.querySelector('[data-chat-error]');
+    const result = await chatService.sendMessage(conv.id, me, input.value);
+    if (!result.ok) {
+      errorEl.textContent = result.errors.join(' ');
+      errorEl.hidden = false;
+      return;
+    }
+    input.value = '';
+    renderConversationThread(root, me);
+  });
+  const scroller = root.querySelector('[data-chat-messages]');
+  if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  stopMessagesPolling();
+  messagesUi.timer = setInterval(async () => {
+    if (currentView !== 'messages' || !messagesUi.openId) { stopMessagesPolling(); return; }
+    const input = root.querySelector('#chat-form [name="text"]');
+    if (input && document.activeElement === input && input.value) return; // non disturbare chi sta scrivendo
+    const fresh = await chatService.listMessages(conv.id).catch(() => null);
+    if (fresh && fresh.length !== messages.length) renderConversationThread(root, me);
+  }, 3000);
+}
+
+async function openChatWithPerson(person) {
+  const me = novitaMe();
+  const result = await chatService.openConversation(me, person);
+  if (!result.ok) { toast(result.errors.join(' ')); return; }
+  messagesUi.openId = result.item.id;
+  navigateTo({ view: 'messages' });
+  renderMessages();
+}
+
+document.addEventListener('click', event => {
+  const chatBtn = event.target.closest('[data-chat-open]');
+  if (chatBtn) { openChatWithPerson({ id: chatBtn.dataset.chatOpen, name: chatBtn.dataset.chatName || 'Persona' }); return; }
+  const callBtn = event.target.closest('[data-call-open]');
+  if (callBtn) { startVideoCall({ id: callBtn.dataset.callOpen, name: callBtn.dataset.chatName || 'Persona' }); }
+});
+
+// --- Videochiamate -------------------------------------------------
+
+function setCallStatus(text) { const el = $('#call-status'); if (el) el.textContent = text; }
+function setCallNote(text) { const el = $('#call-note'); if (el) el.textContent = text || ''; }
+
+async function startVideoCall(other) {
+  const me = novitaMe();
+  if (callUi.callId) { toast('Hai già una chiamata aperta: chiudila prima di iniziarne un’altra.'); return; }
+  const result = await callService.startCall(me, other);
+  if (!result.ok) { toast(result.errors.join(' ')); return; }
+  openCallScreen(result.item, 'caller');
+}
+
+function openCallScreen(call, role) {
+  callUi.callId = call.id;
+  callUi.joined = false;
+  callUi.muted = false;
+  callUi.cameraOff = false;
+  const screen = $('#call-screen');
+  if (screen) screen.hidden = false;
+  const other = callOtherParty(call, novitaMe().id);
+  const title = $('#call-title');
+  if (title) title.textContent = `Videochiamata con ${other?.name || 'la persona'}`;
+  const muteBtn = $('#call-mute');
+  if (muteBtn) muteBtn.textContent = '🔇 Spegni il microfono';
+  const camBtn = $('#call-camera');
+  if (camBtn) camBtn.textContent = '📷 Spegni la camera';
+  setCallStatus(role === 'caller'
+    ? `Chiamata a ${other?.name || 'la persona'}… in attesa di risposta.`
+    : `In collegamento con ${other?.name || 'la persona'}…`);
+  setCallNote('Senza notifiche push, la chiamata suona solo se l’altra persona ha l’app aperta in questo momento.');
+  startCallPolling();
+}
+
+function startCallPolling() {
+  stopCallPolling();
+  callUi.timer = setInterval(pollCallState, 2000);
+  pollCallState();
+}
+function stopCallPolling() {
+  if (callUi.timer) { clearInterval(callUi.timer); callUi.timer = null; }
+}
+
+async function pollCallState() {
+  if (!callUi.callId) { stopCallPolling(); return; }
+  const me = novitaMe();
+  const call = await callService.getCall(callUi.callId).catch(() => null);
+  if (!call) return;
+  if (call.status === 'in-corso' && !callUi.joined) {
+    callUi.joined = true;
+    setCallStatus('Risposta ricevuta: collegamento video in corso…');
+    joinCallMedia(call);
+  }
+  if (call.status === 'chiamata' && String(call.callerId) === String(me.id)) {
+    const started = Date.parse(call.createdAt || '') || Date.now();
+    if (Date.now() - started >= CALL_RING_TIMEOUT_MS) {
+      const expired = await callService.expireCall(call.id, me.id).catch(() => ({ ok: false }));
+      if (expired.ok) {
+        stopCallPolling();
+        setCallStatus(callEndReasonText('nessuna-risposta'));
+        setCallNote('La persona non ha risposto entro 45 secondi e la chiamata è chiusa. Puoi riprovare oppure scriverle un messaggio.');
+      }
+    }
+  }
+  if (call.status === 'chiusa') {
+    stopCallPolling();
+    await leaveCallMedia();
+    setCallStatus(callEndReasonText(call.endReason));
+    setCallNote('La chiamata è finita: tocca «Chiudi la chiamata» per tornare all’app.');
+  }
+}
+
+async function joinCallMedia(call) {
+  const me = novitaMe();
+  try {
+    if (!callUi.provider) callUi.provider = createAgoraStreamingProvider();
+    const result = await callUi.provider.start({ id: call.channel }, { uid: me.id, localElement: $('#call-local'), remoteElement: $('#call-remote') });
+    if (result && result.mode === 'agora') {
+      setCallStatus('Siete in videochiamata: video e audio sono collegati.');
+      setCallNote('');
+    } else {
+      setCallStatus('Chiamata aperta, ma il video non è partito in questo ambiente.');
+      setCallNote(`Motivo tecnico: ${result?.fallback || 'video-non-disponibile'}. La chiamata risulta aperta per entrambi: potete chiuderla con il pulsante qui sotto.`);
+    }
+  } catch {
+    setCallStatus('Chiamata aperta, ma il video non è partito in questo ambiente.');
+    setCallNote('Motivo tecnico: errore di collegamento video. La chiamata risulta aperta per entrambi.');
+  }
+}
+
+async function leaveCallMedia() {
+  if (callUi.provider) {
+    try { await callUi.provider.stop(); } catch { /* già uscito */ }
+    callUi.provider = null;
+  }
+  callUi.joined = false;
+}
+
+async function closeCallScreen() {
+  stopCallPolling();
+  await leaveCallMedia();
+  callUi.callId = null;
+  const screen = $('#call-screen');
+  if (screen) screen.hidden = true;
+}
+
+async function endCallFromScreen() {
+  const me = novitaMe();
+  if (callUi.callId) {
+    const call = await callService.getCall(callUi.callId).catch(() => null);
+    if (call && call.status !== 'chiusa') await callService.endCall(callUi.callId, me.id).catch(() => {});
+  }
+  await closeCallScreen();
+  toast('Chiamata chiusa.');
+}
+
+async function toggleCallMute() {
+  callUi.muted = !callUi.muted;
+  if (callUi.provider) await callUi.provider.setLocalAudioEnabled(!callUi.muted);
+  const btn = $('#call-mute');
+  if (btn) btn.textContent = callUi.muted ? '🔊 Riattiva il microfono' : '🔇 Spegni il microfono';
+}
+
+async function toggleCallCamera() {
+  callUi.cameraOff = !callUi.cameraOff;
+  if (callUi.provider) await callUi.provider.setLocalVideoEnabled(!callUi.cameraOff);
+  const btn = $('#call-camera');
+  if (btn) btn.textContent = callUi.cameraOff ? '📷 Accendi la camera' : '📷 Spegni la camera';
+}
+
+// Presenza: ogni pochi secondi si controlla se qualcuno sta
+// chiamando (la schermata di arrivo compare solo con l'app
+// aperta: è il limite dichiarato delle notifiche push assenti).
+function startPresenceLoops() {
+  if (presenceTimer || !isAuthenticated()) return;
+  presenceTimer = setInterval(checkIncomingCalls, 4000);
+  checkIncomingCalls();
+}
+
+async function checkIncomingCalls() {
+  if (!isAuthenticated()) return;
+  const me = novitaMe();
+  if (callUi.incomingId) {
+    const current = await callService.getCall(callUi.incomingId).catch(() => null);
+    if (!current || current.status !== 'chiamata') hideIncomingCall();
+    return;
+  }
+  if (callUi.callId) return;
+  const incoming = await callService.incomingCallFor(me.id).catch(() => null);
+  if (!incoming) return;
+  const started = Date.parse(incoming.createdAt || '') || Date.now();
+  if (Date.now() - started >= CALL_RING_TIMEOUT_MS) {
+    await callService.expireCall(incoming.id, me.id).catch(() => {});
+    return;
+  }
+  callUi.incomingId = incoming.id;
+  const text = $('#incoming-call-text');
+  if (text) text.textContent = `${incoming.callerName || 'Una persona'} ti sta videochiamando. Tocca «Accetta la videochiamata» per rispondere con video e audio, oppure «Rifiuta la videochiamata».`;
+  const overlay = $('#incoming-call-overlay');
+  if (overlay) overlay.hidden = false;
+}
+
+function hideIncomingCall() {
+  callUi.incomingId = null;
+  const overlay = $('#incoming-call-overlay');
+  if (overlay) overlay.hidden = true;
+}
+
+async function acceptIncomingCall() {
+  const me = novitaMe();
+  const id = callUi.incomingId;
+  hideIncomingCall();
+  if (!id) return;
+  const result = await callService.acceptCall(id, me.id);
+  if (!result.ok) { toast(result.errors.join(' ')); return; }
+  openCallScreen(result.item, 'callee');
+}
+
+async function rejectIncomingCall() {
+  const me = novitaMe();
+  const id = callUi.incomingId;
+  hideIncomingCall();
+  if (!id) return;
+  const result = await callService.rejectCall(id, me.id);
+  toast(result.ok ? 'Videochiamata rifiutata.' : result.errors.join(' '));
+}
+
+$('#incoming-call-accept')?.addEventListener('click', acceptIncomingCall);
+$('#incoming-call-reject')?.addEventListener('click', rejectIncomingCall);
+$('#call-end')?.addEventListener('click', endCallFromScreen);
+$('#call-mute')?.addEventListener('click', toggleCallMute);
+$('#call-camera')?.addEventListener('click', toggleCallCamera);
+
+// ------------------------------------------------------------------
+// BENVENUTO GUIDATO (release 1.2.6, principio di Ivan: «l'app deve
+// aiutare da sola a capire cosa fare»). Alla prima apertura dopo
+// la registrazione compare un riquadro con le 3 cose principali da
+// provare; i pulsanti portano diritti alla sezione giusta. Si
+// mostra una volta sola: chiuderlo o usarlo lo spegne per sempre
+// su questo dispositivo.
+// ------------------------------------------------------------------
+const WELCOME_KEY = 'mani-welcome-pending';
+function maybeShowWelcome() {
+  const box = $('#welcome-box');
+  if (!box) return;
+  let pending = false;
+  try { pending = localStorage.getItem(WELCOME_KEY) === '1'; } catch { pending = false; }
+  box.hidden = !(pending && isAuthenticated());
+}
+function dismissWelcome() {
+  try { localStorage.removeItem(WELCOME_KEY); } catch { /* archivio non disponibile */ }
+  const box = $('#welcome-box');
+  if (box) box.hidden = true;
+}
+$('#welcome-close')?.addEventListener('click', dismissWelcome);
+document.querySelectorAll('[data-welcome-go]').forEach(btn => btn.addEventListener('click', () => {
+  const target = btn.dataset.welcomeGo;
+  dismissWelcome();
+  if (target === 'live') {
+    document.querySelector('button[data-view="live"]')?.click();
+    return;
+  }
+  document.querySelector('button[data-view="novita"]')?.click();
+  const featureKey = target === 'map' ? 'mappa' : 'sfida-nazioni';
+  let tries = 0;
+  const timer = setInterval(() => {
+    tries += 1;
+    const toggle = document.querySelector(`[data-novita-toggle="${featureKey}"]`);
+    if (toggle) { toggle.click(); clearInterval(timer); }
+    else if (tries > 24) clearInterval(timer);
+  }, 250);
+}));
 
 // ------------------------------------------------------------------
 // Sezione «Novità» — le 30 funzioni approvate da Ivan (descrittori in
@@ -11633,12 +14897,21 @@ function speakText(text, lang) {
   } catch { toast('Lettura a voce non riuscita.'); return false; }
 }
 
+let aiPanelOpen = false;
+
 async function renderNovita() {
   const root = document.querySelector('#novita-root');
   if (!root) return;
   const active = document.activeElement;
   if (active && root.contains(active) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
-  let html = '';
+  let html = `
+    <div class="card novita-card">
+      <button class="novita-head" type="button" data-ai-toggle>
+        <strong>🤖 Intelligenza Artificiale — Crea i tuoi video</strong><span>${aiPanelOpen ? 'Chiudi' : 'Apri'}</span>
+      </button>
+      <p class="muted">Crea video con l’AI da una frase o da una foto e pagali con le monete comprate: scegli tipo, livello e durata, vedi il costo prima e confermi tu.</p>
+      ${aiPanelOpen ? '<div class="novita-panel" data-ai-panel><p class="muted">Caricamento…</p></div>' : ''}
+    </div>`;
   for (const group of NOVITA_GROUPS) {
     html += `<h3 class="novita-group">${escapeHtml(t('novita.g' + group.id))}</h3>`;
     for (const feature of NOVITA_FEATURES.filter(f => f.group === group.id)) {
@@ -11653,6 +14926,16 @@ async function renderNovita() {
     }
   }
   root.innerHTML = html;
+  root.querySelector('[data-ai-toggle]')?.addEventListener('click', () => {
+    aiPanelOpen = !aiPanelOpen;
+    renderNovita();
+  });
+  if (aiPanelOpen) {
+    const aiPanel = root.querySelector('[data-ai-panel]');
+    if (aiPanel) {
+      try { await renderAiPanel(aiPanel); } catch (error) { console.warn('Sezione AI non caricata:', error); }
+    }
+  }
   root.querySelectorAll('[data-novita-toggle]').forEach(btn => btn.addEventListener('click', () => {
     novitaOpenKey = novitaOpenKey === btn.dataset.novitaToggle ? null : btn.dataset.novitaToggle;
     renderNovita();
@@ -11664,6 +14947,666 @@ async function renderNovita() {
       catch (error) { console.warn('Novità non caricata:', error); }
     }
   }
+}
+
+
+
+// ------------------------------------------------------------------
+// PAGAMENTI VELOCI STRIPE CONNECT (blocco F, release 1.3.0) —
+// schermate. Gate: senza l'account Stripe di Mani nel Mondo attivo
+// sul server, i pulsanti mostrano «Pagamenti in attivazione» e non
+// si addebita nulla. Con il servizio attivo: il vincitore paga in
+// pochi secondi nel foglio sicuro Stripe (i dati carta non
+// toccano mai i nostri server), l'ordine diventa «pagato» SOLO
+// dopo la rilettura dello stato dal server, e parte il riepilogo
+// automatico in chat. Commissione 6% mostrata in chiaro.
+// ------------------------------------------------------------------
+let paymentsServerCache = { at: 0, status: null };
+
+async function paymentsServerStatus() {
+  if (paymentsServerCache.status && Date.now() - paymentsServerCache.at < 30000) return paymentsServerCache.status;
+  let status = { available: false, mode: 'gate', publishableKey: '' };
+  try {
+    const response = await fetch(`${AI_SERVER_BASE}/payments/status`);
+    if (response.ok) status = await response.json();
+  } catch { /* server non raggiungibile: resta il gate */ }
+  paymentsServerCache = { at: Date.now(), status };
+  return status;
+}
+
+async function sellerProfileById(userId) {
+  if (typeof accountService.listProfiles === 'function') {
+    try {
+      const people = await accountService.listProfiles();
+      const found = people.find(p => String(p.id) === String(userId));
+      if (found) return found;
+    } catch { /* si ripiega sul profilo minimo */ }
+  }
+  const me = accountService.currentUser();
+  if (me && String(me.id) === String(userId)) return me;
+  return { id: userId, name: '', sellerActive: false, stripeOnboarded: false, stripeAccountId: '' };
+}
+
+async function payOrderFlow(order, noteEl, cardSlot) {
+  const say = text => { if (noteEl) noteEl.textContent = text; };
+  const status = await paymentsServerStatus();
+  if (!status.available) {
+    say('Pagamenti in attivazione: il pagamento in app si accende quando l’account Stripe di Mani nel Mondo è attivo. Per ora concorda pagamento e consegna in chat col venditore: nessun addebito è stato fatto.');
+    return;
+  }
+  if (!status.publishableKey || typeof window.Stripe !== 'function') {
+    say('Foglio di pagamento sicuro non disponibile su questo dispositivo: riprova dall’app o concorda il pagamento in chat.');
+    return;
+  }
+  say('Preparo il pagamento sicuro…');
+  let checkout;
+  try {
+    const response = await fetch(`${AI_SERVER_BASE}/payments/checkout`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: order.id, productName: order.productName, totalCents: orderTotalCents(order), sellerAccountId: order.sellerStripeAccountId })
+    });
+    checkout = await response.json();
+    if (!response.ok) throw new Error(checkout.error || 'Pagamento non avviato.');
+  } catch (error) { say(`Pagamento non avviato: ${error.message}`); return; }
+  const attached = await paymentsService.attachPaymentIntent(order.id, checkout.paymentIntentId);
+  if (!attached.ok) { say(attached.errors.join(' ')); return; }
+  const stripe = window.Stripe(status.publishableKey);
+  const elements = stripe.elements();
+  cardSlot.innerHTML = `
+    <form data-pay-form class="form">
+      <label>Carta di pagamento (foglio sicuro Stripe)<div data-pay-card class="stripe-card-slot"></div></label>
+      <p class="error" data-pay-error role="alert"></p>
+      <button class="primary" type="submit">Paga ora ${formatEuroCents(orderTotalCents(order))}</button>
+    </form>`;
+  const cardEl = elements.create('card');
+  cardEl.mount(cardSlot.querySelector('[data-pay-card]'));
+  cardSlot.querySelector('[data-pay-form]').addEventListener('submit', async event => {
+    event.preventDefault();
+    const errEl = cardSlot.querySelector('[data-pay-error]');
+    say('Pagamento in corso…');
+    const confirmed = await stripe.confirmCardPayment(checkout.clientSecret, { payment_method: { card: cardEl } });
+    if (confirmed.error) { if (errEl) errEl.textContent = `Pagamento non riuscito: ${confirmed.error.message}`; say(''); return; }
+    // Mai fidarsi del solo client: lo stato si rilegge dal server.
+    let intentStatus = null;
+    try {
+      const response = await fetch(`${AI_SERVER_BASE}/payments/intent/${encodeURIComponent(checkout.paymentIntentId)}`);
+      if (response.ok) intentStatus = await response.json();
+    } catch { /* resta non confermato */ }
+    const marked = await paymentsService.markPaid(order.id, checkout.paymentIntentId, intentStatus?.status || '');
+    if (!marked.ok) { say(marked.errors.join(' ')); return; }
+    await paymentsService.sendOrderSummaryIfNeeded(order.id, accountService.currentUser()).catch(() => {});
+    toast('Pagamento riuscito: ordine pagato, riepilogo inviato in chat.');
+    cardSlot.innerHTML = '';
+    say('✅ Pagato. Il venditore prepara la spedizione: gli stati dell’ordine sono qui sotto e in chat.');
+    renderAll();
+  });
+}
+
+async function renderOrders() {
+  const root = $('#orders-root');
+  if (!root || !isAuthenticated()) return;
+  const me = accountService.currentUser();
+  if (!me) return;
+  let html = '';
+  // Collegamento Stripe del venditore (solo commercianti).
+  if (isSellerProfile(me)) {
+    const status = await paymentsServerStatus().catch(() => ({ available: false, mode: 'gate' }));
+    if (!status.available) {
+      html += `<div class="shop-stripe-card"><h4>💳 Pagamenti in app — Stripe</h4>
+        <p><strong>Pagamenti in attivazione.</strong> Quando l’account Stripe di Mani nel Mondo sarà attivo, qui colleghi il tuo account Stripe (con il tuo IBAN) e i clienti potranno pagarti in app in pochi secondi. Intanto puoi fare vetrina e aste: pagamento e consegna si concordano in chat.</p></div>`;
+    } else if (!canSellerAcceptPayments(me)) {
+      html += `<div class="shop-stripe-card"><h4>💳 Pagamenti in app — Stripe</h4>
+        <p>Collega il tuo account Stripe per ricevere i pagamenti in app: la registrazione guidata ti chiede anche l’IBAN. Commissione Mani nel Mondo: <strong>6%</strong> sul totale pagato (prodotto + spedizione), mostrata in chiaro in ogni riepilogo.</p>
+        <div class="actions"><button class="primary" type="button" id="stripe-connect-btn">Collega il tuo account Stripe</button>
+        <button class="secondary" type="button" id="stripe-verify-btn">Ho finito la registrazione: verifica lo stato</button></div>
+        <p class="error" id="stripe-connect-error" role="alert"></p></div>`;
+    } else {
+      html += `<div class="shop-stripe-card"><h4>💳 Pagamenti in app — Stripe</h4>
+        <p><strong>Pagamenti attivi</strong> sul tuo account Stripe collegato: i clienti pagano in app e ricevi il netto (totale − commissione 6%) sul tuo conto.</p></div>`;
+    }
+  }
+  const orders = await paymentsService.listOrdersFor(me.id).catch(() => []);
+  const fmtStatus = o => o.status === 'in-attesa' ? `⏳ In attesa di pagamento (scade ${new Date(o.expiresAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })})` : o.status === 'pagato' ? '✅ Pagato' : o.status === 'spedito' ? '📦 Spedito' : '⌛ Scaduto senza pagamento';
+  html += `<h4>I tuoi ordini (${orders.length})</h4>` + (orders.length ? orders.map(o => {
+    const mine = String(o.sellerId) === String(me.id);
+    return `<div class="catalog-item"><strong>${escapeHtml(o.productName)}</strong>
+      <span>${mine ? `Vendita a ${escapeHtml(o.buyerName || 'un compratore')}` : `Acquisto da ${escapeHtml(o.sellerName || 'un venditore')}`} · ${fmtStatus(o)}${o.secondChance ? ' · Second Chance' : ''}</span>
+      <span>Prezzo ${formatEuroCents(o.priceCents)} + spedizione ${formatEuroCents(o.shippingCents)} = totale <strong>${formatEuroCents(orderTotalCents(o))}</strong>${mine ? ` · commissione 6%: ${formatEuroCents(o.feeCents)} · tuo netto: <strong>${formatEuroCents(o.netCents)}</strong>` : ''}</span>
+      <div class="actions">
+        ${!mine && o.status === 'in-attesa' ? `<button class="primary" type="button" data-order-pay="${escapeHtml(o.id)}">Paga ora ${formatEuroCents(orderTotalCents(o))}</button>` : ''}
+        ${mine && o.status === 'pagato' ? `<button class="secondary" type="button" data-order-ship="${escapeHtml(o.id)}">Segna come spedito</button>` : ''}
+        ${mine && o.status === 'scaduto' && o.auctionId ? `<button class="secondary" type="button" data-order-second="${escapeHtml(o.id)}">Offri al secondo offerente (Second Chance)</button>` : ''}
+      </div>
+      <p class="muted" data-order-note="${escapeHtml(o.id)}"></p><div data-order-card="${escapeHtml(o.id)}"></div>
+    </div>`;
+  }).join('') : '<p class="muted">Ancora nessun ordine: gli ordini nascono dalle aste vinte e dai «Compra ora» in vetrina durante le dirette di vendita.</p>');
+  if (root.innerHTML !== html) root.innerHTML = html;
+
+  const connectBtn = root.querySelector('#stripe-connect-btn');
+  if (connectBtn) connectBtn.addEventListener('click', async () => {
+    const errEl = root.querySelector('#stripe-connect-error');
+    try {
+      const response = await fetch(`${AI_SERVER_BASE}/payments/connect-link`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId: me.stripeAccountId || '', email: me.email || '' })
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Collegamento non riuscito.');
+      await accountService.updateProfile({ stripeAccountId: payload.accountId });
+      window.open(payload.url, '_blank');
+      if (errEl) errEl.textContent = 'Registrazione Stripe aperta in una nuova pagina: completala e poi torna qui e tocca «Verifica lo stato».';
+    } catch (error) { if (errEl) errEl.textContent = error.message; }
+  });
+  const verifyBtn = root.querySelector('#stripe-verify-btn');
+  if (verifyBtn) verifyBtn.addEventListener('click', async () => {
+    const errEl = root.querySelector('#stripe-connect-error');
+    try {
+      const fresh = accountService.currentUser();
+      const response = await fetch(`${AI_SERVER_BASE}/payments/account/${encodeURIComponent(fresh.stripeAccountId || '')}`);
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Stato non disponibile.');
+      if (payload.onboarded) {
+        await accountService.updateProfile({ stripeOnboarded: true });
+        toast('Pagamenti attivi: il tuo account Stripe è collegato.');
+        renderAll();
+      } else if (errEl) errEl.textContent = 'Registrazione Stripe non ancora completa: finisci tutti i passaggi (anche l’IBAN) e riprova.';
+    } catch (error) { if (errEl) errEl.textContent = error.message; }
+  });
+  root.querySelectorAll('[data-order-pay]').forEach(btn => btn.addEventListener('click', async () => {
+    const order = await paymentsService.getOrder(btn.dataset.orderPay);
+    const noteEl = root.querySelector(`[data-order-note="${CSS.escape(btn.dataset.orderPay)}"]`);
+    const cardSlot = root.querySelector(`[data-order-card="${CSS.escape(btn.dataset.orderPay)}"]`);
+    if (orderIsExpired(order)) {
+      await paymentsService.expireOrderIfNeeded(order.id);
+      if (noteEl) noteEl.textContent = 'Ordine scaduto: i 15 minuti per pagare sono passati. Il venditore può offrirlo al secondo offerente.';
+      renderAll();
+      return;
+    }
+    payOrderFlow(order, noteEl, cardSlot);
+  }));
+  root.querySelectorAll('[data-order-ship]').forEach(btn => btn.addEventListener('click', async () => {
+    const result = await paymentsService.markShipped(btn.dataset.orderShip, accountService.currentUser());
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast('Ordine segnato come spedito.');
+    renderAll();
+  }));
+  root.querySelectorAll('[data-order-second]').forEach(btn => btn.addEventListener('click', async () => {
+    const order = await paymentsService.getOrder(btn.dataset.orderSecond);
+    const auction = order ? await shopService.getAuction(order.auctionId) : null;
+    if (!auction) { toast('Asta non trovata per la Second Chance.'); return; }
+    const result = await paymentsService.offerSecondChance(auction, accountService.currentUser());
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast(`Second Chance offerta a ${result.item.buyerName || 'il secondo offerente'}: ha 15 minuti per pagare.`);
+    renderAll();
+  }));
+}
+
+// ------------------------------------------------------------------
+// MANI NEL MONDO SHOP (blocco E, release 1.3.0) — schermate.
+// Profilo commerciante (ragione sociale + partita IVA, piano di
+// lancio gratuito), prodotti con spedizione a prezzo fisso,
+// vetrina nelle dirette di vendita, aste in diretta (fisse o
+// prolungate, con prezzo di riserva nascosto) e riepilogo
+// automatico in chat a vendita conclusa. Nessun pagamento dentro
+// l'app: pagamento e consegna si concordano in chat col venditore.
+// ------------------------------------------------------------------
+const shopUi = { timer: null, liveId: null };
+
+function shopEuroToCents(value) {
+  const n = Number(String(value ?? '').replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100);
+}
+
+async function renderShopSection() {
+  const root = $('#shop-root');
+  if (!root || !isAuthenticated()) return;
+  const me = accountService.currentUser();
+  if (!me) return;
+  if (!isSellerProfile(me)) {
+    root.innerHTML = `
+      <p class="view-guide">👉 Qui vendi in diretta con Mani nel Mondo Shop: mostri i tuoi prodotti agli spettatori e puoi aprire aste in diretta. Primo passo: attiva il profilo commerciante qui sotto.</p>
+      <p>Possono vendere solo i <strong>commercianti con partita IVA</strong>. Dichiarala qui: è solo un controllo di formato (11 cifre con cifra di controllo), nessuna verifica legale. L'offerta di lancio: <strong>prime 100 aziende gratis per 3 mesi</strong> (piano «lancio gratuito»); dopo il lancio l'uso delle dirette di vendita sarà a pagamento.</p>
+      <form id="seller-activate-form" class="form">
+        <label>Ragione sociale <input name="businessName" maxlength="120" required placeholder="Esempio: Ferramenta Rossi S.r.l."></label>
+        <label>Partita IVA (11 cifre) <input name="vat" inputmode="numeric" maxlength="11" required placeholder="Esempio: 12345678903"></label>
+        <p class="error" id="seller-error" role="alert"></p>
+        <button class="primary" type="submit">Attiva Mani nel Mondo Shop</button>
+      </form>`;
+    root.querySelector('#seller-activate-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = Object.fromEntries(new FormData(form));
+      const result = await shopService.activateSeller({ businessName: data.businessName, vat: data.vat });
+      const errEl = root.querySelector('#seller-error');
+      if (!result.ok) { if (errEl) errEl.textContent = result.errors.join(' '); return; }
+      toast('Mani nel Mondo Shop attivo: ora puoi creare prodotti e fare dirette di vendita.');
+      renderAll();
+    });
+    return;
+  }
+  const products = await shopService.listProductsFor(me.id).catch(() => []);
+  root.innerHTML = `
+    <p class="view-guide">👉 Sei un commerciante Mani nel Mondo Shop: crea le schede prodotto qui, poi avvia una «Diretta di vendita» dalla sezione Dirette e mettile in vetrina o all'asta.</p>
+    <p><strong>${escapeHtml(me.sellerBusinessName)}</strong> · P.IVA ${escapeHtml(me.sellerVat)} · Piano: <strong>lancio gratuito</strong> (prime 100 aziende, 3 mesi gratis).</p>
+    <h4>Crea un prodotto</h4>
+    <form id="shop-product-form" class="form">
+      <label>Nome del prodotto <input name="name" maxlength="80" required placeholder="Esempio: Trapano avvitatore 18V"></label>
+      <div class="grid2">
+        <label>Prezzo (€) <input name="price" inputmode="decimal" required placeholder="Esempio: 49,90"></label>
+        <label>Spedizione (€) <input name="shipping" inputmode="decimal" value="0,00" required placeholder="0,00 = gratuita"></label>
+      </div>
+      <label>Foto del prodotto (facoltativa) <input name="photo" type="file" accept="image/*"></label>
+      <label>Breve descrizione <textarea name="description" rows="2" maxlength="300" placeholder="Condizioni, misure, cosa include"></textarea></label>
+      <p class="error" id="shop-product-error" role="alert"></p>
+      <button class="primary" type="submit">Salva il prodotto</button>
+    </form>
+    <p class="muted">Prezzo e spedizione si vedono sempre insieme, in vetrina e nelle aste. Il pagamento si concorda col venditore in chat: in app non si paga.</p>
+    <h4>I tuoi prodotti (${products.length})</h4>
+    ${products.length ? products.map(p => `
+      <div class="catalog-item">
+        ${p.photoUrl ? `<img class="catalog-photo" src="${escapeHtml(p.photoUrl)}" alt="">` : ''}
+        <strong>${escapeHtml(p.name)}</strong>
+        <span>${formatEuroCents(p.priceCents)} + spedizione ${formatEuroCents(p.shippingCents)} = ${formatEuroCents(shopTotalCents(p.priceCents, p.shippingCents))}</span>
+        ${p.description ? `<span>${escapeHtml(p.description)}</span>` : ''}
+        <div class="actions"><button class="secondary" type="button" data-shop-product-delete="${escapeHtml(p.id)}">Elimina il prodotto</button></div>
+      </div>`).join('') : '<p class="muted">Ancora nessun prodotto: creane uno col modulo qui sopra, poi avvia una diretta di vendita.</p>'}`;
+  root.querySelector('#shop-product-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    const errEl = root.querySelector('#shop-product-error');
+    const priceCents = shopEuroToCents(data.price);
+    const shippingCents = shopEuroToCents(data.shipping);
+    if (priceCents === null || priceCents <= 0) { if (errEl) errEl.textContent = 'Prezzo non valido: scrivi un importo maggiore di zero (es. 49,90).'; return; }
+    if (shippingCents === null) { if (errEl) errEl.textContent = 'Spedizione non valida: scrivi 0,00 per la spedizione gratuita o un importo (massimo 999,99 €).'; return; }
+    let photoUrl = '';
+    const file = form.querySelector('[name="photo"]')?.files?.[0];
+    if (file && mediaStorageAdapter) {
+      const uploaded = await mediaStorageAdapter.upload(file, { folder: 'mani-nel-mondo/shop' }).catch(() => null);
+      if (uploaded?.ok && uploaded.remoteUrl) photoUrl = uploaded.remoteUrl;
+      else if (errEl) errEl.textContent = 'Foto non caricata (connessione o servizio foto): il prodotto viene salvato senza foto.';
+    }
+    const result = await shopService.createProduct(accountService.currentUser(), { name: data.name, priceCents, shippingCents, photoUrl, description: data.description });
+    if (!result.ok) { if (errEl) errEl.textContent = result.errors.join(' '); return; }
+    toast('Prodotto salvato: lo trovi nelle tue dirette di vendita.');
+    renderAll();
+  });
+  root.querySelectorAll('[data-shop-product-delete]').forEach(btn => btn.addEventListener('click', async () => {
+    const result = await shopService.deleteProduct(accountService.currentUser(), btn.dataset.shopProductDelete);
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast('Prodotto eliminato.');
+    renderAll();
+  }));
+}
+
+function stopLiveShopPolling() {
+  if (shopUi.timer) { clearInterval(shopUi.timer); shopUi.timer = null; }
+  shopUi.liveId = null;
+}
+
+function setupLiveShop(panel, live, isHost) {
+  const giftsDiv = panel.querySelector('.live-gifts');
+  if (!giftsDiv) return;
+  if (!panel.querySelector('#live-shop-root')) {
+    const wrap = document.createElement('div');
+    wrap.id = 'live-shop-root';
+    giftsDiv.insertAdjacentElement('afterend', wrap);
+  }
+  if (shopUi.liveId !== live.id) {
+    stopLiveShopPolling();
+    shopUi.liveId = live.id;
+    shopUi.timer = setInterval(() => { refreshLiveShop(live.id).catch(() => {}); }, 3000);
+  }
+  refreshLiveShop(live.id).catch(() => {});
+}
+
+async function refreshLiveShop(liveId) {
+  const panel = $('#live-panel');
+  const wrap = panel ? panel.querySelector('#live-shop-root') : null;
+  if (!wrap || !isAuthenticated()) return;
+  const me = accountService.currentUser();
+  if (!me) return;
+  const lives = await liveService.listLives('in-diretta').catch(() => []);
+  const live = lives.find(l => l.id === liveId);
+  if (!live) { wrap.innerHTML = ''; return; }
+  const isHost = String(live.hostId) === String(me.id);
+  const hostSeller = isHost && isSellerProfile(me);
+  let html = '';
+
+  // Pannello del venditore: vetrina e aste sui propri prodotti.
+  if (hostSeller && live.isSaleLive) {
+    const products = await shopService.listProductsFor(me.id).catch(() => []);
+    html += `<div class="card shop-host-panel"><strong>🛍️ Mani nel Mondo Shop — i tuoi prodotti in questa diretta</strong>
+      ${products.length ? products.map(p => `
+        <div class="catalog-item"><strong>${escapeHtml(p.name)}</strong><span>${formatEuroCents(p.priceCents)} + spedizione ${formatEuroCents(p.shippingCents)}</span>
+          <div class="actions">
+            <button class="secondary" type="button" data-shop-showcase="${escapeHtml(p.id)}">${live.showcaseProductId === p.id ? '✔ In vetrina ora' : 'Metti in vetrina'}</button>
+            <button class="secondary" type="button" data-shop-auction-open="${escapeHtml(p.id)}">Metti all’asta</button>
+          </div>
+          <div data-shop-auction-form="${escapeHtml(p.id)}"></div>
+        </div>`).join('') : '<p class="muted">Non hai ancora prodotti: creali dal tuo profilo, sezione «Mani nel Mondo Shop».</p>'}
+      ${live.showcaseProductId ? '<div class="actions"><button class="secondary" type="button" data-shop-showcase="">Togli la vetrina</button></div>' : ''}
+    </div>`;
+  }
+
+  // Vetrina: un prodotto in sovrimpressione per tutti.
+  if (live.showcaseProductId) {
+    const product = await shopService.getProduct(live.showcaseProductId).catch(() => null);
+    if (product) {
+      html += `<div class="card shop-showcase"><strong>🛍️ In vetrina — Mani nel Mondo Shop</strong>
+        ${product.photoUrl ? `<img class="catalog-photo" src="${escapeHtml(product.photoUrl)}" alt="">` : ''}
+        <p><strong>${escapeHtml(product.name)}</strong></p>
+        <p>Prezzo: <strong>${formatEuroCents(product.priceCents)}</strong> · Spedizione: <strong>${formatEuroCents(product.shippingCents)}</strong> · Totale: <strong>${formatEuroCents(shopTotalCents(product.priceCents, product.shippingCents))}</strong></p>
+        ${product.description ? `<p>${escapeHtml(product.description)}</p>` : ''}
+        <p class="muted">Il pagamento si concorda col venditore in chat: in app non si paga.</p>
+        ${!isHost ? `<div class="actions"><button class="primary" type="button" data-shop-buy="${escapeHtml(product.id)}">Compra ora — ${formatEuroCents(shopTotalCents(product.priceCents, product.shippingCents))}</button><button class="secondary" type="button" data-shop-contact="${escapeHtml(live.hostId)}">✉️ Contatta il venditore</button></div>
+        <p class="muted" data-shop-buy-note></p><div data-shop-buy-card></div>` : ''}
+      </div>`;
+    }
+  }
+
+  // Asta in corso o appena chiusa su questa diretta.
+  const auctions = await shopService.listAuctionsForLive(live.id).catch(() => []);
+  const open = auctions.find(x => x.status === 'aperta');
+  const lastClosed = auctions.filter(x => x.status === 'chiusa').sort((x, y) => String(y.endsAt).localeCompare(String(x.endsAt)))[0];
+  const auction = open || lastClosed;
+  if (auction) {
+    if (auction.status === 'aperta' && auctionTimeLeftMs(auction) <= 0) {
+      await shopService.closeAuctionIfExpired(auction.id).catch(() => {});
+      return refreshLiveShop(liveId);
+    }
+    const current = auctionCurrentPriceCents(auction);
+    const minNext = auctionMinNextBidCents(auction);
+    const leftSec = Math.ceil(auctionTimeLeftMs(auction) / 1000);
+    const isSeller = String(auction.sellerId) === String(me.id);
+    if (auction.status === 'aperta') {
+      html += `<div class="card shop-auction"><strong>🔨 Asta in diretta — Mani nel Mondo Shop</strong>
+        ${auction.photoUrl ? `<img class="catalog-photo" src="${escapeHtml(auction.photoUrl)}" alt="">` : ''}
+        <p><strong>${escapeHtml(auction.productName)}</strong></p>
+        <p>Offerta attuale: <strong>${formatEuroCents(current)}</strong>${auction.highestBidderName ? ` di ${escapeHtml(auction.highestBidderName)}` : ' (prezzo di partenza)'} · Spedizione: <strong>${formatEuroCents(auction.shippingCents)}</strong> · Tempo rimasto: <strong>${leftSec} s</strong>${auction.mode === 'prolungata' ? ' · Asta prolungata: un rilancio negli ultimi 10 secondi fa ripartire il timer da 10 secondi' : ''}</p>
+        ${isSeller ? '<p class="muted">Sei il venditore: non puoi rilanciare sulla tua asta. L’esito comparirà qui allo scadere.</p>' : `
+        <p>Offerta + spedizione ${formatEuroCents(auction.shippingCents)}: rilancia almeno <strong>${formatEuroCents(minNext)}</strong>.</p>
+        <div class="actions">
+          <button class="secondary" type="button" data-shop-bid-quick="100">+1 €</button>
+          <button class="secondary" type="button" data-shop-bid-quick="500">+5 €</button>
+          <button class="secondary" type="button" data-shop-bid-quick="1000">+10 €</button>
+        </div>
+        <form class="form" data-shop-bid-form>
+          <label>La tua offerta (€) <input name="amount" inputmode="decimal" required placeholder="Almeno ${formatEuroCents(minNext)}"></label>
+          <p class="error" data-shop-bid-error role="alert"></p>
+          <button class="primary" type="submit">Rilancia ora</button>
+        </form>`}
+      </div>`;
+    } else {
+      const outcomeHtml = auction.outcome === 'venduta'
+        ? `<p><strong>🏆 Venduto a ${escapeHtml(auction.highestBidderName || 'uno spettatore')} per ${formatEuroCents(auction.highestBidCents)}</strong> + spedizione ${formatEuroCents(auction.shippingCents)} = totale <strong>${formatEuroCents(shopTotalCents(auction.highestBidCents, auction.shippingCents))}</strong>. Venditore e vincitore sono collegati in chat privata col riepilogo: pagamento e consegna si concordano lì, fuori dall’app.</p>`
+        : auction.outcome === 'riserva-non-raggiunta'
+          ? '<p><strong>Riserva non raggiunta:</strong> l’offerta più alta era sotto il prezzo minimo del venditore, quindi niente vendita.</p>'
+          : '<p><strong>Nessuna offerta:</strong> l’asta si è chiusa senza rilanci.</p>';
+      html += `<div class="card shop-auction"><strong>🔨 Asta conclusa — Mani nel Mondo Shop</strong><p><strong>${escapeHtml(auction.productName)}</strong></p>${outcomeHtml}${auction.outcome === 'venduta' ? '<div data-shop-order-area></div>' : ''}</div>`;
+      if (auction.outcome === 'venduta') {
+        shopService.sendAuctionSummaryIfNeeded(auction.id, me).catch(() => {});
+      }
+    }
+  }
+
+  if (wrap.innerHTML !== html) wrap.innerHTML = html;
+
+  // Compra ora dalla vetrina: crea l'ordine e avvia il pagamento.
+  const buyBtn = wrap.querySelector('[data-shop-buy]');
+  if (buyBtn) buyBtn.addEventListener('click', async () => {
+    const noteEl = wrap.querySelector('[data-shop-buy-note]');
+    const cardSlot = wrap.querySelector('[data-shop-buy-card]');
+    const product = await shopService.getProduct(buyBtn.dataset.shopBuy).catch(() => null);
+    if (!product) { if (noteEl) noteEl.textContent = 'Prodotto non più disponibile.'; return; }
+    const sellerProfile = await sellerProfileById(product.ownerId);
+    const created = await paymentsService.createOrderFromProduct(product, me, sellerProfile);
+    if (!created.ok) { if (noteEl) noteEl.textContent = created.errors.join(' '); return; }
+    payOrderFlow(created.item, noteEl, cardSlot);
+  });
+
+  // Ordine dell'asta venduta: il vincitore vede «Paga ora» col
+  // totale; il venditore segue lo stato e, se l'ordine scade,
+  // può offrire la Second Chance.
+  const orderArea = wrap.querySelector('[data-shop-order-area]');
+  if (orderArea && auction && auction.outcome === 'venduta') {
+    (async () => {
+      const isWinner = String(auction.winnerId) === String(me.id);
+      const isSeller = String(auction.sellerId) === String(me.id);
+      if (!isWinner && !isSeller) { orderArea.innerHTML = ''; return; }
+      let order = null;
+      if (isWinner) {
+        const sellerProfile = await sellerProfileById(auction.sellerId);
+        const created = await paymentsService.createOrderFromAuction(auction, me, sellerProfile).catch(() => null);
+        if (created && !created.ok) {
+          orderArea.innerHTML = `<p class="muted">${escapeHtml(created.errors.join(' '))}</p>`;
+          return;
+        }
+        order = created ? created.item : null;
+      } else {
+        const mine = await paymentsService.listOrdersFor(me.id).catch(() => []);
+        order = mine.find(o => o.auctionId === auction.id && !o.secondChance) || null;
+      }
+      if (!order) { orderArea.innerHTML = '<p class="muted">Ordine in preparazione…</p>'; return; }
+      if (orderIsExpired(order)) await paymentsService.expireOrderIfNeeded(order.id);
+      const fresh = await paymentsService.getOrder(order.id).catch(() => order);
+      const statusText = fresh.status === 'in-attesa' ? `⏳ Da pagare entro 15 minuti dalla fine dell’asta (totale ${formatEuroCents(orderTotalCents(fresh))})` : fresh.status === 'pagato' ? '✅ Ordine pagato: riepilogo in chat.' : fresh.status === 'spedito' ? '📦 Ordine spedito.' : '⌛ Ordine scaduto senza pagamento.';
+      orderArea.innerHTML = `
+        <p><strong>Ordine:</strong> ${statusText}</p>
+        ${isWinner && fresh.status === 'in-attesa' ? `<div class="actions"><button class="primary" type="button" data-shop-order-pay>Paga ora ${formatEuroCents(orderTotalCents(fresh))}</button></div>` : ''}
+        ${isSeller && fresh.status === 'scaduto' ? `<div class="actions"><button class="secondary" type="button" data-shop-order-second>Offri al secondo offerente (Second Chance)</button></div>` : ''}
+        <p class="muted" data-shop-order-note></p><div data-shop-order-card></div>`;
+      const payBtn = orderArea.querySelector('[data-shop-order-pay]');
+      if (payBtn) payBtn.addEventListener('click', () => {
+        payOrderFlow(fresh, orderArea.querySelector('[data-shop-order-note]'), orderArea.querySelector('[data-shop-order-card]'));
+      });
+      const secondBtn = orderArea.querySelector('[data-shop-order-second]');
+      if (secondBtn) secondBtn.addEventListener('click', async () => {
+        const result = await paymentsService.offerSecondChance(auction, accountService.currentUser());
+        if (!result.ok) { toast(result.errors.join(' ')); return; }
+        toast(`Second Chance offerta a ${result.item.buyerName || 'il secondo offerente'}: ha 15 minuti per pagare.`);
+        refreshLiveShop(live.id).catch(() => {});
+      });
+    })().catch(() => {});
+  }
+
+  // Collegamenti del pannello venditore.
+  wrap.querySelectorAll('[data-shop-showcase]').forEach(btn => btn.addEventListener('click', async () => {
+    const result = await shopService.setShowcase(me, live, btn.dataset.shopShowcase || '');
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast(btn.dataset.shopShowcase ? 'Prodotto in vetrina: gli spettatori lo vedono ora.' : 'Vetrina tolta.');
+    refreshLiveShop(live.id).catch(() => {});
+  }));
+  wrap.querySelectorAll('[data-shop-auction-open]').forEach(btn => btn.addEventListener('click', () => {
+    const slot = wrap.querySelector(`[data-shop-auction-form="${CSS.escape(btn.dataset.shopAuctionOpen)}"]`);
+    if (!slot) return;
+    slot.innerHTML = `
+      <form class="form" data-shop-auction-form-el>
+        <div class="grid2">
+          <label>Prezzo di partenza (€) <input name="startPrice" inputmode="decimal" required placeholder="Esempio: 10,00"></label>
+          <label>Rilancio minimo (€) <input name="minRaise" inputmode="decimal" value="1,00" required></label>
+        </div>
+        <div class="grid2">
+          <label>Durata <select name="duration">${AUCTION_DURATIONS_SEC.map(d => `<option value="${d}">${d} secondi</option>`).join('')}</select></label>
+          <label>Tipo <select name="mode"><option value="fissa">Asta fissa (scade secca)</option><option value="prolungata">Asta prolungata (rilancio negli ultimi 10 s → +10 s)</option></select></label>
+        </div>
+        <label>Prezzo di riserva (€, facoltativo e nascosto) <input name="reserve" inputmode="decimal" placeholder="Vuoto = nessuna riserva"></label>
+        <p class="error" data-shop-auction-error role="alert"></p>
+        <button class="primary" type="submit">Apri l’asta ora</button>
+      </form>`;
+    slot.querySelector('[data-shop-auction-form-el]').addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = Object.fromEntries(new FormData(form));
+      const errEl = form.querySelector('[data-shop-auction-error]');
+      const product = await shopService.getProduct(btn.dataset.shopAuctionOpen).catch(() => null);
+      const result = await shopService.startAuction(me, live, product, {
+        startPriceCents: shopEuroToCents(data.startPrice),
+        minRaiseCents: shopEuroToCents(data.minRaise),
+        durationSec: Number(data.duration),
+        mode: data.mode,
+        reserveCents: data.reserve ? shopEuroToCents(data.reserve) : null
+      });
+      if (!result.ok) { if (errEl) errEl.textContent = result.errors.join(' '); return; }
+      toast('Asta aperta: gli spettatori possono rilanciare.');
+      refreshLiveShop(live.id).catch(() => {});
+    });
+  }));
+  const contactBtn = wrap.querySelector('[data-shop-contact]');
+  if (contactBtn) contactBtn.addEventListener('click', () => { openChatWithPerson(contactBtn.dataset.shopContact); });
+  wrap.querySelectorAll('[data-shop-bid-quick]').forEach(btn => btn.addEventListener('click', async () => {
+    if (!auction || auction.status !== 'aperta') return;
+    const amount = auctionCurrentPriceCents(auction) + Number(btn.dataset.shopBidQuick || 0);
+    const result = await shopService.placeBid(auction.id, me, amount);
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast(`Offerta registrata: ${formatEuroCents(amount)}.`);
+    refreshLiveShop(live.id).catch(() => {});
+  }));
+  const bidForm = wrap.querySelector('[data-shop-bid-form]');
+  if (bidForm && auction) bidForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    const errEl = bidForm.querySelector('[data-shop-bid-error]');
+    const amount = shopEuroToCents(data.amount);
+    if (amount === null) { if (errEl) errEl.textContent = 'Scrivi un importo valido in euro (es. 25,00).'; return; }
+    const result = await shopService.placeBid(auction.id, me, amount);
+    if (!result.ok) { if (errEl) errEl.textContent = result.errors.join(' '); return; }
+    toast(`Offerta registrata: ${formatEuroCents(amount)}.`);
+    refreshLiveShop(live.id).catch(() => {});
+  });
+}
+
+// ------------------------------------------------------------------
+// SEZIONE «INTELLIGENZA ARTIFICIALE» — schermata (servizio in
+// src/ai-video.js). Gate obbligatorio: senza la chiave del
+// fornitore sul server, la sezione dice «In arrivo: attivazione in
+// corso» e non mostra il modulo di spesa (nessun addebito
+// possibile). Con il servizio attivo: scelta di tipo, livello e
+// durata, costo totale visibile PRIMA della conferma, elenco dei
+// miei video con stato; da pronto: anteprima, Scarica, Condividi
+// ed etichetta «Creato con AI».
+// ------------------------------------------------------------------
+const AI_STATUS_LABELS = { 'in-coda': '⏳ In coda', 'in-generazione': '🎬 In generazione…', 'pronto': '✅ Pronto', 'fallito': '❌ Non riuscito (monete rimborsate)' };
+
+async function renderAiPanel(panel) {
+  const me = novitaMe();
+  const [gate, balances, videos] = await Promise.all([
+    aiVideoService.status().catch(() => ({ available: false })),
+    aiVideoService.balances(me.id).catch(() => ({ total: 0, purchasedNet: 0, aiSpendable: 0 })),
+    aiVideoService.myVideos(me.id).catch(() => [])
+  ]);
+  const videoRow = v => {
+    const level = aiLevelById(v.tier);
+    const clips = Array.isArray(v.clipUrls) && v.clipUrls.length ? v.clipUrls : (v.videoUrl ? [v.videoUrl] : []);
+    return `<div class="catalog-item">
+      <strong>🎬 ${escapeHtml(level?.name || v.tier)} · ${Number(v.durationSeconds) || ''} secondi · ${Number(v.cost) || 0} monete</strong>
+      <span>${escapeHtml(v.prompt || '')}</span>
+      <span>Stato: <strong>${AI_STATUS_LABELS[v.status] || escapeHtml(v.status)}</strong> · Etichetta: «Creato con AI»</span>
+      ${v.status === 'pronto' && clips.length ? `
+        ${clips.map((url, i) => `<video controls playsinline src="${escapeHtml(url)}" style="width:100%;border-radius:12px;margin-top:6px"></video>${clips.length > 1 ? `<span class="muted">Parte ${i + 1} di ${clips.length}: le parti si guardano in fila, è un unico video.</span>` : ''}`).join('')}
+        <div class="actions">
+          <a class="secondary" href="${escapeHtml(clips[0])}" download target="_blank" rel="noopener">⬇️ Scarica il video</a>
+          <button class="secondary" type="button" data-ai-share="${escapeHtml(clips[0])}">📤 Condividi (WhatsApp, Instagram, Facebook…)</button>
+        </div>` : ''}
+      ${v.status === 'in-coda' || v.status === 'in-generazione' ? '<div class="actions"><button class="secondary" type="button" data-ai-refresh="' + escapeHtml(v.id) + '">🔄 Controlla se è pronto</button></div>' : ''}
+    </div>`;
+  };
+  if (!gate.available) {
+    panel.innerHTML = `
+      <div class="card">
+        <h4>🤖 Video con l’intelligenza artificiale</h4>
+        <p><strong>In arrivo: attivazione in corso.</strong></p>
+        <p class="muted">La creazione dei video AI si paga con le monete comprate e parte appena il servizio di generazione è attivo sul server di Mani nel Mondo. Finché vedi questo avviso non puoi spendere monete qui e non ti viene addebitato nulla.</p>
+        <p class="muted">Quando sarà attivo potrai: scegliere testo→video o foto→video, il livello (base, Veo Lite, premium) e la durata (10 o 20 secondi), vedere il costo totale in monete e confermare tu. Se un video non riesce, le monete tornano indietro da sole.</p>
+      </div>
+      <h4>I miei video AI</h4>
+      ${videos.length ? videos.map(videoRow).join('') : '<p class="muted">Nessun video AI ancora: compariranno qui appena il servizio è attivo e ne crei uno.</p>'}`;
+  } else {
+    const firstLevel = AI_VIDEO_LEVELS[0];
+    panel.innerHTML = `
+      <form class="form" data-ai-form>
+        <p>Saldo monete: <strong>${balances.total}</strong> in tutto · <strong data-ai-spendable>${balances.aiSpendable}</strong> acquistate disponibili per i video AI (bonus e regali non valgono qui: la generazione costa soldi veri).</p>
+        <label>Tipo di video
+          <select data-ai-kind>
+            ${AI_VIDEO_KINDS.map(k => `<option value="${k.id}">${escapeHtml(k.name)} — ${escapeHtml(k.detail)}</option>`).join('')}
+          </select>
+        </label>
+        <label>Livello
+          <select data-ai-level>
+            ${AI_VIDEO_LEVELS.map(l => `<option value="${l.id}">${escapeHtml(l.name)} — ${escapeHtml(l.detail)}</option>`).join('')}
+          </select>
+        </label>
+        <label>Durata
+          <select data-ai-duration>
+            ${firstLevel.durations.map(d => `<option value="${d.seconds}">${d.seconds} secondi — ${d.cost} monete</option>`).join('')}
+          </select>
+        </label>
+        <label>Descrizione del video
+          <textarea data-ai-prompt rows="3" maxlength="500" placeholder="Esempio: un saldatore che lavora su una nave al tramonto, vista dal drone"></textarea>
+        </label>
+        <label data-ai-image-row hidden>Indirizzo della foto di partenza (solo per Foto → video)
+          <input data-ai-image type="url" placeholder="https://…">
+        </label>
+        <p>Costo totale: <strong data-ai-cost style="font-size:1.3rem">${firstLevel.durations[0].cost} monete</strong> — si paga solo quando tocchi «Crea il video». Se la generazione non riesce, le monete tornano indietro da sole.</p>
+        <p class="error" data-ai-note role="alert"></p>
+        <button class="primary arcade-big-btn" type="submit">🎬 Crea il video</button>
+      </form>
+      <h4>I miei video AI</h4>
+      <div data-ai-list>
+      ${videos.length ? videos.map(videoRow).join('') : '<p class="muted">Nessun video AI ancora: il primo lo crei col modulo qui sopra.</p>'}
+      </div>`;
+  }
+  panel.querySelectorAll('[data-ai-share]').forEach(btn => btn.addEventListener('click', async () => {
+    const url = btn.dataset.aiShare;
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Il mio video AI — Mani nel Mondo', text: 'Creato con AI su Mani nel Mondo', url }); }
+      else if (navigator.clipboard) { await navigator.clipboard.writeText(url); toast('Indirizzo del video copiato: incollalo dove vuoi condividerlo.'); }
+      else toast('Condivisione non disponibile su questo dispositivo: usa «Scarica il video» e poi condividi il file.');
+    } catch { /* condivisione annullata dall'utente */ }
+  }));
+  panel.querySelectorAll('[data-ai-refresh]').forEach(btn => btn.addEventListener('click', async () => {
+    await aiVideoService.refreshVideo(btn.dataset.aiRefresh).catch(() => {});
+    renderAiPanel(panel);
+  }));
+  const form = panel.querySelector('[data-ai-form]');
+  if (!form) return;
+  const kindSel = form.querySelector('[data-ai-kind]');
+  const levelSel = form.querySelector('[data-ai-level]');
+  const durationSel = form.querySelector('[data-ai-duration]');
+  const costEl = form.querySelector('[data-ai-cost]');
+  const imageRow = form.querySelector('[data-ai-image-row]');
+  const syncForm = () => {
+    const level = aiLevelById(levelSel.value) || AI_VIDEO_LEVELS[0];
+    const current = durationSel.value;
+    durationSel.innerHTML = level.durations.map(d => `<option value="${d.seconds}"${String(d.seconds) === String(current) ? ' selected' : ''}>${d.seconds} secondi — ${d.cost} monete</option>`).join('');
+    const price = aiPrice(levelSel.value, durationSel.value);
+    if (costEl && price) costEl.textContent = `${price.cost} monete`;
+    if (imageRow) imageRow.hidden = kindSel.value !== 'foto';
+  };
+  kindSel.addEventListener('change', syncForm);
+  levelSel.addEventListener('change', syncForm);
+  durationSel.addEventListener('change', syncForm);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const note = form.querySelector('[data-ai-note]');
+    if (note) note.textContent = '';
+    const result = await aiVideoService.requestVideo({
+      userId: me.id,
+      userName: me.name,
+      kind: kindSel.value,
+      tier: levelSel.value,
+      durationSeconds: Number(durationSel.value),
+      prompt: form.querySelector('[data-ai-prompt]').value,
+      imageUrl: form.querySelector('[data-ai-image]')?.value || ''
+    }).catch(error => ({ ok: false, errors: [`Richiesta non riuscita: ${error?.message || error}`] }));
+    if (!result.ok) {
+      if (note) note.textContent = result.errors.join(' ');
+      return;
+    }
+    toast('Video AI in lavorazione: lo trovi in «I miei video AI», qui sotto.');
+    renderAiPanel(panel);
+  });
 }
 
 async function renderNovitaPanel(feature) {
@@ -11868,29 +15811,82 @@ async function renderNovitaMappa(feature, panel) {
       </svg>
       <p class="muted novita-world-note" id="novita-mappa-map-note"></p>
     </div>
+    <div id="novita-mappa-detail"></div>
     <div id="novita-mappa-list"></div>`;
   const listEl = panel.querySelector('#novita-mappa-list');
+  const detailEl = panel.querySelector('#novita-mappa-detail');
   const searchEl = panel.querySelector('#novita-mappa-search');
   const markersEl = panel.querySelector('#novita-mappa-markers');
   const mapNoteEl = panel.querySelector('#novita-mappa-map-note');
+  // Zona selezionata col tocco su un segnaposto (1.2.6): finché è
+  // aperta, sotto la mappa si vede il riquadro con le persone di
+  // quella zona. focusKey rimette il fuoco sul segnaposto dopo il
+  // ridisegno, per chi naviga da tastiera.
+  let selectedKey = null;
+  let focusKey = null;
+  const personCard = p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}${p.id && p.id !== currentAccountId() ? `<div class="actions"><button class="secondary" type="button" data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi a ${escapeHtml(p.name)}</button></div>` : ''}</div>`;
   const draw = () => {
     const q = (searchEl.value || '').toLowerCase();
     const found = people.filter(p => !q || [p.name, p.occupation, p.country, p.city].join(' ').toLowerCase().includes(q));
     // Segnaposto sulla mappa vera: seguono la stessa ricerca
     // dell'elenco (gruppi per città/Paese, con conteggio e nomi).
     const markers = worldMapMarkers(found);
+    // Se la ricerca ha filtrato via la zona selezionata, il
+    // dettaglio si chiude da solo.
+    if (selectedKey && !markers.some(m => m.key === selectedKey)) selectedKey = null;
     markersEl.innerHTML = markers.map(m => `
-      <g class="novita-map-marker">
-        <circle cx="${m.x}" cy="${m.y}" r="${m.count > 1 ? 13 : 10}"></circle>
+      <g class="novita-map-marker${m.key === selectedKey ? ' novita-map-marker-selected' : ''}" data-marker-key="${m.key}" tabindex="0" role="button" aria-pressed="${m.key === selectedKey ? 'true' : 'false'}" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">
+        <circle class="novita-map-marker-hit" cx="${m.x}" cy="${m.y}" r="22"></circle>
+        <circle class="novita-map-marker-dot" cx="${m.x}" cy="${m.y}" r="${m.count > 1 ? 13 : 10}"></circle>
         <text x="${m.x}" y="${m.y + 4}" text-anchor="middle">${m.count}</text>
         <title>${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}</title>
       </g>`).join('');
+    // Tocco/click e tastiera (Invio/Spazio) sui segnaposto: aprono e
+    // chiudono il dettaglio della zona (prima c'era solo il tooltip
+    // da mouse desktop e sul telefono il tocco non faceva niente).
+    markersEl.querySelectorAll('.novita-map-marker').forEach(markerEl => {
+      const toggle = () => {
+        selectedKey = toggleWorldMapSelection(selectedKey, markerEl.dataset.markerKey);
+        focusKey = markerEl.dataset.markerKey;
+        draw();
+      };
+      markerEl.addEventListener('click', toggle);
+      markerEl.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+          event.preventDefault();
+          toggle();
+        }
+      });
+    });
     mapNoteEl.textContent = markers.length
       ? `${found.length} lavoratori in ${markers.length} zone del mondo: tocca un segnaposto per vedere chi c’è.`
       : 'Nessun lavoratore da mostrare sulla mappa per questa ricerca.';
+    const zonePeople = worldMapZonePeople(markers, selectedKey);
+    if (selectedKey && zonePeople.length) {
+      const zone = markers.find(m => m.key === selectedKey);
+      detailEl.innerHTML = `
+        <div class="novita-map-detail">
+          <div class="novita-map-detail-head">
+            <strong>${escapeHtml(zone.place || zone.label)}</strong>
+            <button class="secondary" type="button" data-mappa-detail-close aria-label="Chiudi il dettaglio della zona">✕ Chiudi</button>
+          </div>
+          ${zonePeople.map(personCard).join('')}
+        </div>`;
+      detailEl.querySelector('[data-mappa-detail-close]').addEventListener('click', () => {
+        selectedKey = null;
+        draw();
+      });
+    } else {
+      detailEl.innerHTML = '';
+    }
     listEl.innerHTML = found.length
-      ? found.map(p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}</div>`).join('')
+      ? found.map(personCard).join('')
       : '<p class="muted">Nessun lavoratore trovato: prova con un altro mestiere o un’altra zona.</p>';
+    if (focusKey) {
+      const toFocus = markersEl.querySelector(`[data-marker-key="${focusKey}"]`);
+      focusKey = null;
+      if (toFocus) toFocus.focus();
+    }
   };
   searchEl.addEventListener('input', draw);
   draw();
@@ -11905,7 +15901,7 @@ async function renderNovitaMappa(feature, panel) {
 // Lo stato della partita vive fuori dal DOM: se il pannello si
 // ridisegna, l'area di gioco si ricostruisce dal motore.
 // ------------------------------------------------------------------
-const novitaGameState = { gameId: null, engine: null, saved: false, timer: null, secondsLeft: 0, trade: null, profile: null };
+const novitaGameState = { gameId: null, engine: null, saved: false, timer: null, secondsLeft: 0, trade: null, profile: null, challengeId: null, challengeGame: null, arcadeUi: null };
 
 // Icone dei 6 giochi generali e dei 4 giochi per mestiere (schede
 // colorate della sezione giochi, requisito di qualità di Ivan:
@@ -11913,7 +15909,15 @@ const novitaGameState = { gameId: null, engine: null, saved: false, timer: null,
 const GAME_ICONS = {
   'indovina-mestiere': '🕵️', 'quiz-lampo': '⚡', 'memoria-attrezzi': '🃏',
   'vero-o-falso': '🛡️', 'ordine-fasi': '🧩', 'attrezzo-giusto': '🧰',
-  'mestiere-attrezzo': '🧰', 'mestiere-quiz': '❓', 'mestiere-sicurezza': '🛡️', 'mestiere-fasi': '🧩'
+  'mestiere-attrezzo': '🧰', 'mestiere-quiz': '❓', 'mestiere-sicurezza': '🛡️', 'mestiere-fasi': '🧩',
+  'acchiappa-attrezzi': '🧺', 'riflessi-cantiere': '🎯', 'smista-velocita': '📦',
+  'schiva-pericoli': '⛑️', 'sequenza-attrezzi': '🔢', 'fasi-velocita': '⏩',
+  'pesca-attrezzi': '🎣', 'centra-bersaglio': '🏹', 'trova-intruso': '🔍',
+  'conta-attrezzi': '🔢', 'memoria-tempo': '⏱️', 'percorso-sicuro': '🚧',
+  'ruota-attrezzi': '🎡', 'bilancia-carico': '⚖️', 'abbina-mestiere': '🧑\u200d🔧',
+  'completa-parola': '🔤', 'caccia-attrezzi': '🗺️', 'impila-colli': '🏗️',
+  'spunta-attrezzo': '🐹', 'memoria-flash': '💡', 'coppie-attrezzo-uso': '🃏',
+  'e-del-mestiere': '👆', 'fase-mancante': '🧩', 'sicurezza-lampo': '⚡'
 };
 
 // Icone per le carte attrezzo della Memoria: riconosciute dal nome
@@ -11970,15 +15974,36 @@ async function finishNovitaGame(area, def) {
       ? `<strong>Partita finita: ${engine.score} punti registrati</strong> nella classifica «Lavoratore del mese».`
       : `<strong>Partita finita: ${engine.score} punti.</strong> Registrazione non riuscita: ${escapeHtml(result.errors.join(' '))}`;
   }
+  // Sfida tra persone: se questa partita era una sfida accettata,
+  // il punteggio la chiude e l'esito si vede subito qui e in lista.
+  if (novitaGameState.challengeId && novitaGameState.challengeGame === def.id) {
+    const challengeId = novitaGameState.challengeId;
+    novitaGameState.challengeId = null;
+    novitaGameState.challengeGame = null;
+    try {
+      const closed = await novitaService.completeGameChallenge(challengeId, { opponentId: me.id, opponentScore: engine.score });
+      if (closed.ok && note) {
+        const outcome = gameChallengeOutcome(closed.item, me.id);
+        const text = outcome === 'vinta' ? '🏆 Sfida chiusa: hai vinto tu!' : outcome === 'persa' ? 'Sfida chiusa: ha vinto l’altra persona.' : 'Sfida chiusa: pareggio.';
+        note.innerHTML += `<br><strong>${text}</strong> L'esito resta in «Le tue sfide».`;
+      } else if (!closed.ok && note) {
+        note.innerHTML += `<br>Sfida non chiusa: ${escapeHtml(closed.errors.join(' '))}`;
+      }
+      const slot = area.closest('[data-novita-games]');
+      if (slot) renderGameChallenges(slot);
+    } catch { /* la partita resta registrata anche se la sfida non si chiude */ }
+  }
 }
 
 function gameCardHtml(def, extra = '') {
   return `
       <div class="card game-card">
         <p class="game-card-head"><span class="game-card-icon" aria-hidden="true">${GAME_ICONS[def.id] || '🎮'}</span> <strong>${escapeHtml(def.name)}</strong></p>
-        <p class="muted">${escapeHtml(def.desc)}</p>
+        <p class="muted" data-game-guide>👉 ${escapeHtml(def.desc)}</p>
         <p class="muted">In palio fino a ${def.maxPoints} punti.</p>
-        <div class="actions"><button class="primary" type="button" data-game-start="${def.id}">Gioca</button></div>
+        <div class="actions"><button class="primary" type="button" data-game-start="${def.id}">Gioca a ${escapeHtml(def.name)}</button>
+        <button class="secondary" type="button" data-game-challenge="${def.id}">⚔️ Sfida un amico</button></div>
+        <div class="game-challenge-box" id="game-challenge-${def.id}"></div>
         <div class="game-area" id="game-area-${def.id}"></div>
         ${extra}
       </div>`;
@@ -11990,13 +16015,19 @@ function renderNovitaGames(slot) {
     novitaGameState.trade = OCCUPATIONS.some(o => o.name === me.occupation) ? me.occupation : OCCUPATIONS[0].name;
   }
   const family = tradeGameFamily(novitaGameState.trade);
-  const generalDefs = GAME_DEFS.filter(def => !def.perTrade);
+  // Catalogo raggruppato per tipo, con conteggi: la struttura è
+  // fatta per crescere (obiettivo di Ivan: 20–30 minigiochi veri)
+  // aggiungendo schede in GAME_DEFS, senza rifare la pagina.
+  const quizDefs = GAME_DEFS.filter(def => !def.perTrade && !def.arcade);
   const tradeDefs = GAME_DEFS.filter(def => def.perTrade);
+  const arcadeDefs = GAME_DEFS.filter(def => def.arcade);
   slot.innerHTML = `
     <h4>🎮 Mini-giochi dei Mestieri</h4>
-    <p class="muted">Sei giochi veloci dei mestieri: ogni partita dà punti per la classifica «Lavoratore del mese».</p>
-    ${generalDefs.map(def => gameCardHtml(def)).join('')}
-    <h4>🏆 Giochi per mestiere</h4>
+    <p class="muted" data-games-guide>👉 Qui giochi e fai punti per la classifica «Lavoratore del mese». Primo passo: scegli un gioco e tocca «Gioca». Con «⚔️ Sfida un amico» sfidi una persona vera: giochi tu, poi gioca lei, e si vede chi vince.</p>
+    <div data-challenges-box><p class="muted">Le tue sfide in caricamento…</p></div>
+    <h4>🧠 Quiz e giochi veloci (${quizDefs.length})</h4>
+    ${quizDefs.map(def => gameCardHtml(def)).join('')}
+    <h4>🏆 Giochi per mestiere (${tradeDefs.length})</h4>
     <p class="muted">Scegli un mestiere: giochi con i suoi attrezzi, le sue domande, la sua sicurezza e le sue fasi di lavoro. Ci sono giochi per tutti i ${OCCUPATIONS.length} mestieri dell’elenco.</p>
     <label class="game-trade-picker"><span>Mestiere</span>
       <select data-trade-select>
@@ -12007,28 +16038,226 @@ function renderNovitaGames(slot) {
       <p class="game-card-head"><span class="game-card-icon" aria-hidden="true">${family.icon}</span> <strong>${escapeHtml(family.label)}</strong></p>
       <p class="muted">Stai giocando con i contenuti del mestiere: <strong>${escapeHtml(novitaGameState.trade)}</strong>.</p>
     </div>
-    ${tradeDefs.map(def => gameCardHtml(def)).join('')}`;
+    ${tradeDefs.map(def => gameCardHtml(def)).join('')}
+    <h4>🕹️ Giochi arcade (${arcadeDefs.length})</h4>
+    <p class="muted">Minigiochi veri da giocare col dito: usano gli attrezzi, le fasi e la sicurezza del mestiere scelto qui sopra. Ogni scheda spiega la regola in una riga.</p>
+    ${arcadeDefs.map(def => gameCardHtml(def)).join('')}`;
   slot.querySelectorAll('[data-game-start]').forEach(btn => btn.addEventListener('click', () => startNovitaGame(btn.dataset.gameStart, slot)));
+  slot.querySelectorAll('[data-game-challenge]').forEach(btn => btn.addEventListener('click', () => openGameChallengePicker(btn.dataset.gameChallenge, slot)));
   const select = slot.querySelector('[data-trade-select]');
   if (select) select.addEventListener('change', () => {
     novitaGameState.trade = select.value;
-    if (novitaGameState.gameId && gameDef(novitaGameState.gameId)?.perTrade) {
+    const current = novitaGameState.gameId ? gameDef(novitaGameState.gameId) : null;
+    if (current && (current.perTrade || current.arcade)) {
       stopGameTimer();
       novitaGameState.gameId = null;
       novitaGameState.engine = null;
       novitaGameState.profile = null;
       novitaGameState.saved = false;
+      novitaGameState.arcadeUi = null;
     }
     renderNovitaGames(slot);
   });
+  renderGameChallenges(slot);
   if (novitaGameState.gameId) {
     const area = slot.querySelector(`#game-area-${novitaGameState.gameId}`);
     if (area) paintNovitaGame(area);
   }
 }
 
+// ------------------------------------------------------------------
+// SFIDE TRA PERSONE — schermate. La sfida nasce dalla scheda di un
+// gioco: scelgo una persona tra i profili registrati e la sfida
+// porta il mio miglior punteggio recente a quel gioco. Chi è
+// sfidato la trova in «Le tue sfide», gioca la stessa partita
+// (stesso gioco e stesso mestiere) e il suo punteggio la chiude:
+// l'esito (vinta/persa/pari) si vede in entrambe le liste.
+// ------------------------------------------------------------------
+async function renderGameChallenges(slot) {
+  const box = slot.querySelector('[data-challenges-box]');
+  if (!box) return;
+  const me = novitaMe();
+  let challenges = [];
+  try { challenges = await novitaService.gameChallengesFor(me.id); } catch { challenges = []; }
+  const defName = id => gameDef(id)?.name || id;
+  const rowHtml = c => {
+    const mine = String(c.challengerId) === String(me.id);
+    const outcome = gameChallengeOutcome(c, me.id);
+    const outcomeText = outcome === 'vinta' ? '🏆 Hai vinto tu' : outcome === 'persa' ? 'Hai perso' : outcome === 'pari' ? 'Pareggio' : '';
+    const stateText = c.status === 'completata'
+      ? `Completata — tu ${mine ? c.challengerScore : c.opponentScore} · ${mine ? c.opponentName : c.challengerName} ${mine ? c.opponentScore : c.challengerScore} — <strong>${outcomeText}</strong>`
+      : mine ? `In attesa: ${escapeHtml(c.opponentName)} deve ancora giocare.` : 'In attesa: tocca a te giocare!';
+    return `<div class="catalog-item"><strong>${mine ? '⚔️ Hai sfidato' : '⚔️ Ti ha sfidato'} ${escapeHtml(mine ? c.opponentName : c.challengerName)}</strong><span>${escapeHtml(defName(c.game))}${c.trade ? ` · mestiere ${escapeHtml(c.trade)}` : ''} — ${stateText}</span>${!mine && c.status === 'in-attesa' ? `<div class="actions"><button class="primary" type="button" data-challenge-play="${escapeHtml(c.id)}">▶ Gioca questa sfida</button></div>` : ''}</div>`;
+  };
+  box.innerHTML = `
+    <h4>⚔️ Le tue sfide (${challenges.length})</h4>
+    ${challenges.length
+      ? challenges.map(rowHtml).join('')
+      : '<p class="muted">Nessuna sfida ancora. Perché: nessuno ti ha sfidato e tu non hai sfidato nessuno. Primo passo: gioca una partita a un gioco qui sotto, poi tocca «⚔️ Sfida un amico» sulla sua scheda e scegli una persona.</p>'}`;
+  box.querySelectorAll('[data-challenge-play]').forEach(btn => btn.addEventListener('click', () => {
+    const challenge = challenges.find(c => c.id === btn.dataset.challengePlay);
+    if (!challenge) return;
+    if (challenge.trade) novitaGameState.trade = challenge.trade;
+    novitaGameState.challengeId = challenge.id;
+    novitaGameState.challengeGame = challenge.game;
+    toast(`Sfida accettata: gioca a «${defName(challenge.game)}» — il tuo punteggio chiuderà la sfida.`);
+    startNovitaGame(challenge.game, slot);
+  }));
+}
+
+async function openGameChallengePicker(gameId, slot) {
+  const box = slot.querySelector(`[id="game-challenge-${gameId}"]`);
+  if (!box) return;
+  const def = gameDef(gameId);
+  const me = novitaMe();
+  box.innerHTML = '<p class="muted">Cerco le persone e il tuo punteggio…</p>';
+  const [people, results] = await Promise.all([
+    novitaPeople().catch(() => []),
+    novitaService.gameResultsFor(me.id).catch(() => [])
+  ]);
+  const others = people.filter(p => String(p.id) !== String(me.id));
+  const myResults = results.filter(r => r.game === gameId);
+  const myScore = myResults.length ? Number(myResults[myResults.length - 1].score) || 0 : null;
+  if (myScore === null) {
+    box.innerHTML = `<p class="muted">Per sfidare qualcuno a «${escapeHtml(def?.name || gameId)}» ti serve prima un tuo punteggio: tocca «Gioca» su questa scheda, finisci una partita e poi torna qui.</p>`;
+    return;
+  }
+  if (!others.length) {
+    box.innerHTML = '<p class="muted">Non c’è ancora nessun altro iscritto da sfidare: le persone compaiono qui appena si registrano su Mani nel Mondo.</p>';
+    return;
+  }
+  box.innerHTML = `
+    <p><strong>⚔️ Sfida a «${escapeHtml(def?.name || gameId)}»</strong> — il tuo punteggio: <strong>${myScore}</strong>${def?.perTrade || def?.arcade ? ` · mestiere: ${escapeHtml(novitaGameState.trade || me.occupation || '')}` : ''}</p>
+    <label>Chi vuoi sfidare?
+      <select data-challenge-person>
+        ${others.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || 'Lavoratore')}${p.occupation ? ` · ${escapeHtml(p.occupation)}` : ''}</option>`).join('')}
+      </select>
+    </label>
+    <div class="actions"><button class="primary" type="button" data-challenge-send>Invia la sfida</button>
+    <button class="secondary" type="button" data-challenge-cancel>Annulla</button></div>
+    <p class="muted" data-challenge-note></p>`;
+  box.querySelector('[data-challenge-cancel]').addEventListener('click', () => { box.innerHTML = ''; });
+  box.querySelector('[data-challenge-send]').addEventListener('click', async () => {
+    const select = box.querySelector('[data-challenge-person]');
+    const person = others.find(p => String(p.id) === String(select?.value));
+    if (!person) return;
+    const result = await novitaService.createGameChallenge({
+      challengerId: me.id, challengerName: me.name,
+      opponentId: person.id, opponentName: person.name || 'Lavoratore',
+      game: gameId,
+      trade: (def?.perTrade || def?.arcade) ? (novitaGameState.trade || me.occupation || '') : '',
+      challengerScore: myScore
+    });
+    const note = box.querySelector('[data-challenge-note]');
+    if (result.ok) {
+      box.innerHTML = `<p>✅ Sfida inviata a <strong>${escapeHtml(person.name || 'Lavoratore')}</strong>: la trova in «Le tue sfide» e può giocare quando vuole. L'esito comparirà qui appena avrà giocato.</p>`;
+      renderGameChallenges(slot);
+    } else if (note) {
+      note.textContent = `Sfida non inviata: ${result.errors.join(' ')}`;
+    }
+  });
+}
+
+// Contenuti arcade dalla famiglia del mestiere scelto: attrezzi
+// giusti (della famiglia), attrezzi sbagliati (delle altre
+// famiglie), lavori a fasi, coppie attrezzo–uso.
+function arcadeContents() {
+  const trade = novitaGameState.trade || novitaMe().occupation;
+  const family = tradeGameFamily(trade);
+  const goods = family.tools.map(t => t[0]);
+  const wrongs = TRADE_GAME_FAMILIES.filter(f => f.id !== family.id).flatMap(f => f.tools.map(t => t[0])).filter(name => !goods.includes(name));
+  return { trade, family, goods, wrongs };
+}
+
+function shuffledCopy(rng, arr) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+
+// Costruisce il motore arcade giusto per il gioco, coi contenuti
+// del mestiere scelto. I motori sono puri (src/arcade.js).
+function createArcadeEngine(gameId, rng) {
+  const { family, goods, wrongs } = arcadeContents();
+  switch (gameId) {
+    case 'acchiappa-attrezzi': return createArcadeGame({ goods, wrongs, rng });
+    case 'riflessi-cantiere': return createReflexGame({ goods, wrongs, rng });
+    case 'smista-velocita': return createSortGame({ goods, wrongs, rng });
+    case 'schiva-pericoli': return createDodgeGame({ goods, rng });
+    case 'sequenza-attrezzi': return createSequenceGame({ goods, rng });
+    case 'fasi-velocita': return createPhasesGame({ jobs: family.jobs.map(([job, phases]) => ({ job, phases: [...phases] })), rng });
+    case 'pesca-attrezzi': return createConveyorGame({ goods, wrongs, rng });
+    case 'centra-bersaglio': return createAimGame({ goods, rng });
+    case 'trova-intruso': return createIntruderGame({ goods, wrongs, rng });
+    case 'conta-attrezzi': return createCountGame({ goods, wrongs, rng });
+    case 'memoria-tempo': return createTimedMemoryGame({ goods, rng });
+    case 'percorso-sicuro': return createPathGame({ rng });
+    case 'ruota-attrezzi': return createWheelGame({ goods, wrongs, rng });
+    case 'bilancia-carico': return createBalanceGame({ rng });
+    case 'abbina-mestiere': {
+      const items = [];
+      const families = shuffledCopy(rng, TRADE_GAME_FAMILIES);
+      for (const fam of families) {
+        if (items.length >= 10) break;
+        const tool = fam.tools[Math.floor(rng() * fam.tools.length)][0];
+        const others = shuffledCopy(rng, TRADE_GAME_FAMILIES.filter(f => f.id !== fam.id)).slice(0, 2).map(f => f.label);
+        const options = shuffledCopy(rng, [fam.label, ...others]);
+        items.push({ prompt: tool, options, answerIndex: options.indexOf(fam.label) });
+      }
+      return createMatchGame({ items, rng });
+    }
+    case 'completa-parola': {
+      const items = [];
+      for (const tool of shuffledCopy(rng, goods.filter(name => name.length >= 6))) {
+        if (items.length >= 8) break;
+        const start = Math.max(1, Math.floor(tool.length / 2) - 1);
+        const chunk = tool.slice(start, start + 2);
+        const distractors = shuffledCopy(rng, goods.filter(name => name !== tool && name.length > start + 1).map(name => name.slice(start, start + 2)).filter(c => c && c !== chunk)).slice(0, 2);
+        if (distractors.length < 2) continue;
+        const options = shuffledCopy(rng, [chunk, ...distractors]);
+        items.push({ prompt: `${tool.slice(0, start)}__${tool.slice(start + 2)}`, options, answerIndex: options.indexOf(chunk), full: tool });
+      }
+      return createWordGame({ items, rng });
+    }
+    case 'caccia-attrezzi': return createHuntGame({ goods, wrongs, rng });
+    case 'impila-colli': return createStackGame({ rng });
+    case 'spunta-attrezzo': return createPopGame({ goods, wrongs, rng });
+    case 'memoria-flash': return createFlashGame({ goods, wrongs, rng });
+    case 'coppie-attrezzo-uso': return createPairsGame({ pairs: family.tools.map(([tool, use]) => ({ tool, use })), rng });
+    case 'e-del-mestiere': return createGoNoGoGame({ goods, wrongs, rng });
+    case 'fase-mancante': {
+      const items = [];
+      const jobs = family.jobs.map(([job, phases]) => ({ job, phases: [...phases] }));
+      let guard = 0;
+      while (items.length < 6 && guard < 40) {
+        guard += 1;
+        const entry = jobs[Math.floor(rng() * jobs.length)];
+        const missingIndex = 1 + Math.floor(rng() * (entry.phases.length - 1));
+        const missing = entry.phases[missingIndex];
+        const otherPhases = jobs.filter(j => j.job !== entry.job).flatMap(j => j.phases).filter(p => !entry.phases.includes(p));
+        const distractors = shuffledCopy(rng, otherPhases).slice(0, 2);
+        if (distractors.length < 2) continue;
+        const options = shuffledCopy(rng, [missing, ...distractors]);
+        const shown = entry.phases.map((p, i) => (i === missingIndex ? '_____' : p)).join(' → ');
+        items.push({ prompt: `${entry.job}: ${shown}`, options, answerIndex: options.indexOf(missing) });
+      }
+      return createMissingPhaseGame({ items, rng });
+    }
+    case 'sicurezza-lampo': return createSafetyDashGame({ bank: family.safety.map(([statement, truth]) => ({ statement, truth })), rng });
+    default: return null;
+  }
+}
+
 function startNovitaGame(gameId, slot) {
   stopGameTimer();
+  // Se la partita che parte non è quella della sfida accettata, la
+  // sfida resta in attesa (non si chiude con un punteggio di un
+  // altro gioco).
+  if (novitaGameState.challengeId && novitaGameState.challengeGame !== gameId) {
+    novitaGameState.challengeId = null;
+    novitaGameState.challengeGame = null;
+  }
+  novitaGameState.arcadeUi = null;
   const rng = Math.random;
   let engine = null;
   if (gameId === 'indovina-mestiere') engine = createChoiceGame(QUIZ_MESTIERI_BANK, { rounds: 5, rng });
@@ -12047,6 +16276,9 @@ function startNovitaGame(gameId, slot) {
     else if (gameId === 'mestiere-sicurezza') engine = createTrueFalseGame(profile.sicurezzaBank, { rounds: 6, rng });
     else if (gameId === 'mestiere-fasi') engine = createOrderGame(profile.fasiEntry, { rng });
   }
+  else if (gameDef(gameId)?.arcade) {
+    engine = createArcadeEngine(gameId, rng);
+  }
   if (!engine) return;
   novitaGameState.gameId = gameId;
   novitaGameState.engine = engine;
@@ -12060,6 +16292,7 @@ function paintNovitaGame(area) {
   const def = gameDef(novitaGameState.gameId);
   const engine = novitaGameState.engine;
   if (!def || !engine || !area) return;
+  if (def.arcade) return paintArcadeGame(area, def, engine);
   if (novitaGameState.gameId === 'memoria-attrezzi') return paintMemoryGame(area, def, engine);
   if (novitaGameState.gameId === 'ordine-fasi' || novitaGameState.gameId === 'mestiere-fasi') return paintOrderGame(area, def, engine);
   if (novitaGameState.gameId === 'vero-o-falso' || novitaGameState.gameId === 'mestiere-sicurezza') return paintTrueFalseGame(area, def, engine);
@@ -12199,6 +16432,865 @@ function paintOrderGame(area, def, engine) {
     engine.pick(btn.dataset.gamePhase);
     paintNovitaGame(area);
   }));
+}
+
+// ------------------------------------------------------------------
+// GIOCHI ARCADE — schermate (motori puri in src/arcade.js).
+// Struttura comune: riga di stato con chip punti (ed eventuali
+// vite/tempo), area di gioco grande da toccare col dito, riscontri
+// animati giusto/sbagliato e schermata finale condivisa
+// (gameResultHtml + finishNovitaGame, punti una sola volta).
+// L'orologio di gioco è un unico intervallo in novitaGameState:
+// cambiare gioco o sezione lo ferma sempre (stopGameTimer).
+// ------------------------------------------------------------------
+function arcadeHearts(lives) {
+  const n = Math.max(0, Math.min(3, lives));
+  return '❤️'.repeat(n) + '🖤'.repeat(3 - n);
+}
+
+function arcadeTimeBarHtml(engine) {
+  const total = engine.durationMs || 60000;
+  const left = Math.max(0, total - (engine.elapsedMs || 0));
+  return `<div class="game-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${left}"><span data-arcade-timebar style="width:${Math.round((left / total) * 100)}%"></span></div>`;
+}
+
+function arcadeHudHtml(def, engine, extra = '') {
+  return `<p class="game-status"><strong>${escapeHtml(def.name)}</strong> · <span class="game-score-chip">Punti: ${engine.score}</span>${extra}</p>`;
+}
+
+function finishArcadePaint(area, def, engine) {
+  stopGameTimer();
+  area.innerHTML = gameResultHtml(def, engine);
+  area.querySelector('[data-game-restart]').addEventListener('click', () => startNovitaGame(def.id, area.closest('[data-novita-games]')));
+  finishNovitaGame(area, def);
+}
+
+// Intervallo guida delle schermate arcade: avanza il motore e
+// ridisegna; si ferma da solo se la partita non è più quella
+// corrente o se l'area è sparita dalla pagina.
+function arcadeTicker(area, engine, step) {
+  stopGameTimer();
+  let last = performance.now();
+  novitaGameState.timer = setInterval(() => {
+    if (novitaGameState.engine !== engine || !area.isConnected) { stopGameTimer(); return; }
+    const now = performance.now();
+    const dt = Math.min(100, now - last);
+    last = now;
+    step(dt);
+  }, 50);
+}
+
+function arcadeItemEmoji(item) {
+  return item.kind === 'danger' ? item.label : toolIcon(item.label);
+}
+
+function paintArcadeGame(area, def, engine) {
+  switch (def.id) {
+    case 'acchiappa-attrezzi': return paintFallingGame(area, def, engine, { basket: '🧰', stepFn: arcadeStep, moveFn: arcadeMoveBasket, secondsFn: arcadeSecondsLeft });
+    case 'schiva-pericoli': return paintFallingGame(area, def, engine, { basket: '👷', stepFn: dodgeStep, moveFn: arcadeMoveBasket, secondsFn: arcadeSecondsLeft });
+    case 'pesca-attrezzi': return paintConveyorGame(area, def, engine);
+    case 'riflessi-cantiere': return paintReflexGame(area, def, engine);
+    case 'smista-velocita': return paintSortGame(area, def, engine);
+    case 'sequenza-attrezzi': return paintSequenceGame(area, def, engine);
+    case 'fasi-velocita': return paintPhasesSpeedGame(area, def, engine);
+    case 'centra-bersaglio': return paintAimGame(area, def, engine);
+    case 'trova-intruso': return paintIntruderGame(area, def, engine);
+    case 'conta-attrezzi': return paintCountGame(area, def, engine);
+    case 'memoria-tempo': return paintTimedMemoryGame(area, def, engine);
+    case 'percorso-sicuro': return paintPathGame(area, def, engine);
+    case 'ruota-attrezzi': return paintWheelGame(area, def, engine);
+    case 'bilancia-carico': return paintBalanceGame(area, def, engine);
+    case 'abbina-mestiere': return paintRoundChoiceGame(area, def, engine, { tickFn: matchTick, answerFn: matchAnswer, roundMs: 6000 });
+    case 'completa-parola': return paintRoundChoiceGame(area, def, engine, { tickFn: wordTick, answerFn: wordAnswer, roundMs: 6000, promptPrefix: 'Completa: ' });
+    case 'fase-mancante': return paintRoundChoiceGame(area, def, engine, { tickFn: missingPhaseTick, answerFn: missingPhaseAnswer, roundMs: 8000 });
+    case 'caccia-attrezzi': return paintHuntGame(area, def, engine);
+    case 'impila-colli': return paintStackGame(area, def, engine);
+    case 'spunta-attrezzo': return paintPopGame(area, def, engine);
+    case 'memoria-flash': return paintFlashGame(area, def, engine);
+    case 'coppie-attrezzo-uso': return paintPairsGame(area, def, engine);
+    case 'e-del-mestiere': return paintGoNoGoGame(area, def, engine);
+    case 'sicurezza-lampo': return paintSafetyDashGame(area, def, engine);
+    default: return undefined;
+  }
+}
+
+// Schermata di partenza dei giochi continui: regole in una riga e
+// pulsante grande; la partita parte solo col tocco su «Parti».
+function arcadeStartHtml(def, ruleLine) {
+  return `
+    <p class="game-prompt">👉 ${escapeHtml(ruleLine)}</p>
+    <div class="actions"><button class="primary arcade-big-btn" type="button" data-arcade-start>▶ Parti!</button></div>`;
+}
+
+// Giochi con caduta (Acchiappa gli attrezzi, Schiva i pericoli):
+// area touch, oggetti che cadono, contenitore/lavoratore in basso
+// mosso col dito o con le frecce.
+function paintFallingGame(area, def, engine, { basket, stepFn, moveFn, secondsFn }) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  if (!novitaGameState.arcadeUi?.started) {
+    area.innerHTML = arcadeHudHtml(def, engine) + arcadeStartHtml(def, def.desc);
+    area.querySelector('[data-arcade-start]').addEventListener('click', () => {
+      novitaGameState.arcadeUi = { started: true };
+      paintArcadeGame(area, def, engine);
+    });
+    return;
+  }
+  area.innerHTML = `
+    ${arcadeHudHtml(def, engine, ` · <span data-arcade-lives>${arcadeHearts(engine.lives)}</span> · ⏱ <span data-arcade-seconds>${secondsFn(engine)}</span> s`)}
+    ${arcadeTimeBarHtml(engine)}
+    <div class="arcade-stage" data-arcade-stage tabindex="0" role="application" aria-label="Area di gioco: muovi il contenitore col dito o con le frecce">
+      <div class="arcade-items" data-arcade-items></div>
+      <div class="arcade-basket" data-arcade-basket style="left:${engine.basketX}%">${basket}</div>
+    </div>
+    <p class="muted">Trascina il dito sull’area di gioco (o usa le frecce ◀ ▶) per muovere ${basket === '🧰' ? 'la cassetta' : 'il lavoratore'}.</p>`;
+  const stage = area.querySelector('[data-arcade-stage]');
+  const itemsLayer = area.querySelector('[data-arcade-items]');
+  const basketEl = area.querySelector('[data-arcade-basket]');
+  const moveFromEvent = event => {
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width) return;
+    const clientX = event.touches?.[0]?.clientX ?? event.clientX;
+    if (typeof clientX !== 'number') return;
+    moveFn(engine, ((clientX - rect.left) / rect.width) * 100);
+    basketEl.style.left = `${engine.basketX}%`;
+  };
+  stage.addEventListener('pointermove', moveFromEvent);
+  stage.addEventListener('pointerdown', moveFromEvent);
+  stage.addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      moveFn(engine, engine.basketX + (event.key === 'ArrowLeft' ? -7 : 7));
+      basketEl.style.left = `${engine.basketX}%`;
+    }
+  });
+  arcadeTicker(area, engine, dt => {
+    const events = stepFn(engine, dt);
+    itemsLayer.innerHTML = engine.items.map(item => `<span class="arcade-item" style="left:${item.x}%;top:${item.y}%">${arcadeItemEmoji(item)}</span>`).join('');
+    basketEl.style.left = `${engine.basketX}%`;
+    const livesEl = area.querySelector('[data-arcade-lives]');
+    if (livesEl) livesEl.textContent = arcadeHearts(engine.lives);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = secondsFn(engine);
+    const barEl = area.querySelector('[data-arcade-timebar]');
+    if (barEl) barEl.style.width = `${Math.max(0, Math.round(((engine.durationMs - engine.elapsedMs) / engine.durationMs) * 100))}%`;
+    const chip = area.querySelector('.game-score-chip');
+    if (chip) chip.textContent = `Punti: ${engine.score}`;
+    for (const ev of events) {
+      stage.classList.remove('flash-good', 'flash-bad');
+      void stage.offsetWidth;
+      stage.classList.add(ev.type === 'good' ? 'flash-good' : 'flash-bad');
+      if (ev.type === 'bad' && navigator.vibrate) navigator.vibrate(120);
+    }
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+}
+
+// Pesca l'attrezzo giusto: nastro scorrevole su 3 corsie, gli
+// attrezzi si toccano al volo.
+function paintConveyorGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  if (!novitaGameState.arcadeUi?.started) {
+    area.innerHTML = arcadeHudHtml(def, engine) + arcadeStartHtml(def, def.desc);
+    area.querySelector('[data-arcade-start]').addEventListener('click', () => {
+      novitaGameState.arcadeUi = { started: true };
+      paintArcadeGame(area, def, engine);
+    });
+    return;
+  }
+  area.innerHTML = `
+    ${arcadeHudHtml(def, engine, ` · <span data-arcade-lives>${arcadeHearts(engine.lives)}</span> · ⏱ <span data-arcade-seconds>${arcadeSecondsLeft(engine)}</span> s`)}
+    ${arcadeTimeBarHtml(engine)}
+    <div class="arcade-stage arcade-conveyor" data-arcade-stage>
+      <div class="arcade-items" data-arcade-items></div>
+    </div>
+    <p class="muted">Tocca gli attrezzi del mestiere mentre scorrono sul nastro.</p>`;
+  const stage = area.querySelector('[data-arcade-stage]');
+  const itemsLayer = area.querySelector('[data-arcade-items]');
+  itemsLayer.addEventListener('click', event => {
+    const el = event.target.closest('[data-conveyor-item]');
+    if (!el) return;
+    const res = conveyorTap(engine, Number(el.dataset.conveyorItem));
+    stage.classList.remove('flash-good', 'flash-bad');
+    void stage.offsetWidth;
+    stage.classList.add(res.correct ? 'flash-good' : 'flash-bad');
+    if (!res.correct && navigator.vibrate) navigator.vibrate(120);
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+  arcadeTicker(area, engine, dt => {
+    conveyorTick(engine, dt);
+    itemsLayer.innerHTML = engine.items.map(item => `<button class="arcade-item arcade-item-btn" type="button" data-conveyor-item="${item.id}" style="left:${item.x}%;top:${6 + item.lane * 30}%" aria-label="${escapeHtml(item.label)}">${arcadeItemEmoji(item)}<span class="arcade-item-label">${escapeHtml(item.label)}</span></button>`).join('');
+    const livesEl = area.querySelector('[data-arcade-lives]');
+    if (livesEl) livesEl.textContent = arcadeHearts(engine.lives);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = arcadeSecondsLeft(engine);
+    const chip = area.querySelector('.game-score-chip');
+    if (chip) chip.textContent = `Punti: ${engine.score}`;
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+}
+
+// Sequenza degli attrezzi (stile Simon): la sequenza si illumina
+// un attrezzo alla volta, poi il giocatore la ripete toccando i
+// tasti grandi degli attrezzi.
+function paintSequenceGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const ui = novitaGameState.arcadeUi = { phase: 'show', showIdx: 0, accMs: 0 };
+  const render = () => {
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · Round ${engine.round} · Sequenza da ${engine.sequence.length}`)}
+      <p class="game-prompt" data-seq-note>${ui.phase === 'show' ? '👀 Guarda la sequenza…' : '👆 Tocca gli attrezzi nello stesso ordine!'}</p>
+      <div class="arcade-grid">
+        ${engine.pads.map(label => `<button class="arcade-cell" type="button" data-seq-pad="${escapeHtml(label)}" ${ui.phase !== 'input' ? 'disabled' : ''}><span class="arcade-cell-icon">${toolIcon(label)}</span><span class="arcade-cell-label">${escapeHtml(label)}</span></button>`).join('')}
+      </div>`;
+    area.querySelectorAll('[data-seq-pad]').forEach(btn => btn.addEventListener('click', () => {
+      if (ui.phase !== 'input') return;
+      const res = sequenceTap(engine, btn.dataset.seqPad);
+      btn.classList.add(res.correct ? 'game-answer-right' : 'game-answer-wrong');
+      if (!res.correct) { if (navigator.vibrate) navigator.vibrate(150); setTimeout(() => finishArcadePaint(area, def, engine), 500); return; }
+      if (res.roundComplete) {
+        if (engine.finished) { setTimeout(() => finishArcadePaint(area, def, engine), 500); return; }
+        ui.phase = 'show'; ui.showIdx = 0; ui.accMs = 0;
+        setTimeout(render, 600);
+      }
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    if (ui.phase !== 'show' || engine.finished) return;
+    ui.accMs += dt;
+    const seq = sequenceToShow(engine);
+    const stepMs = 550;
+    if (ui.accMs >= stepMs) {
+      ui.accMs = 0;
+      const pads = area.querySelectorAll('[data-seq-pad]');
+      pads.forEach(p => p.classList.remove('arcade-cell-lit'));
+      if (ui.showIdx < seq.length) {
+        const label = seq[ui.showIdx];
+        const pad = [...pads].find(p => p.dataset.seqPad === label);
+        if (pad) pad.classList.add('arcade-cell-lit');
+        ui.showIdx += 1;
+      } else {
+        ui.phase = 'input';
+        render();
+      }
+    }
+  });
+}
+
+// Fasi in velocità: le fasi del lavoro sparse come grandi
+// pulsanti; si toccano nell'ordine giusto, contro il tempo.
+function paintPhasesSpeedGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · ⏱ <span data-arcade-seconds>${phasesSecondsLeft(engine)}</span> s · Lavori completati: ${engine.jobsDone}`)}
+      ${arcadeTimeBarHtml(engine)}
+      <p class="game-prompt">Lavoro: <strong>${escapeHtml(engine.job)}</strong> — tocca le fasi in ordine (${engine.picked.length}/${engine.order.length})</p>
+      <ol class="game-order-picked">${engine.picked.map(p => `<li>${escapeHtml(p)}</li>`).join('') || '<li class="muted">Nessuna fase ancora: tocca la prima fase del lavoro.</li>'}</ol>
+      <div class="game-options">
+        ${engine.shuffled.filter(p => !engine.picked.includes(p)).map(p => `<button class="secondary" type="button" data-phases-tap="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('')}
+      </div>
+      <p class="muted" data-game-feedback></p>`;
+    area.querySelectorAll('[data-phases-tap]').forEach(btn => btn.addEventListener('click', () => {
+      const res = phasesTap(engine, btn.dataset.phasesTap);
+      const fb = area.querySelector('[data-game-feedback]');
+      if (!res.correct) {
+        btn.classList.add('game-answer-wrong');
+        if (fb) { fb.textContent = `Fuori ordine: la prossima fase giusta è «${res.expected}». Penalità −3 secondi.`; fb.classList.add('game-feedback-wrong'); }
+        if (navigator.vibrate) navigator.vibrate(100);
+        return;
+      }
+      render();
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    phasesTick(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = phasesSecondsLeft(engine);
+    const barEl = area.querySelector('[data-arcade-timebar]');
+    if (barEl) barEl.style.width = `${Math.max(0, Math.round(((engine.durationMs - engine.elapsedMs) / engine.durationMs) * 100))}%`;
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+}
+
+// Centra il bersaglio: indicatore che corre sulla barra, zona
+// verde da centrare col pulsante FERMA.
+function paintAimGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  area.innerHTML = `
+    ${arcadeHudHtml(def, engine, ` · Manche ${Math.min(engine.index + 1, engine.total)} di ${engine.total}`)}
+    <p class="game-prompt">Ferma l’indicatore nella zona verde: <strong>${escapeHtml(engine.target)}</strong> ${toolIcon(engine.target)}</p>
+    <div class="arcade-aim">
+      <div class="arcade-aim-zone" style="left:${engine.zoneCenter - engine.zoneHalf}%;width:${engine.zoneHalf * 2}%"></div>
+      <div class="arcade-aim-marker" data-aim-marker style="left:${engine.pos}%"></div>
+    </div>
+    <div class="actions"><button class="primary arcade-big-btn" type="button" data-aim-stop>🎯 FERMA!</button></div>
+    <p class="muted" data-game-feedback></p>`;
+  const marker = area.querySelector('[data-aim-marker]');
+  area.querySelector('[data-aim-stop]').addEventListener('click', () => {
+    const res = aimStop(engine);
+    const fb = area.querySelector('[data-game-feedback]');
+    if (fb) {
+      fb.textContent = res.points >= 3 ? 'Centro perfetto! 🎯 +3 punti' : res.points === 2 ? 'Zona verde! ✅ +2 punti' : res.points === 1 ? 'Vicino: +1 punto' : 'Troppo lontano: 0 punti.';
+      fb.classList.add(res.points >= 2 ? 'game-feedback-right' : 'game-feedback-wrong');
+    }
+    stopGameTimer();
+    setTimeout(() => { if (novitaGameState.engine === engine) paintArcadeGame(area, def, engine); }, 800);
+  });
+  arcadeTicker(area, engine, dt => {
+    aimTick(engine, dt);
+    if (marker) marker.style.left = `${engine.pos}%`;
+  });
+}
+
+// Trova l'intruso: griglia di attrezzi con un intruso nascosto.
+function paintIntruderGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · Manche ${Math.min(engine.index + 1, engine.total)} di ${engine.total} · ⏱ <span data-arcade-seconds>${Math.max(0, Math.ceil((8000 - engine.roundElapsedMs) / 1000))}</span> s`)}
+      <p class="game-prompt">Uno di questi attrezzi <strong>non</strong> è del mestiere scelto: trovalo e toccalo!</p>
+      <div class="arcade-grid">
+        ${engine.cells.map((label, i) => `<button class="arcade-cell" type="button" data-intruder-cell="${i}"><span class="arcade-cell-icon">${toolIcon(label)}</span><span class="arcade-cell-label">${escapeHtml(label)}</span></button>`).join('')}
+      </div>
+      <p class="muted" data-game-feedback></p>`;
+    area.querySelectorAll('[data-intruder-cell]').forEach(btn => btn.addEventListener('click', () => {
+      const res = intruderTap(engine, Number(btn.dataset.intruderCell));
+      if (res.correct) { btn.classList.add('game-answer-right'); setTimeout(render, 300); }
+      else {
+        btn.classList.add('game-answer-wrong');
+        btn.disabled = true;
+        const chip = area.querySelector('.game-score-chip');
+        if (chip) chip.textContent = `Punti: ${engine.score}`;
+        if (navigator.vibrate) navigator.vibrate(80);
+      }
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    const before = engine.index;
+    intruderTick(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = Math.max(0, Math.ceil((8000 - engine.roundElapsedMs) / 1000));
+    if (engine.finished) finishArcadePaint(area, def, engine);
+    else if (engine.index !== before) render();
+  });
+}
+
+// Conta gli attrezzi: si mostrano 3 secondi, poi si risponde.
+function paintCountGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    if (engine.phase === 'show') {
+      area.innerHTML = `
+        ${arcadeHudHtml(def, engine, ` · Manche ${Math.min(engine.index + 1, engine.total)} di ${engine.total}`)}
+        <p class="game-prompt">Guarda bene e conta i <strong>${escapeHtml(engine.target)}</strong> ${toolIcon(engine.target)}…</p>
+        <div class="arcade-count-board">
+          ${engine.shown.map(label => `<span class="arcade-count-item">${toolIcon(label)}</span>`).join('')}
+        </div>`;
+    } else {
+      area.innerHTML = `
+        ${arcadeHudHtml(def, engine, ` · Manche ${Math.min(engine.index + 1, engine.total)} di ${engine.total}`)}
+        <p class="game-prompt">Quanti <strong>${escapeHtml(engine.target)}</strong> ${toolIcon(engine.target)} hai visto?</p>
+        <div class="game-options">
+          ${engine.options.map(n => `<button class="secondary arcade-big-btn" type="button" data-count-answer="${n}">${n}</button>`).join('')}
+        </div>
+        <p class="muted" data-game-feedback></p>`;
+      area.querySelectorAll('[data-count-answer]').forEach(btn => btn.addEventListener('click', () => {
+        const res = countAnswer(engine, Number(btn.dataset.countAnswer));
+        btn.classList.add(res.correct ? 'game-answer-right' : 'game-answer-wrong');
+        setTimeout(render, 500);
+      }));
+    }
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    const wasShow = engine.phase === 'show';
+    countTick(engine, dt);
+    if (engine.finished) finishArcadePaint(area, def, engine);
+    else if (wasShow && engine.phase === 'ask') render();
+  });
+}
+
+// Memoria a tempo: coppie uguali da scoprire entro 60 secondi.
+function paintTimedMemoryGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · Coppie: ${engine.found} di ${engine.pairs} · Mosse: ${engine.moves} · ⏱ <span data-arcade-seconds>${Math.max(0, Math.ceil((engine.durationMs - engine.elapsedMs) / 1000))}</span> s`)}
+      ${arcadeTimeBarHtml(engine)}
+      <div class="game-memory">
+        ${engine.deck.map((card, i) => {
+          const open = card.matched || engine.open.includes(i);
+          return `<button class="game-card-cell${card.matched ? ' matched' : ''}${open ? ' open' : ''}" type="button" data-tmemory-flip="${i}" ${card.matched ? 'disabled' : ''}>${open ? `${toolIcon(card.label)} ${escapeHtml(card.label)}` : '🂠'}</button>`;
+        }).join('')}
+      </div>
+      <p class="muted">Tocca due carte: se sono lo stesso attrezzo, restano scoperte.</p>`;
+    area.querySelectorAll('[data-tmemory-flip]').forEach(btn => btn.addEventListener('click', () => {
+      const res = timedMemoryFlip(engine, Number(btn.dataset.tmemoryFlip));
+      if (res.pendingClose) {
+        render();
+        setTimeout(() => { timedMemoryClose(engine); if (novitaGameState.engine === engine) render(); }, 900);
+      } else render();
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    timedMemoryTick(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = Math.max(0, Math.ceil((engine.durationMs - engine.elapsedMs) / 1000));
+    const barEl = area.querySelector('[data-arcade-timebar]');
+    if (barEl) barEl.style.width = `${Math.max(0, Math.round(((engine.durationMs - engine.elapsedMs) / engine.durationMs) * 100))}%`;
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+}
+
+// Percorso sicuro: griglia 4×5, si sale riga per riga.
+function paintPathGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · <span data-arcade-lives>${arcadeHearts(engine.lives)}</span> · ⏱ <span data-arcade-seconds>${Math.max(0, Math.ceil((engine.durationMs - engine.elapsedMs) / 1000))}</span> s · Percorsi completati: ${engine.pathsDone}`)}
+      ${arcadeTimeBarHtml(engine)}
+      <p class="game-prompt">Sali fino in cima toccando solo caselle sicure: la riga attiva è quella evidenziata. 🏁 = arrivo</p>
+      <div class="arcade-path">
+        ${engine.dangers.map((rowDangers, r) => `
+          <div class="arcade-path-row${r === engine.row ? ' active' : ''}">
+            ${[0, 1, 2, 3].map(c => {
+              const revealed = engine.revealed[r].has(c);
+              const passed = r > engine.row;
+              const label = revealed ? '⚠️' : passed ? '✅' : r === 0 && c === 3 ? '🏁' : '▫️';
+              return `<button class="arcade-path-cell${revealed ? ' danger' : ''}${passed ? ' passed' : ''}" type="button" data-path-cell="${r}:${c}" ${r !== engine.row || revealed ? 'disabled' : ''}>${label}</button>`;
+            }).join('')}
+          </div>`).join('')}
+      </div>
+      <p class="muted" data-game-feedback></p>`;
+    area.querySelectorAll('[data-path-cell]').forEach(btn => btn.addEventListener('click', () => {
+      const [r, c] = btn.dataset.pathCell.split(':').map(Number);
+      const res = pathTap(engine, r, c);
+      if (!res.correct && res.danger && navigator.vibrate) navigator.vibrate(130);
+      render();
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    pathTick(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = Math.max(0, Math.ceil((engine.durationMs - engine.elapsedMs) / 1000));
+    const barEl = area.querySelector('[data-arcade-timebar]');
+    if (barEl) barEl.style.width = `${Math.max(0, Math.round(((engine.durationMs - engine.elapsedMs) / engine.durationMs) * 100))}%`;
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+}
+
+// Riflessi da cantiere: griglia 3×3, tocca l'attrezzo nominato.
+function paintReflexGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · Manche ${Math.min(engine.index + 1, engine.total)} di ${engine.total} · ⏱ <span data-arcade-seconds>${Math.max(0, Math.ceil((5000 - engine.roundElapsedMs) / 1000))}</span> s`)}
+      <p class="game-prompt">Tocca in fretta: <strong>${escapeHtml(engine.target)}</strong> ${toolIcon(engine.target)}</p>
+      <div class="arcade-grid">
+        ${engine.cells.map((label, i) => `<button class="arcade-cell" type="button" data-reflex-cell="${i}"><span class="arcade-cell-icon">${toolIcon(label)}</span><span class="arcade-cell-label">${escapeHtml(label)}</span></button>`).join('')}
+      </div>
+      <p class="muted" data-game-feedback></p>`;
+    area.querySelectorAll('[data-reflex-cell]').forEach(btn => btn.addEventListener('click', () => {
+      const res = reflexTap(engine, Number(btn.dataset.reflexCell));
+      btn.classList.add(res.correct ? 'game-answer-right' : 'game-answer-wrong');
+      setTimeout(render, res.correct ? 250 : 450);
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    const before = engine.index;
+    reflexTick(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = Math.max(0, Math.ceil((5000 - engine.roundElapsedMs) / 1000));
+    if (engine.finished) finishArcadePaint(area, def, engine);
+    else if (engine.index !== before) render();
+  });
+}
+
+// Ruota degli attrezzi: la luce gira sulle caselle, FERMA la
+// ferma sull'attrezzo nominato.
+function paintWheelGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  area.innerHTML = `
+    ${arcadeHudHtml(def, engine, ` · Manche ${Math.min(engine.index + 1, engine.total)} di ${engine.total}`)}
+    <p class="game-prompt">Ferma la ruota su: <strong>${escapeHtml(engine.target)}</strong> ${toolIcon(engine.target)}</p>
+    <div class="arcade-grid arcade-wheel">
+      ${engine.ring.map((label, i) => `<span class="arcade-cell${i === engine.highlight ? ' arcade-cell-lit' : ''}" data-wheel-cell="${i}"><span class="arcade-cell-icon">${toolIcon(label)}</span><span class="arcade-cell-label">${escapeHtml(label)}</span></span>`).join('')}
+    </div>
+    <div class="actions"><button class="primary arcade-big-btn" type="button" data-wheel-stop>🛑 FERMA LA RUOTA!</button></div>
+    <p class="muted" data-game-feedback></p>`;
+  area.querySelector('[data-wheel-stop]').addEventListener('click', () => {
+    const res = wheelStop(engine);
+    const fb = area.querySelector('[data-game-feedback]');
+    if (fb) {
+      fb.textContent = res.correct ? 'Fermata perfetta! 🎯 +3 punti' : `Era su «${engine.ring[engine.highlight]}»: niente punti.`;
+      fb.classList.add(res.correct ? 'game-feedback-right' : 'game-feedback-wrong');
+    }
+    stopGameTimer();
+    setTimeout(() => { if (novitaGameState.engine === engine) paintArcadeGame(area, def, engine); }, 800);
+  });
+  arcadeTicker(area, engine, dt => {
+    wheelTick(engine, dt);
+    area.querySelectorAll('[data-wheel-cell]').forEach((el, i) => el.classList.toggle('arcade-cell-lit', i === engine.highlight));
+  });
+}
+
+// Bilancia il carico: indicatore da tenere nella zona verde.
+function paintBalanceGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  area.innerHTML = `
+    ${arcadeHudHtml(def, engine, ` · ⏱ <span data-arcade-seconds>${balanceSecondsLeft(engine)}</span> s`)}
+    ${arcadeTimeBarHtml(engine)}
+    <p class="game-prompt">Tieni l’indicatore nella <strong>zona verde</strong>: usa i pulsanti quando scivola fuori.</p>
+    <div class="arcade-balance">
+      <div class="arcade-balance-zone"></div>
+      <div class="arcade-balance-needle" data-balance-needle style="left:50%"></div>
+    </div>
+    <div class="arcade-sort-btns">
+      <button class="secondary arcade-big-btn" type="button" data-balance-left>◀ Sposta a sinistra</button>
+      <button class="secondary arcade-big-btn" type="button" data-balance-right>Sposta a destra ▶</button>
+    </div>`;
+  const needle = area.querySelector('[data-balance-needle]');
+  area.querySelector('[data-balance-left]').addEventListener('click', () => balancePush(engine, -1));
+  area.querySelector('[data-balance-right]').addEventListener('click', () => balancePush(engine, 1));
+  arcadeTicker(area, engine, dt => {
+    balanceTick(engine, dt);
+    if (needle) {
+      needle.style.left = `${((engine.value + 60) / 120) * 100}%`;
+      needle.classList.toggle('in-zone', Math.abs(engine.value) <= 15);
+    }
+    const chip = area.querySelector('.game-score-chip');
+    if (chip) chip.textContent = `Punti: ${engine.score}`;
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = balanceSecondsLeft(engine);
+    const barEl = area.querySelector('[data-arcade-timebar]');
+    if (barEl) barEl.style.width = `${Math.max(0, Math.round(((engine.durationMs - engine.elapsedMs) / engine.durationMs) * 100))}%`;
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+}
+
+// Manche a scelta con tempo (Abbina attrezzo e mestiere, Completa
+// la parola, La fase mancante): prompt, opzioni grandi, orologio
+// per manche che allo scadere passa avanti da solo.
+function paintRoundChoiceGame(area, def, engine, { tickFn, answerFn, roundMs, promptPrefix = '' }) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    const item = engine.current();
+    if (!item) return finishArcadePaint(area, def, engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · Manche ${Math.min(engine.index + 1, engine.total)} di ${engine.total} · ⏱ <span data-arcade-seconds>${Math.max(0, Math.ceil((roundMs - engine.roundElapsedMs) / 1000))}</span> s`)}
+      <p class="game-prompt">${promptPrefix}${escapeHtml(item.prompt)}</p>
+      <div class="game-options">
+        ${item.options.map((option, i) => `<button class="secondary" type="button" data-round-option="${i}">${escapeHtml(option)}</button>`).join('')}
+      </div>
+      <p class="muted" data-game-feedback></p>`;
+    area.querySelectorAll('[data-round-option]').forEach(btn => btn.addEventListener('click', () => {
+      const res = answerFn(engine, Number(btn.dataset.roundOption));
+      btn.classList.add(res.correct ? 'game-answer-right' : 'game-answer-wrong');
+      if (!res.correct) {
+        const right = area.querySelector(`[data-round-option="${item.answerIndex}"]`);
+        if (right) right.classList.add('game-answer-right');
+      }
+      area.querySelectorAll('[data-round-option]').forEach(b => { b.disabled = true; });
+      setTimeout(render, 650);
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    const before = engine.index;
+    tickFn(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = Math.max(0, Math.ceil((roundMs - engine.roundElapsedMs) / 1000));
+    if (engine.finished) finishArcadePaint(area, def, engine);
+    else if (engine.index !== before) render();
+  });
+}
+
+// Caccia agli attrezzi: oggetti sparsi nell'area, si toccano i
+// richiesti.
+function paintHuntGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · ⏱ <span data-arcade-seconds>${huntSecondsLeft(engine)}</span> s · Ondata ${engine.waves + 1}`)}
+      ${arcadeTimeBarHtml(engine)}
+      <p class="game-prompt">Trova e tocca: ${engine.targets.map(t => `<strong>${toolIcon(t)} ${escapeHtml(t)}</strong>`).join(' · ')}</p>
+      <div class="arcade-stage arcade-hunt" data-arcade-stage>
+        ${engine.items.map(item => `<button class="arcade-item arcade-item-btn${item.found ? ' found' : ''}" type="button" data-hunt-item="${item.id}" style="left:${item.x}%;top:${item.y}%" ${item.found ? 'disabled' : ''} aria-label="${escapeHtml(item.label)}">${toolIcon(item.label)}<span class="arcade-item-label">${escapeHtml(item.label)}</span></button>`).join('')}
+      </div>
+      <p class="muted" data-game-feedback></p>`;
+    area.querySelectorAll('[data-hunt-item]').forEach(btn => btn.addEventListener('click', () => {
+      const res = huntTap(engine, Number(btn.dataset.huntItem));
+      if (!res.correct && navigator.vibrate) navigator.vibrate(80);
+      render();
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    huntTick(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = huntSecondsLeft(engine);
+    const barEl = area.querySelector('[data-arcade-timebar]');
+    if (barEl) barEl.style.width = `${Math.max(0, Math.round(((engine.durationMs - engine.elapsedMs) / engine.durationMs) * 100))}%`;
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+}
+
+// Impila i colli: il collo scorre sopra la pila, si lascia cadere
+// col pulsante grande.
+function paintStackGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  area.innerHTML = `
+    ${arcadeHudHtml(def, engine, ` · <span data-arcade-lives>${arcadeHearts(engine.lives)}</span> · Lanci: ${engine.drops} di ${engine.maxDrops}`)}
+    <p class="game-prompt">Quando il collo è sopra la pila, tocca «Lascia cadere»: più è allineato, più punti fai.</p>
+    <div class="arcade-stack" data-arcade-stage>
+      <div class="arcade-stack-moving" data-stack-moving style="left:${engine.x}%">📦</div>
+      <div class="arcade-stack-base">
+        ${engine.stack.map(x => `<span class="arcade-stack-block" style="left:${x}%">📦</span>`).join('')}
+        ${engine.stack.length ? '' : `<span class="arcade-stack-block base" style="left:${engine.baseX}%">🟦</span>`}
+      </div>
+    </div>
+    <div class="actions"><button class="primary arcade-big-btn" type="button" data-stack-drop>⬇️ Lascia cadere il collo</button></div>
+    <p class="muted" data-game-feedback></p>`;
+  const moving = area.querySelector('[data-stack-moving]');
+  area.querySelector('[data-stack-drop]').addEventListener('click', () => {
+    const res = stackDrop(engine);
+    const fb = area.querySelector('[data-game-feedback]');
+    if (fb) {
+      fb.textContent = res.points >= 3 ? 'Allineamento perfetto! 🎯 +3 punti' : res.points === 2 ? 'Buono! ✅ +2 punti' : res.points === 1 ? 'Sufficiente: +1 punto' : 'Fuori pila! ❌ Una vita in meno.';
+      fb.classList.add(res.points > 0 ? 'game-feedback-right' : 'game-feedback-wrong');
+    }
+    if (res.points === 0 && navigator.vibrate) navigator.vibrate(130);
+    stopGameTimer();
+    setTimeout(() => { if (novitaGameState.engine === engine) paintArcadeGame(area, def, engine); }, 700);
+  });
+  arcadeTicker(area, engine, dt => {
+    stackTick(engine, dt);
+    if (moving) moving.style.left = `${engine.x}%`;
+  });
+}
+
+// Spunta l'attrezzo: caselle 3×3 dove gli attrezzi spuntano a
+// sorpresa per meno di un secondo.
+function paintPopGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  area.innerHTML = `
+    ${arcadeHudHtml(def, engine, ` · <span data-arcade-lives>${arcadeHearts(engine.lives)}</span> · ⏱ <span data-arcade-seconds>${popSecondsLeft(engine)}</span> s`)}
+    ${arcadeTimeBarHtml(engine)}
+    <p class="game-prompt">Tocca in fretta gli attrezzi <strong>del mestiere scelto</strong> quando spuntano. Attento ai ⚠️!</p>
+    <div class="arcade-grid" data-pop-grid>
+      ${Array.from({ length: 9 }, (_, i) => `<button class="arcade-cell" type="button" data-pop-cell="${i}"><span class="arcade-cell-icon" data-pop-icon></span><span class="arcade-cell-label" data-pop-label></span></button>`).join('')}
+    </div>`;
+  const cells = [...area.querySelectorAll('[data-pop-cell]')];
+  cells.forEach(btn => btn.addEventListener('click', () => {
+    const res = popTap(engine, Number(btn.dataset.popCell));
+    if (res.correct) btn.classList.add('game-answer-right');
+    else if (!res.ignored) { btn.classList.add('game-answer-wrong'); if (navigator.vibrate) navigator.vibrate(100); }
+  }));
+  let lastSignature = '';
+  arcadeTicker(area, engine, dt => {
+    popTick(engine, dt);
+    const signature = engine.current ? `${engine.current.cell}:${engine.current.label}` : 'none';
+    if (signature !== lastSignature) {
+      lastSignature = signature;
+      cells.forEach((btn, i) => {
+        const icon = btn.querySelector('[data-pop-icon]');
+        const label = btn.querySelector('[data-pop-label]');
+        const active = engine.current && engine.current.cell === i;
+        if (icon) icon.textContent = active ? arcadeItemEmoji(engine.current) : '';
+        if (label) label.textContent = active ? engine.current.label : '';
+        btn.classList.toggle('arcade-cell-lit', Boolean(active));
+      });
+    }
+    const chip = area.querySelector('.game-score-chip');
+    if (chip) chip.textContent = `Punti: ${engine.score}`;
+    const livesEl = area.querySelector('[data-arcade-lives]');
+    if (livesEl) livesEl.textContent = arcadeHearts(engine.lives);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = popSecondsLeft(engine);
+    const barEl = area.querySelector('[data-arcade-timebar]');
+    if (barEl) barEl.style.width = `${Math.max(0, Math.round(((engine.durationMs - engine.elapsedMs) / engine.durationMs) * 100))}%`;
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+}
+
+// Memoria flash: 4 attrezzi mostrati 3 secondi, poi da ritrovare.
+function paintFlashGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    if (engine.phase === 'show') {
+      area.innerHTML = `
+        ${arcadeHudHtml(def, engine, ` · Manche ${Math.min(engine.index + 1, engine.rounds)} di ${engine.rounds}`)}
+        <p class="game-prompt">Memorizza questi 4 attrezzi…</p>
+        <div class="arcade-count-board">
+          ${engine.shownSet.map(label => `<span class="arcade-count-item">${toolIcon(label)}</span>`).join('')}
+        </div>`;
+    } else {
+      area.innerHTML = `
+        ${arcadeHudHtml(def, engine, ` · Manche ${Math.min(engine.index + 1, engine.rounds)} di ${engine.rounds} · Ritrovati: ${engine.picked.length}/4`)}
+        <p class="game-prompt">Quali erano i 4 attrezzi? Toccali tutti!</p>
+        <div class="arcade-grid">
+          ${engine.grid.map(label => `<button class="arcade-cell${engine.picked.includes(label) ? ' matched' : ''}" type="button" data-flash-cell="${escapeHtml(label)}" ${engine.picked.includes(label) ? 'disabled' : ''}><span class="arcade-cell-icon">${toolIcon(label)}</span><span class="arcade-cell-label">${escapeHtml(label)}</span></button>`).join('')}
+        </div>
+        <p class="muted" data-game-feedback></p>`;
+      area.querySelectorAll('[data-flash-cell]').forEach(btn => btn.addEventListener('click', () => {
+        const res = flashTap(engine, btn.dataset.flashCell);
+        if (!res.correct && navigator.vibrate) navigator.vibrate(80);
+        render();
+      }));
+    }
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    const wasShow = engine.phase === 'show';
+    flashTick(engine, dt);
+    if (engine.finished) finishArcadePaint(area, def, engine);
+    else if (wasShow && engine.phase === 'pick') render();
+  });
+}
+
+// Coppie attrezzo–uso: carte scoperte da abbinare a coppie.
+function paintPairsGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · Coppie: ${engine.found} di ${engine.pairsTotal} · ⏱ <span data-arcade-seconds>${Math.max(0, Math.ceil((engine.durationMs - engine.elapsedMs) / 1000))}</span> s`)}
+      ${arcadeTimeBarHtml(engine)}
+      <p class="game-prompt">Tocca un attrezzo e poi la carta col suo uso giusto.</p>
+      <div class="arcade-pairs">
+        ${engine.cards.map(card => `<button class="arcade-pair-card${card.matched ? ' matched' : ''}${engine.selected === card.id ? ' selected' : ''}" type="button" data-pair-card="${escapeHtml(card.id)}" ${card.matched ? 'disabled' : ''}>${card.kind === 'tool' ? `<span class="arcade-cell-icon">${toolIcon(card.label)}</span><span class="arcade-cell-label">${escapeHtml(card.label)}</span>` : `<span class="arcade-pair-use">${escapeHtml(card.label)}</span>`}</button>`).join('')}
+      </div>
+      <p class="muted" data-game-feedback></p>`;
+    area.querySelectorAll('[data-pair-card]').forEach(btn => btn.addEventListener('click', () => {
+      const res = pairsSelect(engine, btn.dataset.pairCard);
+      if (res.match === false && navigator.vibrate) navigator.vibrate(80);
+      render();
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    pairsTick(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = Math.max(0, Math.ceil((engine.durationMs - engine.elapsedMs) / 1000));
+    const barEl = area.querySelector('[data-arcade-timebar]');
+    if (barEl) barEl.style.width = `${Math.max(0, Math.round(((engine.durationMs - engine.elapsedMs) / engine.durationMs) * 100))}%`;
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
+}
+
+// È del mestiere? (vai/non vai): un attrezzo alla volta e un solo
+// pulsante grande da toccare solo quando è quello giusto.
+function paintGoNoGoGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    const item = gngCurrent(engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · <span data-arcade-lives>${arcadeHearts(engine.lives)}</span> · Presi: ${engine.taken}/${engine.total}`)}
+      <div class="arcade-sort-item"><span class="arcade-sort-icon">${item ? toolIcon(item.label) : ''}</span><strong>${item ? escapeHtml(item.label) : ''}</strong></div>
+      <p class="game-prompt">È un attrezzo del mestiere scelto (${escapeHtml(novitaGameState.trade || '')})? Tocca il pulsante <strong>solo se è lui</strong>: se è un estraneo, lascialo passare!</p>
+      <div class="actions"><button class="primary arcade-big-btn" type="button" data-gng-tap>👆 È del mestiere!</button></div>
+      <p class="muted" data-game-feedback></p>`;
+    area.querySelector('[data-gng-tap]').addEventListener('click', () => {
+      const res = gngTap(engine);
+      if (!res.correct && navigator.vibrate) navigator.vibrate(110);
+      render();
+    });
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    const before = engine.index;
+    gngTick(engine, dt);
+    if (engine.finished) finishArcadePaint(area, def, engine);
+    else if (engine.index !== before) render();
+  });
+}
+
+// Sicurezza lampo: frasi vero/falso con 4 secondi ciascuna.
+function paintSafetyDashGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    const item = engine.current();
+    if (!item) return finishArcadePaint(area, def, engine);
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · Frase ${Math.min(engine.index + 1, engine.count)} di ${engine.count} · Serie: ${engine.streak} · ⏱ <span data-arcade-seconds>${Math.max(0, Math.ceil((4000 - engine.roundElapsedMs) / 1000))}</span> s`)}
+      <p class="game-prompt">«${escapeHtml(item.statement)}»</p>
+      <div class="game-options">
+        <button class="secondary arcade-big-btn" type="button" data-safety-tf="1">✅ Vero</button>
+        <button class="secondary arcade-big-btn" type="button" data-safety-tf="0">❌ Falso</button>
+      </div>
+      <p class="muted" data-game-feedback></p>`;
+    area.querySelectorAll('[data-safety-tf]').forEach(btn => btn.addEventListener('click', () => {
+      const res = safetyDashAnswer(engine, btn.dataset.safetyTf === '1');
+      btn.classList.add(res.correct ? 'game-answer-right' : 'game-answer-wrong');
+      setTimeout(render, 450);
+    }));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    const before = engine.index;
+    safetyDashTick(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = Math.max(0, Math.ceil((4000 - engine.roundElapsedMs) / 1000));
+    if (engine.finished) finishArcadePaint(area, def, engine);
+    else if (engine.index !== before) render();
+  });
+}
+
+// Smista in velocità: un attrezzo alla volta, due casse grandi.
+function paintSortGame(area, def, engine) {
+  if (engine.finished) return finishArcadePaint(area, def, engine);
+  const render = () => {
+    if (engine.finished) return finishArcadePaint(area, def, engine);
+    const current = engine.current;
+    area.innerHTML = `
+      ${arcadeHudHtml(def, engine, ` · Errori: ${engine.errors}/3 · ⏱ <span data-arcade-seconds>${sortSecondsLeft(engine)}</span> s`)}
+      ${arcadeTimeBarHtml(engine)}
+      <div class="arcade-sort-item"><span class="arcade-sort-icon">${current ? toolIcon(current.label) : ''}</span><strong>${current ? escapeHtml(current.label) : ''}</strong></div>
+      <p class="game-prompt">Questo attrezzo è del mestiere scelto (${escapeHtml(novitaGameState.trade || '')})?</p>
+      <div class="arcade-sort-btns">
+        <button class="primary arcade-big-btn" type="button" data-sort-yes>✅ Del mestiere</button>
+        <button class="secondary arcade-big-btn" type="button" data-sort-no>❌ Non è del mestiere</button>
+      </div>
+      <p class="muted" data-game-feedback></p>`;
+    const answer = claim => {
+      const res = sortChoose(engine, claim);
+      const fb = area.querySelector('[data-game-feedback]');
+      if (fb) {
+        fb.textContent = res.correct ? 'Giusto! ✅' : 'Sbagliato! ❌';
+        fb.classList.add(res.correct ? 'game-feedback-right' : 'game-feedback-wrong');
+      }
+      if (!res.correct && navigator.vibrate) navigator.vibrate(100);
+      setTimeout(render, 350);
+    };
+    area.querySelector('[data-sort-yes]').addEventListener('click', () => answer(true));
+    area.querySelector('[data-sort-no]').addEventListener('click', () => answer(false));
+  };
+  render();
+  arcadeTicker(area, engine, dt => {
+    sortTick(engine, dt);
+    const secEl = area.querySelector('[data-arcade-seconds]');
+    if (secEl) secEl.textContent = sortSecondsLeft(engine);
+    const barEl = area.querySelector('[data-arcade-timebar]');
+    if (barEl) barEl.style.width = `${Math.max(0, Math.round(((engine.durationMs - engine.elapsedMs) / engine.durationMs) * 100))}%`;
+    if (engine.finished) finishArcadePaint(area, def, engine);
+  });
 }
 
 async function renderNovitaMese(feature, panel) {
@@ -12713,6 +17805,9 @@ $('#register-form').addEventListener('submit', async event => {
     if (!result.ok) return;
     form.reset();
     state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
+    // Prima apertura dopo la registrazione: benvenuto guidato con
+    // le 3 cose principali da provare (renderAll lo mostra).
+    try { localStorage.setItem(WELCOME_KEY, '1'); } catch { /* archivio non disponibile */ }
     saveState(); renderAll();
     navigateTo({ view: 'profile', catalogMode, modal: null });
     toast(`Account creato: benvenuto, ${result.user.name}!`);
@@ -12725,21 +17820,43 @@ $('#register-form').addEventListener('submit', async event => {
 
 $('#live-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.currentTarget));
-  const result = await liveService.startLive({
-    title: data.title,
-    hostId: currentAccountId(),
-    hostName: currentDisplayName(),
-    occupation: currentOccupation(),
-    country: currentCountry()
-  });
-  $('#live-error').textContent = result.errors.join(' ');
-  if (!result.ok) return;
-  event.currentTarget.reset();
-  renderLive();
-  toast(result.notificationsSent
-    ? `Diretta avviata (simulata): notifica inviata a ${result.notificationsSent} seguaci.`
-    : 'Diretta avviata (simulata). Nessun seguace da avvisare su questo dispositivo.');
+  // Il modulo si cattura SUBITO: dopo un await, event.currentTarget
+  // può essere nullo (succede su alcuni browser del telefono) e il
+  // reset() lanciava un'eccezione a diretta già creata — la
+  // schermata restava ferma e muta, senza renderLive né messaggi.
+  // Ora ogni esito è visibile: errore nel riquadro del modulo,
+  // avviso specifico se il video non parte, conferma se è in onda.
+  const form = event.currentTarget;
+  const errorEl = $('#live-error');
+  errorEl.textContent = '';
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    const result = await liveService.startLive({
+      title: data.title,
+      hostId: currentAccountId(),
+      hostName: currentDisplayName(),
+      occupation: currentOccupation(),
+      country: currentCountry(),
+      // Diretta di vendita Mani nel Mondo Shop: solo se il
+      // commerciante attivo ha spuntato l'opzione nel modulo.
+      isSaleLive: data.saleLive === 'on' && isSellerProfile(accountService.currentUser() || {})
+    });
+    if (!result.ok) { errorEl.textContent = result.errors.join(' '); return; }
+    form.reset();
+    renderLive();
+    if (result.streamMode === 'agora') {
+      toast('Diretta avviata: sei in onda.');
+    } else if (result.streamFallback) {
+      errorEl.textContent = liveFallbackMessage(result.streamFallback);
+      toast('Diretta creata, ma il video non è partito: leggi l’avviso nel modulo.');
+    } else {
+      toast(result.notificationsSent
+        ? `Diretta avviata: notifica inviata a ${result.notificationsSent} seguaci.`
+        : 'Diretta avviata.');
+    }
+  } catch (error) {
+    errorEl.textContent = `La diretta non è partita: riprova. Dettaglio tecnico: ${error?.message || error}`;
+  }
 });
 
 $('#story-file').addEventListener('change', event => {

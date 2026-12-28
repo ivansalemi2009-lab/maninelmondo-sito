@@ -1794,8 +1794,11 @@ export function worldCoordsForProfile(person) {
 }
 
 // Raggruppa i lavoratori per posizione sulla mappa: un segnaposto per
-// città/Paese, con conteggio e nomi. Restituisce [{x, y, count, label,
-// names}] ordinati per conteggio decrescente.
+// città/Paese, con conteggio e nomi. Restituisce [{key, x, y, count,
+// place, label, names, people}] ordinati per conteggio decrescente:
+// `key` identifica la zona (coordinate proiettate) e `people` tiene i
+// profili della zona, per il riquadro di dettaglio al tocco sul
+// segnaposto (release 1.2.6).
 export function worldMapMarkers(people) {
   const groups = new Map();
   for (const person of people || []) {
@@ -1804,12 +1807,31 @@ export function worldMapMarkers(people) {
     const [x, y] = projectWorldPoint(coords[0], coords[1]);
     const key = `${x},${y}`;
     const place = [person.city, person.country].filter(Boolean).join(', ');
-    const group = groups.get(key) || { x, y, count: 0, place, names: [] };
+    const group = groups.get(key) || { key, x, y, count: 0, place, names: [], people: [] };
     group.count += 1;
     if (person.name) group.names.push(person.name);
+    group.people.push(person);
     groups.set(key, group);
   }
   return [...groups.values()]
     .map(g => ({ ...g, label: g.place ? `${g.count} · ${g.place}` : String(g.count) }))
     .sort((a, b) => b.count - a.count);
+}
+
+// Selezione del segnaposto sulla Mappa dei Mestieri: toccare un
+// segnaposto lo seleziona, toccare di nuovo lo stesso lo deseleziona
+// (il dettaglio si chiude e torna l'elenco completo). Funzione pura,
+// usata dal gestore di tocco/click in app.js.
+export function toggleWorldMapSelection(selectedKey, tappedKey) {
+  if (!tappedKey) return selectedKey || null;
+  return selectedKey === tappedKey ? null : tappedKey;
+}
+
+// Profili della zona di un segnaposto: [] se la chiave non è tra i
+// segnaposto correnti (per esempio la ricerca l'ha filtrata via: in
+// quel caso il dettaglio va chiuso).
+export function worldMapZonePeople(markers, key) {
+  if (!key) return [];
+  const marker = (markers || []).find(m => m.key === key);
+  return marker ? marker.people : [];
 }

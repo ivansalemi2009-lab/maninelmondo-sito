@@ -104,6 +104,18 @@ body.auth-locked .bottom-nav{display:none}
 .novita-map-marker text{fill:#fff;font-size:13px;font-weight:800}
 .novita-world-note{margin:6px 2px 0;font-size:.86rem}
 
+/* Release 1.2.6 — segnaposto toccabili sulla Mappa dei Mestieri:
+   bersaglio di tocco grande (cerchio trasparente r=22), stato
+   selezionato evidenziato, fuoco da tastiera e riquadro di dettaglio
+   con le persone della zona. */
+.novita-map-marker{cursor:pointer;outline:none}
+.novita-map-marker circle.novita-map-marker-hit{fill:#fff;fill-opacity:0;stroke:none}
+.novita-map-marker-selected .novita-map-marker-dot{fill:var(--blue);stroke:#fff;stroke-width:3}
+.novita-map-marker:focus .novita-map-marker-dot{stroke:var(--ink);stroke-width:3}
+.novita-map-detail{background:var(--card);border:2px solid var(--blue);border-radius:16px;padding:13px;margin:10px 0;display:grid;gap:10px}
+.novita-map-detail-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.novita-map-detail-head strong{font-size:1.05rem}
+
 /* Completamento 2026-12-28 — mini-giochi dei Mestieri */
 .game-card{margin:10px 0}
 .game-area{margin-top:10px}
@@ -152,6 +164,11 @@ body.auth-locked .bottom-nav{display:none}
 .live-hearts-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .live-heart{position:absolute;bottom:6px;animation-name:heart-rise;animation-timing-function:ease-out;animation-fill-mode:forwards}
 @keyframes heart-rise{to{transform:translateY(-260px) scale(1.25);opacity:0}}
+
+/* Release 1.2.6 — avviso visibile nell'area pacchetti monete:
+   compare solo quando c'è un esito da mostrare (oggi: acquisti non
+   ancora attivi), resta a schermo finché non cambia. */
+.coin-pack-note:not(:empty){font-weight:700;color:var(--blue);background:var(--sky);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px}
 .live-filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .live-filters .chip{border-radius:999px;padding:7px 12px}
 .live-filters .chip.selected{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:750}
@@ -163,3 +180,80 @@ body.auth-locked .bottom-nav{display:none}
 .gift-btn small{color:var(--muted)}
 .coin-packs{margin-top:10px}
 .gift-registry{margin:8px 0;padding-left:20px}
+
+/* Release 1.3.0 — guide delle sezioni e benvenuto guidato */
+.view-guide{font-weight:650;color:var(--blue);background:var(--sky);border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin:8px 0}
+.welcome-box{border:2px solid var(--blue);margin:12px 0}
+.welcome-box .actions{display:grid;gap:8px}
+.welcome-box .actions button{min-height:52px}
+
+/* Release 1.3.0 — giochi arcade: aree grandi da toccare col dito,
+   emoji grandi e leggibili, riscontri animati giusto/sbagliato. */
+.arcade-big-btn{min-height:56px;font-size:1.05rem;width:100%}
+.arcade-stage{position:relative;height:340px;border-radius:16px;background:linear-gradient(180deg,#dceefb,#f4f9ff);border:2px solid var(--line);overflow:hidden;margin:10px 0;touch-action:none}
+.arcade-stage.flash-good{animation:arcade-flash-good .45s ease}
+.arcade-stage.flash-bad{animation:arcade-flash-bad .45s ease}
+@keyframes arcade-flash-good{0%{box-shadow:inset 0 0 0 6px #2e9e5b}100%{box-shadow:inset 0 0 0 0 transparent}}
+@keyframes arcade-flash-bad{0%{box-shadow:inset 0 0 0 6px #c0392b}100%{box-shadow:inset 0 0 0 0 transparent}}
+.arcade-item{position:absolute;transform:translate(-50%,-50%);font-size:34px;line-height:1;pointer-events:none}
+.arcade-item-btn{pointer-events:auto;background:none;border:none;cursor:pointer;display:grid;justify-items:center;gap:0;padding:6px}
+.arcade-item-label{font-size:.62rem;font-weight:700;color:var(--ink);background:rgba(255,255,255,.85);border-radius:6px;padding:1px 4px;max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arcade-item-btn.found{opacity:.35}
+.arcade-basket{position:absolute;bottom:4px;transform:translateX(-50%);font-size:44px;line-height:1;transition:left .05s linear}
+.arcade-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.arcade-cell{min-height:84px;border-radius:14px;border:2px solid var(--line);background:#fff;display:grid;justify-items:center;align-content:center;gap:2px;padding:8px 4px;cursor:pointer}
+.arcade-cell-icon{font-size:30px;line-height:1}
+.arcade-cell-label{font-size:.72rem;font-weight:700;text-align:center}
+.arcade-cell-lit{background:#ffe082;border-color:#f9a825;box-shadow:0 0 0 3px rgba(249,168,37,.45)}
+.arcade-cell.matched{background:var(--sky);border-color:var(--blue)}
+.arcade-sort-item{display:grid;justify-items:center;gap:4px;padding:18px 10px;border:2px solid var(--line);border-radius:16px;background:#fff;margin:10px 0}
+.arcade-sort-icon{font-size:52px;line-height:1}
+.arcade-sort-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.arcade-count-board{display:flex;flex-wrap:wrap;gap:10px;padding:16px;border:2px dashed var(--line);border-radius:16px;background:#fff;margin:10px 0;justify-content:center}
+.arcade-count-item{font-size:38px;line-height:1}
+.arcade-path{display:grid;gap:6px;margin:10px 0}
+.arcade-path-row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;opacity:.45}
+.arcade-path-row.active{opacity:1}
+.arcade-path-cell{min-height:52px;font-size:22px;border-radius:12px;border:2px solid var(--line);background:#fff}
+.arcade-path-cell.danger{background:#f8d7d3;border-color:#c0392b}
+.arcade-path-cell.passed{background:var(--sky)}
+.arcade-aim{position:relative;height:54px;border-radius:14px;background:#eef4fa;border:2px solid var(--line);margin:14px 0}
+.arcade-aim-zone{position:absolute;top:0;bottom:0;background:#7ed491;border-radius:8px}
+.arcade-aim-marker{position:absolute;top:-8px;bottom:-8px;width:6px;margin-left:-3px;background:#c0392b;border-radius:3px}
+.arcade-balance{position:relative;height:54px;border-radius:14px;background:#eef4fa;border:2px solid var(--line);margin:14px 0}
+.arcade-balance-zone{position:absolute;top:0;bottom:0;left:37.5%;width:25%;background:#7ed491;border-radius:8px}
+.arcade-balance-needle{position:absolute;top:-8px;bottom:-8px;width:8px;margin-left:-4px;background:#7a8794;border-radius:4px;transition:left .05s linear}
+.arcade-balance-needle.in-zone{background:#2e9e5b}
+.arcade-stack{position:relative;height:300px;border-radius:16px;background:linear-gradient(180deg,#dceefb,#f4f9ff);border:2px solid var(--line);overflow:hidden;margin:10px 0}
+.arcade-stack-moving{position:absolute;top:8px;transform:translateX(-50%);font-size:38px;line-height:1}
+.arcade-stack-base{position:absolute;bottom:6px;left:0;right:0;height:44px}
+.arcade-stack-block{position:absolute;bottom:0;transform:translateX(-50%);font-size:36px;line-height:1}
+.arcade-pairs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.arcade-pair-card{min-height:84px;border-radius:14px;border:2px solid var(--line);background:#fff;display:grid;justify-items:center;align-content:center;gap:2px;padding:8px 4px;cursor:pointer}
+.arcade-pair-card.selected{border-color:#f9a825;background:#fff8e1}
+.arcade-pair-card.matched{background:var(--sky);border-color:var(--blue)}
+.arcade-pair-use{font-size:.74rem;font-weight:650;text-align:center}
+.game-challenge-box{margin-top:8px}
+.game-challenge-box select{width:100%;min-height:48px;margin:6px 0}
+
+/* Release 1.3.0 — chat private, videochiamate, badge non letti */
+.nav-badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:999px;background:#c0392b;color:#fff;font-size:.72rem;font-weight:800;text-align:center;vertical-align:top}
+.chat-messages{display:grid;gap:8px;max-height:46vh;overflow:auto;padding:6px 2px;margin:10px 0}
+.chat-bubble{max-width:82%;padding:9px 12px;border-radius:14px;background:var(--sky);border:1px solid var(--line);justify-self:start}
+.chat-bubble.mine{justify-self:end;background:#d9ecff}
+.chat-bubble p{margin:0;white-space:pre-wrap;word-break:break-word}
+.chat-bubble span{display:block;margin-top:3px;font-size:.7rem;color:var(--muted)}
+.call-overlay{position:fixed;inset:0;background:rgba(10,25,40,.66);display:grid;place-items:center;padding:16px;z-index:60}
+.call-overlay[hidden]{display:none}
+.call-card{max-width:520px;width:100%;text-align:center}
+.call-icon{font-size:44px;margin:0}
+.call-actions{display:grid;gap:8px}
+.call-videos{position:relative;border-radius:16px;overflow:hidden;background:#0d1b29;min-height:260px;margin:10px 0}
+.call-remote{position:absolute;inset:0;display:grid;place-items:center;color:#cfe3f5}
+.call-local{position:absolute;right:10px;bottom:10px;width:32%;max-width:150px;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#274b66;border:2px solid #fff}
+
+/* Mani nel Mondo Shop (blocco E): vetrina e aste in diretta. */
+.shop-showcase { border: 2px solid var(--hatch-widget-accent, #b3541e); }
+.shop-auction { border: 2px solid var(--hatch-widget-accent, #b3541e); }
+.shop-host-panel { border: 1px dashed var(--hatch-widget-accent, #b3541e); }
+#live-shop-root:empty { display: none; }

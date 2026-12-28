@@ -19,7 +19,39 @@ export const DATA_COLLECTIONS = ['profiles', 'jobPosts', 'marketItems', 'reviews
   // Completamento 2026-12-28: risultati dei mini-giochi dei Mestieri
   // (punti classifica), regali virtuali delle dirette e registro
   // monete del portafoglio interno.
-  'gameResults', 'gifts', 'coinLedger'];
+  'gameResults', 'gifts', 'coinLedger',
+  // Sfide tra persone ai giochi (release 1.2.6): sfide asincrone
+  // con sfidante, sfidato, gioco, mestiere e punteggi.
+  'gameChallenges',
+  // Video generati con AI (release 1.3.0): richieste degli utenti
+  // con tipo, livello, durata, costo in monete e stato.
+  'aiVideos',
+  // Chat private e videochiamate (release 1.3.0): conversazioni a
+  // due partecipanti (i messaggi vivono nella sottocollezione
+  // conversations/{id}/messages, vedi CHAT_MESSAGES_PATTERN) e
+  // chiamate uno-a-uno con stato e motivo di chiusura.
+  'conversations', 'calls',
+  // Mani nel Mondo Shop (blocco E, release 1.3.0): prodotti dei
+  // commercianti e aste in diretta (le offerte vivono nella
+  // sottocollezione liveAuctions/{id}/bids).
+  'liveProducts', 'liveAuctions',
+  // Pagamenti veloci Stripe Connect (blocco F): ordini Shop con
+  // commissione piattaforma 6%, stato e scadenza di pagamento.
+  'orders'];
+
+// I messaggi di una conversazione privata stanno nella
+// sottocollezione Firestore conversations/{id}/messages: il nome
+// della collezione è dinamico e gli adapter (locale e Firestore)
+// lo riconoscono da questo schema.
+export const CHAT_MESSAGES_PATTERN = /^conversations\/[^/]+\/messages$/;
+export function isChatMessagesCollection(name) {
+  return typeof name === 'string' && CHAT_MESSAGES_PATTERN.test(name);
+}
+
+export const AUCTION_BIDS_PATTERN = /^liveAuctions\/[^/]+\/bids$/;
+export function isAuctionBidsCollection(name) {
+  return typeof name === 'string' && AUCTION_BIDS_PATTERN.test(name);
+}
 
 function dataRandomHex(bytes) {
   const size = bytes || 6;
@@ -299,7 +331,7 @@ export function validatePhotoVote(input) {
 // punteggio per partita. I punti veri li calcola il servizio Novità
 // (src/novita.js, GAME_DEFS): qui il validatore fa da seconda rete,
 // così un punteggio gonfiato non entra nell'archivio.
-export const GAME_RESULT_LIMITS = { 'indovina-mestiere': 5, 'quiz-lampo': 8, 'memoria-attrezzi': 6, 'vero-o-falso': 6, 'ordine-fasi': 5, 'attrezzo-giusto': 5, 'mestiere-attrezzo': 5, 'mestiere-quiz': 5, 'mestiere-sicurezza': 6, 'mestiere-fasi': 5 };
+export const GAME_RESULT_LIMITS = { 'indovina-mestiere': 5, 'quiz-lampo': 8, 'memoria-attrezzi': 6, 'vero-o-falso': 6, 'ordine-fasi': 5, 'attrezzo-giusto': 5, 'mestiere-attrezzo': 5, 'mestiere-quiz': 5, 'mestiere-sicurezza': 6, 'mestiere-fasi': 5, 'acchiappa-attrezzi': 30, 'riflessi-cantiere': 20, 'smista-velocita': 30, 'schiva-pericoli': 30, 'sequenza-attrezzi': 20, 'fasi-velocita': 30, 'pesca-attrezzi': 30, 'centra-bersaglio': 24, 'trova-intruso': 16, 'conta-attrezzi': 12, 'memoria-tempo': 12, 'percorso-sicuro': 30, 'ruota-attrezzi': 18, 'bilancia-carico': 20, 'abbina-mestiere': 10, 'completa-parola': 16, 'caccia-attrezzi': 30, 'impila-colli': 30, 'spunta-attrezzo': 30, 'memoria-flash': 20, 'coppie-attrezzo-uso': 12, 'e-del-mestiere': 12, 'fase-mancante': 12, 'sicurezza-lampo': 16 };
 
 export function validateGameResult(input) {
   const data = input && typeof input === 'object' ? input : {};
@@ -312,6 +344,123 @@ export function validateGameResult(input) {
   if (!Number.isInteger(score) || score < 0 || (limit && score > limit)) errors.push('Punteggio della partita non valido.');
   const points = Number(data.points);
   if (!Number.isInteger(points) || points < 0 || (limit && points > limit)) errors.push('Punti della partita non validi.');
+  return errors;
+}
+
+// Sfide tra persone ai giochi (release 1.2.6): collezione
+// «gameChallenges» (distinta da «challenges», che è la funzione
+// Novità «Sfida tra Nazioni»). Forma del record: sfidante e sfidato
+// (id e nome), gioco, mestiere scelto, punteggio dello sfidante,
+// punteggio dello sfidato (null finché non gioca) e stato
+// ('in-attesa' | 'completata'). Niente auto-sfide; punteggi interi
+// entro il tetto del gioco.
+export function validateGameChallenge(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'challengerId', 'Manca lo sfidante.', errors);
+  novitaRequired(data, 'challengerName', 'Manca il nome dello sfidante.', errors);
+  novitaRequired(data, 'opponentId', 'Manca la persona sfidata.', errors);
+  novitaRequired(data, 'opponentName', 'Manca il nome della persona sfidata.', errors);
+  if (data.challengerId && data.opponentId && String(data.challengerId) === String(data.opponentId)) {
+    errors.push('Non puoi sfidare te stesso.');
+  }
+  const limit = GAME_RESULT_LIMITS[String(data.game || '')];
+  if (!limit) errors.push('Gioco della sfida non riconosciuto.');
+  const challengerScore = Number(data.challengerScore);
+  if (data.challengerScore === null || data.challengerScore === undefined || data.challengerScore === ''
+    || !Number.isInteger(challengerScore) || challengerScore < 0 || (limit && challengerScore > limit)) {
+    errors.push('Punteggio dello sfidante non valido.');
+  }
+  const status = String(data.status || '');
+  if (!['in-attesa', 'completata'].includes(status)) errors.push('Stato della sfida non valido.');
+  if (status === 'completata') {
+    const opponentScore = Number(data.opponentScore);
+    if (data.opponentScore === null || data.opponentScore === undefined || data.opponentScore === ''
+      || !Number.isInteger(opponentScore) || opponentScore < 0 || (limit && opponentScore > limit)) {
+      errors.push('Punteggio dello sfidato non valido.');
+    }
+  } else if (data.opponentScore !== null && data.opponentScore !== undefined) {
+    errors.push('La sfida in attesa non può avere il punteggio dello sfidato.');
+  }
+  if (data.trade !== undefined && String(data.trade).length > 80) errors.push('Mestiere della sfida troppo lungo.');
+  return errors;
+}
+
+// Video AI (release 1.3.0): la richiesta di generazione di un
+// utente. Stati ammessi: 'in-coda', 'in-generazione', 'pronto',
+// 'fallito'. Il costo deve essere uno dei prezzi ufficiali
+// (livello × durata): 50/100 (base), 100/200 (Veo Lite),
+// 1500 (premium, 2 clip). Durate vendute: 10, 20 e ~16 secondi.
+export const AI_VIDEO_COSTS = [50, 100, 200, 1500];
+export function validateAiVideo(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'userId', 'Manca l’utente del video AI.', errors);
+  if (!['testo', 'foto'].includes(String(data.kind || ''))) errors.push('Tipo di video AI non valido: testo oppure foto.');
+  if (!['base', 'lite', 'premium'].includes(String(data.tier || ''))) errors.push('Livello del video AI non valido.');
+  if (![10, 16, 20].includes(Number(data.durationSeconds))) errors.push('Durata del video AI non valida: 10, 20 o circa 16 secondi.');
+  if (!AI_VIDEO_COSTS.includes(Number(data.cost))) errors.push('Costo in monete del video AI non valido.');
+  if (!['in-coda', 'in-generazione', 'pronto', 'fallito'].includes(String(data.status || ''))) errors.push('Stato del video AI non valido.');
+  if (String(data.prompt ?? '').length > 500) errors.push('Descrizione del video AI troppo lunga.');
+  if (data.status === 'pronto' && !String(data.videoUrl || '').trim()) errors.push('Video pronto senza indirizzo del file.');
+  return errors;
+}
+
+// Chat private uno-a-uno (release 1.3.0): una conversazione ha
+// ESATTAMENTE due partecipanti diversi; i nomi visualizzati sono
+// una copia comoda per l'elenco. I contatori «non letti» sono una
+// mappa {uid: numero} con valori interi non negativi.
+export function validateConversation(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  const participants = Array.isArray(data.participants) ? data.participants.map(String) : [];
+  if (participants.length !== 2 || participants.some(p => !p.trim())) {
+    errors.push('La conversazione deve avere esattamente due partecipanti.');
+  } else if (participants[0] === participants[1]) {
+    errors.push('I due partecipanti devono essere persone diverse.');
+  }
+  if (String(data.lastMessageText ?? '').length > 300) errors.push('Anteprima dell’ultimo messaggio troppo lunga.');
+  if (data.unreadCounts !== undefined) {
+    const counts = data.unreadCounts && typeof data.unreadCounts === 'object' ? data.unreadCounts : null;
+    if (!counts || Object.values(counts).some(v => !Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 100000)) {
+      errors.push('Contatori dei messaggi non letti non validi.');
+    }
+  }
+  return errors;
+}
+
+// Messaggio di chat privata: solo testo, con tetto di lunghezza.
+export const CHAT_MESSAGE_MAX = 1000;
+export function validateChatMessage(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'senderId', 'Manca il mittente del messaggio.', errors);
+  const text = String(data.text ?? '');
+  if (!text.trim()) errors.push('Il messaggio è vuoto.');
+  if (text.length > CHAT_MESSAGE_MAX) errors.push(`Messaggio troppo lungo: massimo ${CHAT_MESSAGE_MAX} caratteri.`);
+  return errors;
+}
+
+// Videochiamata uno-a-uno (release 1.3.0): chiamante e chiamato
+// diversi, canale dedicato, stato tra quelli previsti; da chiusa
+// il motivo è obbligatorio e tra quelli previsti.
+export const CALL_STATUSES = ['chiamata', 'in-corso', 'chiusa'];
+export const CALL_END_REASONS = ['rifiutata', 'nessuna-risposta', 'terminata', 'annullata'];
+export function validateCall(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'callerId', 'Manca chi chiama.', errors);
+  novitaRequired(data, 'calleeId', 'Manca chi riceve la chiamata.', errors);
+  if (data.callerId && data.calleeId && String(data.callerId) === String(data.calleeId)) {
+    errors.push('Non puoi videochiamare te stesso.');
+  }
+  novitaRequired(data, 'channel', 'Manca il canale della chiamata.', errors);
+  if (String(data.channel ?? '').length > 120) errors.push('Nome del canale troppo lungo.');
+  const status = String(data.status || '');
+  if (!CALL_STATUSES.includes(status)) errors.push('Stato della chiamata non valido.');
+  if (status === 'chiusa' && !CALL_END_REASONS.includes(String(data.endReason || ''))) {
+    errors.push('Motivo di chiusura della chiamata non valido.');
+  }
   return errors;
 }
 
@@ -341,14 +490,89 @@ export function validateCoinEntry(input) {
   novitaRequired(data, 'userId', 'Manca il proprietario delle monete.', errors);
   const delta = Number(data.delta);
   if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1000000) errors.push('Movimento monete non valido.');
-  const reasons = ['bonus-benvenuto', 'acquisto', 'regalo-inviato', 'regalo-ricevuto'];
+  const reasons = ['bonus-benvenuto', 'acquisto', 'regalo-inviato', 'regalo-ricevuto', 'ai-video', 'ai-rimborso'];
   if (!reasons.includes(String(data.reason || ''))) errors.push('Motivo del movimento monete non valido.');
+  return errors;
+}
+
+export const SHOP_LIMITS = { businessName: 120, productName: 80, productDescription: 300, priceCentsMax: 100000000, shippingCentsMax: 99999, photoUrl: 600 };
+export const AUCTION_DURATIONS_SEC = [60, 120, 300];
+export const AUCTION_MODES = ['fissa', 'prolungata'];
+export const AUCTION_STATUSES = ['aperta', 'chiusa'];
+export const AUCTION_OUTCOMES = ['venduta', 'riserva-non-raggiunta', 'nessuna-offerta'];
+
+export function validateLiveProduct(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.ownerId ?? '').trim()) errors.push('Prodotto senza venditore.');
+  if (!String(data.name ?? '').trim()) errors.push('Dai un nome al prodotto.');
+  if (String(data.name ?? '').length > SHOP_LIMITS.productName) errors.push(`Nome prodotto troppo lungo: massimo ${SHOP_LIMITS.productName} caratteri.`);
+  if (!Number.isInteger(data.priceCents) || data.priceCents <= 0 || data.priceCents > SHOP_LIMITS.priceCentsMax) errors.push('Prezzo del prodotto non valido (in centesimi, maggiore di zero).');
+  if (!Number.isInteger(data.shippingCents) || data.shippingCents < 0 || data.shippingCents > SHOP_LIMITS.shippingCentsMax) errors.push('Spedizione non valida: da 0,00 € (gratuita) a 999,99 €.');
+  if (String(data.description ?? '').length > SHOP_LIMITS.productDescription) errors.push(`Descrizione troppo lunga: massimo ${SHOP_LIMITS.productDescription} caratteri.`);
+  if (data.photoUrl !== undefined && data.photoUrl !== '' && (typeof data.photoUrl !== 'string' || data.photoUrl.length > SHOP_LIMITS.photoUrl || !/^https:\/\//.test(data.photoUrl))) errors.push('Foto del prodotto non valida (serve un indirizzo https).');
+  return errors;
+}
+
+export function validateLiveAuction(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.sellerId ?? '').trim()) errors.push('Asta senza venditore.');
+  if (!String(data.liveId ?? '').trim()) errors.push('Asta senza diretta.');
+  if (!String(data.productId ?? '').trim()) errors.push('Asta senza prodotto.');
+  if (!String(data.productName ?? '').trim()) errors.push('Asta senza nome prodotto.');
+  if (!Number.isInteger(data.startPriceCents) || data.startPriceCents <= 0) errors.push('Prezzo di partenza non valido.');
+  if (!Number.isInteger(data.minRaiseCents) || data.minRaiseCents <= 0) errors.push('Rilancio minimo non valido.');
+  if (!Number.isInteger(data.shippingCents) || data.shippingCents < 0 || data.shippingCents > SHOP_LIMITS.shippingCentsMax) errors.push('Spedizione asta non valida.');
+  if (!AUCTION_DURATIONS_SEC.includes(data.durationSec)) errors.push('Durata asta non valida: 60, 120 o 300 secondi.');
+  if (!AUCTION_MODES.includes(data.mode)) errors.push('Tipo di asta non valido: fissa o prolungata.');
+  if (data.reserveCents !== undefined && data.reserveCents !== null && (!Number.isInteger(data.reserveCents) || data.reserveCents <= 0)) errors.push('Prezzo di riserva non valido.');
+  if (data.status !== undefined && !AUCTION_STATUSES.includes(data.status)) errors.push('Stato asta non valido.');
+  if (data.outcome !== undefined && data.outcome !== null && !AUCTION_OUTCOMES.includes(data.outcome)) errors.push('Esito asta non valido.');
+  if (data.highestBidCents !== undefined && data.highestBidCents !== null && (!Number.isInteger(data.highestBidCents) || data.highestBidCents <= 0)) errors.push('Migliore offerta non valida.');
+  return errors;
+}
+
+export const ORDER_STATUSES = ['in-attesa', 'pagato', 'scaduto', 'spedito'];
+
+export function validateOrder(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.buyerId ?? '').trim()) errors.push('Ordine senza compratore.');
+  if (!String(data.sellerId ?? '').trim()) errors.push('Ordine senza venditore.');
+  if (!String(data.productName ?? '').trim()) errors.push('Ordine senza prodotto.');
+  if (!Number.isInteger(data.priceCents) || data.priceCents <= 0) errors.push('Prezzo ordine non valido.');
+  if (!Number.isInteger(data.shippingCents) || data.shippingCents < 0 || data.shippingCents > SHOP_LIMITS.shippingCentsMax) errors.push('Spedizione ordine non valida.');
+  if (!Number.isInteger(data.feeCents) || data.feeCents < 0) errors.push('Commissione ordine non valida.');
+  if (!Number.isInteger(data.netCents) || data.netCents < 0) errors.push('Netto venditore non valido.');
+  if (data.status !== undefined && !ORDER_STATUSES.includes(data.status)) errors.push('Stato ordine non valido.');
+  return errors;
+}
+
+export function validateAuctionBid(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.bidderId ?? '').trim()) errors.push('Offerta senza offerente.');
+  if (!Number.isInteger(data.amountCents) || data.amountCents <= 0) errors.push('Importo offerta non valido.');
   return errors;
 }
 
 const DATA_VALIDATORS = { jobPosts: validateJobPost, marketItems: validateMarketItem, reviews: validateReview, messages: validateMessage, follows: validateFollow, notifications: validateNotification, stories: validateStory,
   questions: validateQuestion, groups: validateGroup, shiftSwaps: validateShiftSwap, sosRequests: validateSosRequest, priceItems: validatePriceItem, colleagueSearches: validateColleagueSearch, mentorOffers: validateMentorOffer, nightPosts: validateNightPost, challenges: validateChallenge, radioPosts: validateRadioPost, lessons: validateLesson, familyStories: validateFamilyStory, fairEvents: validateFairEvent, beforeAfter: validateBeforeAfter, tricks: validateTrick, badges: validateBadge, referrals: validateReferral, photoVotes: validatePhotoVote,
-  gameResults: validateGameResult, gifts: validateGift, coinLedger: validateCoinEntry };
+  gameResults: validateGameResult, gifts: validateGift, coinLedger: validateCoinEntry, gameChallenges: validateGameChallenge, aiVideos: validateAiVideo,
+  conversations: validateConversation, calls: validateCall, liveProducts: validateLiveProduct, liveAuctions: validateLiveAuction, orders: validateOrder };
+
+// Validatore per nome di collezione, anche per i nomi dinamici
+// delle sottocollezioni (messaggi delle conversazioni private).
+export function dataValidatorFor(name) {
+  if (DATA_VALIDATORS[name]) return DATA_VALIDATORS[name];
+  if (isChatMessagesCollection(name)) return validateChatMessage;
+  if (isAuctionBidsCollection(name)) return validateAuctionBid;
+  return null;
+}
+export function isKnownCollection(name) {
+  return DATA_COLLECTIONS.includes(name) || isChatMessagesCollection(name) || isAuctionBidsCollection(name);
+}
 
 export function sanitizeDataStore(value) {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -356,6 +580,14 @@ export function sanitizeDataStore(value) {
   for (const name of DATA_COLLECTIONS) {
     const items = Array.isArray(source[name]) ? source[name] : [];
     clean[name] = items.filter(item => item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string' && item.id);
+  }
+  // Sottocollezioni dinamiche (messaggi delle chat private): si
+  // conservano le chiavi riconosciute dallo schema dedicato.
+  for (const name of Object.keys(source)) {
+    if (isChatMessagesCollection(name) || isAuctionBidsCollection(name)) {
+      const items = Array.isArray(source[name]) ? source[name] : [];
+      clean[name] = items.filter(item => item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string' && item.id);
+    }
   }
   return clean;
 }
@@ -371,50 +603,55 @@ export function createDataStore(storage) {
     catch { return sanitizeDataStore({}); }
   };
   const save = data => backend.setItem(DATA_STORAGE_KEY, JSON.stringify(data));
-  const checkCollection = name => { if (!DATA_COLLECTIONS.includes(name)) throw new Error(`Collezione sconosciuta: ${name}`); };
+  const checkCollection = name => { if (!isKnownCollection(name)) throw new Error(`Collezione sconosciuta: ${name}`); };
+  const rows = (data, collection) => {
+    if (!Array.isArray(data[collection])) data[collection] = [];
+    return data[collection];
+  };
 
   return {
     collections: [...DATA_COLLECTIONS],
 
     insert(collection, record) {
       checkCollection(collection);
-      const validator = DATA_VALIDATORS[collection];
+      const validator = dataValidatorFor(collection);
       const errors = validator ? validator(record) : [];
       if (errors.length) return { ok: false, errors };
       const data = load();
       const now = new Date().toISOString();
       const item = { ...(record || {}), id: (record && typeof record.id === 'string' && record.id) || dataId(collection), createdAt: (record && record.createdAt) || now, updatedAt: now };
-      data[collection].unshift(item);
+      rows(data, collection).unshift(item);
       save(data);
       return { ok: true, errors: [], item };
     },
 
     getById(collection, id) {
       checkCollection(collection);
-      return load()[collection].find(item => item.id === id) || null;
+      return (load()[collection] || []).find(item => item.id === id) || null;
     },
 
     list(collection) {
       checkCollection(collection);
-      return [...load()[collection]];
+      return [...(load()[collection] || [])];
     },
 
     query(collection, predicate) {
       checkCollection(collection);
-      const items = load()[collection];
+      const items = load()[collection] || [];
       return typeof predicate === 'function' ? items.filter(predicate) : [...items];
     },
 
     update(collection, id, patch) {
       checkCollection(collection);
       const data = load();
-      const index = data[collection].findIndex(item => item.id === id);
+      const items = rows(data, collection);
+      const index = items.findIndex(item => item.id === id);
       if (index < 0) return { ok: false, errors: ['Elemento non trovato.'] };
-      const next = { ...data[collection][index], ...(patch || {}), id, updatedAt: new Date().toISOString() };
-      const validator = DATA_VALIDATORS[collection];
+      const next = { ...items[index], ...(patch || {}), id, updatedAt: new Date().toISOString() };
+      const validator = dataValidatorFor(collection);
       const errors = validator ? validator(next) : [];
       if (errors.length) return { ok: false, errors };
-      data[collection][index] = next;
+      items[index] = next;
       save(data);
       return { ok: true, errors: [], item: next };
     },
@@ -422,8 +659,8 @@ export function createDataStore(storage) {
     remove(collection, id) {
       checkCollection(collection);
       const data = load();
-      const before = data[collection].length;
-      data[collection] = data[collection].filter(item => item.id !== id);
+      const before = (data[collection] || []).length;
+      data[collection] = (data[collection] || []).filter(item => item.id !== id);
       if (data[collection].length === before) return { ok: false, errors: ['Elemento non trovato.'] };
       save(data);
       return { ok: true, errors: [] };
@@ -431,7 +668,7 @@ export function createDataStore(storage) {
 
     count(collection) {
       checkCollection(collection);
-      return load()[collection].length;
+      return (load()[collection] || []).length;
     },
 
     clearAll() {

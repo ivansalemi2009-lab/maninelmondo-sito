@@ -102,6 +102,21 @@ export function validateLogin(input) {
   return errors;
 }
 
+// Controllo di formato della partita IVA italiana (11 cifre con
+// cifra di controllo): duplicato minimo locale per non creare
+// cicli di importazione col modulo Shop.
+function accountIsValidVat(value) {
+  const vat = String(value ?? '').replace(/\s+/g, '');
+  if (!/^\d{11}$/.test(vat)) return false;
+  let total = 0;
+  for (let i = 0; i < 10; i++) {
+    const digit = Number(vat[i]);
+    if (i % 2 === 0) total += digit;
+    else { const doubled = digit * 2; total += doubled > 9 ? doubled - 9 : doubled; }
+  }
+  return (10 - (total % 10)) % 10 === Number(vat[10]);
+}
+
 export function validateProfileUpdate(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
@@ -110,17 +125,23 @@ export function validateProfileUpdate(input) {
   if (String(data.occupation ?? '').length > ACCOUNT_LIMITS.occupation) errors.push(`Mestiere troppo lungo: massimo ${ACCOUNT_LIMITS.occupation} caratteri.`);
   if (String(data.country ?? '').length > ACCOUNT_LIMITS.country) errors.push(`Paese troppo lungo: massimo ${ACCOUNT_LIMITS.country} caratteri.`);
   if (String(data.bio ?? '').length > ACCOUNT_LIMITS.bio) errors.push(`Presentazione troppo lunga: massimo ${ACCOUNT_LIMITS.bio} caratteri.`);
+  if (data.sellerBusinessName !== undefined && String(data.sellerBusinessName).length > 120) errors.push('Ragione sociale troppo lunga: massimo 120 caratteri.');
+  if (data.sellerVat !== undefined && String(data.sellerVat).trim() && !accountIsValidVat(data.sellerVat)) errors.push('Partita IVA non valida: servono 11 cifre con cifra di controllo corretta.');
+  if (data.sellerPlan !== undefined && !['', 'lancio_gratuito'].includes(data.sellerPlan)) errors.push('Piano commerciante non valido.');
+  if (data.sellerActive !== undefined && typeof data.sellerActive !== 'boolean') errors.push('Stato commerciante non valido.');
+  if (data.stripeAccountId !== undefined && String(data.stripeAccountId).length > 100) errors.push('Account Stripe non valido.');
+  if (data.stripeOnboarded !== undefined && typeof data.stripeOnboarded !== 'boolean') errors.push('Stato pagamenti Stripe non valido.');
   return errors;
 }
 
 function accountCleanUser(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const strings = {};
-  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt']) {
+  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
     if (typeof raw[key] === 'string') strings[key] = raw[key];
   }
   if (!strings.id || !strings.email || !strings.passwordHash || !strings.salt) return null;
-  return { bio: '', occupation: '', country: '', ...strings };
+  return { bio: '', occupation: '', country: '', sellerBusinessName: '', sellerVat: '', sellerPlan: '', stripeAccountId: '', ...strings, sellerActive: raw.sellerActive === true, stripeOnboarded: raw.stripeOnboarded === true };
 }
 
 export function sanitizeAccountStore(value) {
@@ -142,6 +163,12 @@ export function publicAccountUser(user) {
     occupation: user.occupation || '',
     country: user.country || '',
     bio: user.bio || '',
+    sellerActive: user.sellerActive === true,
+    sellerBusinessName: user.sellerBusinessName || '',
+    sellerVat: user.sellerVat || '',
+    sellerPlan: user.sellerPlan || '',
+    stripeAccountId: user.stripeAccountId || '',
+    stripeOnboarded: user.stripeOnboarded === true,
     createdAt: user.createdAt || '',
     updatedAt: user.updatedAt || ''
   };
@@ -217,9 +244,11 @@ export function createAccountService(storage = accountDefaultStorage()) {
       const store = load();
       const user = sessionUser(store);
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
-      for (const key of ['name', 'occupation', 'country', 'bio']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
         if (patch[key] !== undefined) user[key] = String(patch[key]).trim();
       }
+      if (patch.sellerActive !== undefined) user.sellerActive = patch.sellerActive === true;
+      if (patch.stripeOnboarded !== undefined) user.stripeOnboarded = patch.stripeOnboarded === true;
       user.updatedAt = new Date().toISOString();
       save(store);
       return { ok: true, errors: [], user: publicAccountUser(user) };

@@ -26,6 +26,8 @@ export function validateLive(input) {
   if (String(data.title ?? '').length > 90) errors.push('Titolo troppo lungo: massimo 90 caratteri.');
   if (!String(data.hostName ?? '').trim()) errors.push('Indica chi tiene la diretta.');
   if (data.state !== undefined && !LIVE_STATES.includes(data.state)) errors.push('Stato diretta non valido.');
+  if (data.isSaleLive !== undefined && typeof data.isSaleLive !== 'boolean') errors.push('Tipo di diretta non valido.');
+  if (data.showcaseProductId !== undefined && (typeof data.showcaseProductId !== 'string' || data.showcaseProductId.length > 200)) errors.push('Prodotto in vetrina non valido.');
   return errors;
 }
 
@@ -231,7 +233,7 @@ export function createGiftService(dataStore) {
       if (!pack) return { ok: false, active: false, errors: ['Pacchetto monete non riconosciuto.'] };
       const bridge = billingBridge || (typeof globalThis !== 'undefined' ? globalThis.ManiPlayBilling : null);
       if (!bridge || typeof bridge.purchase !== 'function') {
-        return { ok: false, active: false, errors: ['Gli acquisti di monete non sono ancora attivi: manca il collegamento con Google Play Billing.'] };
+        return { ok: false, active: false, errors: ['Gli acquisti di monete non sono ancora attivi: saranno disponibili nell’app Android.'] };
       }
       const result = await bridge.purchase(pack.productId);
       if (!result || result.ok !== true) {
@@ -306,6 +308,19 @@ export function loadAgoraSdk(doc = agoraDefaultDocument()) {
     script.onerror = () => resolve(null);
     (doc.head || doc.documentElement).appendChild(script);
   }).catch(() => null);
+}
+
+// Errori di accesso a telecamera/microfono (permesso negato dal
+// browser, oppure dispositivi non disponibili): vanno distinti dagli
+// altri guasti di connessione, perché per l'utente il rimedio è
+// diverso (autorizzare i permessi nelle impostazioni del browser,
+// non «riprovare e basta»). Restituisce il motivo di ripiego
+// specifico, oppure null se l'errore non riguarda i media — 1.2.6.
+export function agoraMediaErrorReason(error) {
+  const text = `${error?.name || ''} ${error?.code || ''} ${error?.message || ''}`;
+  if (/notallowed|permission|denied/i.test(text)) return 'permessi-camera-microfono-negati';
+  if (/notsupported|not supported|can_not_get_media|mediastream|getusermedia|notfound|no device/i.test(text)) return 'camera-microfono-non-disponibili';
+  return null;
 }
 
 // Nome del canale di una diretta: quello fissato in configurazione,
@@ -432,8 +447,18 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
       joined.uid = await client.join(cfg.appId, channel, tokenResult.token, uid);
       if (role === 'host') {
         // Conduttore: pubblica microfono e telecamera nel canale.
-        joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
-        joined.localVideoTrack = await sdk.createCameraVideoTrack();
+        // Se il browser nega i permessi (o non ha i dispositivi), il
+        // ripiego dichiara il motivo specifico: la schermata lo
+        // mostra all'utente, mai un fallimento muto — 1.2.6.
+        try {
+          joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
+          joined.localVideoTrack = await sdk.createCameraVideoTrack();
+        } catch (trackError) {
+          const reason = agoraMediaErrorReason(trackError);
+          await closeTracks(joined);
+          try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
+          return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+        }
         if (joinOptions.localElement && joined.localVideoTrack) {
           try { joined.localVideoTrack.play(joinOptions.localElement); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
         }
@@ -474,6 +499,18 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     },
 
     getVideoFilter() { return videoFilterCss; },
+
+    // Microfono e camera locali (videochiamate uno-a-uno, 1.3.0):
+    // spegnere/riaccendere la traccia pubblicata nel canale.
+    async setLocalAudioEnabled(enabled) {
+      if (!session?.localAudioTrack || typeof session.localAudioTrack.setEnabled !== 'function') return false;
+      try { await session.localAudioTrack.setEnabled(Boolean(enabled)); return true; } catch { return false; }
+    },
+
+    async setLocalVideoEnabled(enabled) {
+      if (!session?.localVideoTrack || typeof session.localVideoTrack.setEnabled !== 'function') return false;
+      try { await session.localVideoTrack.setEnabled(Boolean(enabled)); return true; } catch { return false; }
+    },
 
     // Mostra (o rimostra) l'anteprima della telecamera del
     // conduttore nell'elemento dato, col filtro corrente applicato.
@@ -536,6 +573,8 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
         state: 'programmata',
+        isSaleLive: input.isSaleLive === true,
+        showcaseProductId: '',
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -567,7 +606,10 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
           read: false
         });
       }
-      return { ok: true, errors: [], item: live, notificationsSent: followers.length };
+      // streamMode e streamFallback viaggiano nel risultato: la
+      // schermata deve poter dire all'utente se è davvero in onda
+      // oppure se il video non è partito, e perché — 1.2.6.
+      return { ok: true, errors: [], item: live, notificationsSent: followers.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
     },
 
     async endLive(liveId) {

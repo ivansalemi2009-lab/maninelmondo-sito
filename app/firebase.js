@@ -40,7 +40,7 @@
 
 import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
 import { createAccountService, validateLogin, validateProfileUpdate, validateRegistration } from './account.js';
-import { DATA_COLLECTIONS, createDataStore, validateBadge, validateBeforeAfter, validateChallenge, validateColleagueSearch, validateFairEvent, validateFamilyStory, validateFollow, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateTrick } from './store.js';
+import { DATA_COLLECTIONS, createDataStore, isChatMessagesCollection, isKnownCollection, validateAiVideo, validateBadge, validateBeforeAfter, validateCall, validateChallenge, validateChatMessage, validateCoinEntry, validateColleagueSearch, validateConversation, validateFairEvent, validateFamilyStory, validateFollow, validateGameChallenge, validateGameResult, validateGift, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateTrick, validateLiveProduct, validateLiveAuction, validateAuctionBid, isAuctionBidsCollection, validateOrder } from './store.js';
 import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, isStoryExpired, storyExpiresAt, validateStoryMedia, validateVideoFile, validateVideoRecord, VIDEO_STATES } from './media.js';
 import { createAgoraStreamingProvider, createLiveService, createLocalStreamingProvider, validateLive } from './live.js';
 
@@ -95,7 +95,22 @@ export const initFirebase = async (config = FIREBASE_CONFIG, options = {}) => {
   if (!sdk || typeof sdk.initializeApp !== 'function') return null;
   try {
     const app = Array.isArray(sdk.apps) && sdk.apps.length ? sdk.app() : sdk.initializeApp(config);
-    return { app, auth: sdk.auth(), db: sdk.firestore() };
+    const auth = sdk.auth();
+    // Persistenza della sessione ESPLICITA (release 1.2.6, riscontro
+    // di Ivan: «l'app non mi memorizza email e password»). Il default
+    // dell'SDK web è già la persistenza locale, ma finché non era
+    // scritta nel codice non c'era garanzia su ogni ambiente
+    // (WebView Android compresa): qui si imposta LOCAL — la sessione
+    // resta sul dispositivo tra una chiusura e l'altra dell'app,
+    // finché l'utente non esce con «Esci». Le credenziali vere e
+    // proprie (email/password) le propone il browser/gestore
+    // password dopo un accesso riuscito, grazie ai campi
+    // autocomplete dei moduli; l'app non le salva mai da sé.
+    try {
+      const persistence = sdk.auth?.Auth?.Persistence?.LOCAL;
+      if (persistence && typeof auth.setPersistence === 'function') await auth.setPersistence(persistence);
+    } catch { /* persistenza non impostabile: l'SDK usa il suo default */ }
+    return { app, auth, db: sdk.firestore() };
   } catch { return null; }
 };
 
@@ -132,6 +147,12 @@ function fbPublicProfile(uid, data, authUser) {
     occupation: source.occupation || '',
     country: source.country || '',
     bio: source.bio || '',
+    sellerActive: source.sellerActive === true,
+    sellerBusinessName: source.sellerBusinessName || '',
+    sellerVat: source.sellerVat || '',
+    sellerPlan: source.sellerPlan || '',
+    stripeAccountId: source.stripeAccountId || '',
+    stripeOnboarded: source.stripeOnboarded === true,
     createdAt: source.createdAt || '',
     updatedAt: source.updatedAt || ''
   };
@@ -228,9 +249,11 @@ export function createFirebaseAccountService(auth, db) {
       const user = authUser();
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
       const clean = {};
-      for (const key of ['name', 'occupation', 'country', 'bio']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
         if (patch[key] !== undefined) clean[key] = String(patch[key]).trim();
       }
+      if (patch.sellerActive !== undefined) clean.sellerActive = patch.sellerActive === true;
+      if (patch.stripeOnboarded !== undefined) clean.stripeOnboarded = patch.stripeOnboarded === true;
       clean.updatedAt = new Date().toISOString();
       try {
         await profiles().doc(user.uid).set(clean, { merge: true });
@@ -345,8 +368,27 @@ const FIRESTORE_VALIDATORS = {
   tricks: validateTrick,
   badges: validateBadge,
   referrals: validateReferral,
-  photoVotes: validatePhotoVote
+  photoVotes: validatePhotoVote,
+  gameResults: validateGameResult,
+  gifts: validateGift,
+  coinLedger: validateCoinEntry,
+  gameChallenges: validateGameChallenge,
+  aiVideos: validateAiVideo,
+  conversations: validateConversation,
+  calls: validateCall,
+  liveProducts: validateLiveProduct,
+  liveAuctions: validateLiveAuction,
+  orders: validateOrder
 };
+
+// Validatore per nome di collezione, anche per i nomi dinamici
+// delle sottocollezioni (messaggi delle conversazioni private).
+function firestoreValidatorFor(name) {
+  if (FIRESTORE_VALIDATORS[name]) return FIRESTORE_VALIDATORS[name];
+  if (isChatMessagesCollection(name)) return validateChatMessage;
+  if (isAuctionBidsCollection(name)) return validateAuctionBid;
+  return null;
+}
 
 function fbRandomHex(bytes) {
   const size = bytes || 6;
@@ -363,7 +405,7 @@ function fbRandomHex(bytes) {
 
 export function createFirestoreDataStore(db) {
   if (!db) throw new Error('createFirestoreDataStore richiede Firestore.');
-  const checkCollection = name => { if (!DATA_COLLECTIONS.includes(name)) throw new Error(`Collezione sconosciuta: ${name}`); };
+  const checkCollection = name => { if (!isKnownCollection(name)) throw new Error(`Collezione sconosciuta: ${name}`); };
   const coll = name => db.collection(name);
   const docToItem = doc => ({ ...(typeof doc.data === 'function' ? doc.data() : {}), id: doc.id });
 
@@ -381,7 +423,7 @@ export function createFirestoreDataStore(db) {
 
     async insert(collection, record) {
       checkCollection(collection);
-      const validator = FIRESTORE_VALIDATORS[collection];
+      const validator = firestoreValidatorFor(collection);
       const errors = validator ? validator(record) : [];
       if (errors.length) return { ok: false, errors };
       const now = new Date().toISOString();
@@ -410,7 +452,7 @@ export function createFirestoreDataStore(db) {
       const snap = await coll(collection).doc(id).get();
       if (!snap || !snap.exists) return { ok: false, errors: ['Elemento non trovato.'] };
       const next = { ...docToItem(snap), ...(patch || {}), id, updatedAt: new Date().toISOString() };
-      const validator = FIRESTORE_VALIDATORS[collection];
+      const validator = firestoreValidatorFor(collection);
       const errors = validator ? validator(next) : [];
       if (errors.length) return { ok: false, errors };
       await coll(collection).doc(id).set(next);

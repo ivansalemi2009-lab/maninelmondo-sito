@@ -27,9 +27,20 @@
   </div>
 
   <main>
+    <div id="welcome-box" class="card welcome-box" hidden>
+      <h3>👋 Benvenuto su Mani nel Mondo!</h3>
+      <p>Qui trovi lavoratori di tutti i mestieri e di tutti i Paesi. Per iniziare, prova queste 3 cose:</p>
+      <div class="actions">
+        <button class="primary" type="button" data-welcome-go="live">🔴 Guarda le dirette (o vai in diretta tu)</button>
+        <button class="secondary" type="button" data-welcome-go="games">🎮 Gioca e sfida gli altri</button>
+        <button class="secondary" type="button" data-welcome-go="map">🗺️ Trova i mestieri sulla mappa</button>
+        <button class="secondary" type="button" id="welcome-close">Ho capito, chiudi</button>
+      </div>
+    </div>
     <section id="view-feed" class="view active" aria-labelledby="feed-title">
       <div class="hero">
         <h2 id="feed-title" data-i18n="feed.title">Momenti dal lavoro</h2>
+        <p class="view-guide">👉 Qui vedi i momenti di lavoro da tutto il mondo. Primo passo: scorri il feed, oppure cerca un mestiere o un Paese nella casella sotto.</p>
         <p data-i18n="feed.intro">Piccoli video, emozioni e giornate vere. Con il tuo account Mani nel Mondo i tuoi contenuti sono sincronizzati nel cloud: non restano solo su questo telefono.</p>
         <div class="stats" id="stats"></div>
       </div>
@@ -51,6 +62,7 @@
 
     <section id="view-people" class="view" aria-labelledby="people-title">
       <h2 id="people-title" data-i18n="people.title">Persone e cataloghi</h2>
+      <p class="view-guide">👉 Qui trovi le persone iscritte e i cataloghi di mestieri e Paesi. Primo passo: cerca una persona o un mestiere nella casella sotto.</p>
       <p class="muted" data-i18n="people.intro">Cerca tra profili di esempio, mestieri e Paesi. Se il tuo lavoro non c’è, potrai scriverlo in “Altro mestiere”.</p>
       <label class="search"><span data-i18n="people.search">Cerca persone, mestieri o Paesi</span>
         <input id="people-search" type="search" placeholder="Esempio: benzinaio, Italia, marinaio" data-i18n-ph="people.searchPh">
@@ -65,9 +77,14 @@
 
     <section id="view-live" class="view" aria-labelledby="live-title">
       <h2 id="live-title" data-i18n="live.title">Dirette</h2>
+      <p class="view-guide">👉 Qui guardi le dirette degli altri e vai in diretta tu. Primo passo: scrivi un titolo e tocca «Vai in diretta»; se il video non parte, l’app te lo dice qui sotto e perché.</p>
       <p class="muted" data-i18n="live.intro">Vai in diretta per i tuoi colleghi: chi ti segue riceve la notifica «collega in diretta». La diretta è vera: video con il provider streaming Agora e i token del generatore Mani nel Mondo, commenti in tempo reale.</p>
       <form id="live-form" class="card form">
         <label><span data-i18n="live.formTitle">Titolo della diretta</span> <input name="title" maxlength="90" required placeholder="Esempio: Corso rapido di saldatura" data-i18n-ph="live.formTitlePh"></label>
+        <div id="sale-live-option" hidden>
+          <label class="check"><input type="checkbox" name="saleLive"> 🛍️ Diretta di vendita — Mani nel Mondo Shop: mostro i miei prodotti in vetrina e posso aprire le aste in diretta</label>
+        </div>
+        <p id="sale-live-hint" class="muted" hidden>🛍️ Vuoi vendere in diretta con Mani nel Mondo Shop? Lo attivi dal tuo profilo, sezione «Mani nel Mondo Shop»: serve la partita IVA, perché vendono solo i commercianti.</p>
         <p id="live-error" class="error" role="alert"></p>
         <button class="primary" type="submit" data-i18n="live.go">🔴 Vai in diretta</button>
       </form>
@@ -104,6 +121,7 @@
 
     <section id="view-create" class="view" aria-labelledby="create-title">
       <h2 id="create-title" data-i18n="create.title">Pubblica un momento</h2>
+      <p class="view-guide">👉 Qui pubblichi una storia di 24 ore o un momento del tuo lavoro. Primo passo: compila il modulo del momento e tocca il pulsante di pubblicazione in fondo; il momento compare nel feed.</p>
       <form id="story-form" class="card form">
         <h3 data-i18n="create.storyTitle">Crea una storia</h3>
         <p class="muted" data-i18n="create.storyIntro">Foto o video breve (massimo 120 secondi): resta visibile 24 ore, poi sparisce. Per ora resta su questo dispositivo.</p>
@@ -163,12 +181,21 @@
 
     <section id="view-novita" class="view" aria-labelledby="novita-title">
       <h2 id="novita-title" data-i18n="novita.title">Novità — le 30 funzioni in più</h2>
+      <p class="view-guide">👉 Qui ci sono i servizi dei mestieri, la mappa del mondo e tutti i giochi con le sfide. Primo passo: tocca una funzione per aprirla; i giochi sono in «Sfida tra Nazioni».</p>
       <p class="muted" data-i18n="novita.intro">Mani nel Mondo non è solo video e dirette: qui ci sono i servizi dei mestieri. Tocca una funzione per aprirla; i contenuti che pubblichi sono sincronizzati nel cloud per tutti gli iscritti.</p>
       <div id="novita-root"><p class="muted" data-i18n="novita.loading">Caricamento delle Novità…</p></div>
     </section>
 
+    <section id="view-messages" class="view" aria-labelledby="messages-title">
+      <h2 id="messages-title">Messaggi</h2>
+      <p class="view-guide">👉 Qui parli in privato con le persone: scegli una persona e scrivi.</p>
+      <p class="muted">Le videochiamate suonano solo se l'altra persona ha l'app aperta in quel momento: le notifiche push non ci sono ancora.</p>
+      <div id="messages-root"><p class="muted">Caricamento delle conversazioni…</p></div>
+    </section>
+
     <section id="view-profile" class="view" aria-labelledby="profile-title">
       <h2 id="profile-title" data-i18n="profile.title">Io e sicurezza</h2>
+      <p class="view-guide">👉 Qui gestisci il tuo account, il profilo, le notifiche e il portafoglio monete. Primo passo: controlla che nome e mestiere siano quelli giusti.</p>
       <div class="card" id="account-card">
         <h3 data-i18n="profile.account">Il tuo account</h3>
         <div id="account-area"></div>
@@ -191,6 +218,12 @@
         <h3>🎁 Regali ricevuti</h3>
         <p><strong>Portafoglio monete:</strong> <span id="profile-coin-balance">…</span></p>
         <div id="profile-gifts"><p class="muted">Registro dei regali in caricamento…</p></div>
+      </div>
+
+      <div class="card" id="shop-card">
+        <h3>🛍️ Mani nel Mondo Shop</h3>
+        <div id="shop-root"><p class="muted">Sezione Shop in caricamento…</p></div>
+        <div id="orders-root"></div>
       </div>
 
       <form id="profile-form" class="card form">
@@ -227,8 +260,38 @@
     <button data-view="people" data-i18n="nav.people">Persone</button>
     <button data-view="create" data-i18n="nav.create">Pubblica</button>
     <button data-view="novita" data-i18n="nav.novita">Novità</button>
+    <button data-view="messages">Messaggi <span id="messages-badge" class="nav-badge" hidden></span></button>
     <button data-view="profile" data-i18n="nav.profile">Io</button>
   </nav>
+
+  <div id="incoming-call-overlay" class="call-overlay" hidden>
+    <div class="card call-card">
+      <p class="call-icon" aria-hidden="true">📹</p>
+      <h3 id="incoming-call-title">Videochiamata in arrivo</h3>
+      <p id="incoming-call-text" class="muted"></p>
+      <div class="actions call-actions">
+        <button class="primary arcade-big-btn" type="button" id="incoming-call-accept">✅ Accetta la videochiamata</button>
+        <button class="secondary arcade-big-btn" type="button" id="incoming-call-reject">❌ Rifiuta la videochiamata</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="call-screen" class="call-overlay" hidden>
+    <div class="card call-card">
+      <h3 id="call-title">Videochiamata</h3>
+      <p id="call-status" class="muted" role="status"></p>
+      <div class="call-videos">
+        <div id="call-remote" class="call-remote"><span class="muted">Video dell'altra persona…</span></div>
+        <div id="call-local" class="call-local"></div>
+      </div>
+      <p id="call-note" class="muted" role="alert"></p>
+      <div class="actions call-actions">
+        <button class="secondary" type="button" id="call-mute">🔇 Spegni il microfono</button>
+        <button class="secondary" type="button" id="call-camera">📷 Spegni la camera</button>
+        <button class="primary" type="button" id="call-end">📞 Chiudi la chiamata</button>
+      </div>
+    </div>
+  </div>
 
   <dialog id="report-dialog">
     <form method="dialog" id="report-form" class="form">
@@ -254,6 +317,7 @@
   <!-- SDK Firebase ufficiale (build compat 10.12.5) INCLUSO nell'app:
        si carica dai file locali in vendor/ PRIMA del bundle, così
        l'innesto cloud non dipende dalla rete nella WebView Android. -->
+  <script src="https://js.stripe.com/v3/" async></script>
   <script src="vendor/firebase-app-compat.js"></script>
   <script src="vendor/firebase-auth-compat.js"></script>
   <script src="vendor/firebase-firestore-compat.js"></script>

@@ -309,11 +309,74 @@ export const GAME_DEFS = [
   { id: 'mestiere-attrezzo', name: 'L’attrezzo del mestiere', desc: 'Gli attrezzi del mestiere scelto: per ogni lavoro, scegli l’attrezzo giusto tra 4. 5 manche, 1 punto per scelta giusta.', maxPoints: 5, perTrade: true },
   { id: 'mestiere-quiz', name: 'Quiz del mestiere', desc: '5 domande vere sul mestiere scelto: attrezzi, regole e trucchi del lavoro. 1 punto per risposta giusta.', maxPoints: 5, perTrade: true },
   { id: 'mestiere-sicurezza', name: 'Vero o falso — Sicurezza del mestiere', desc: '6 frasi sulla sicurezza nel mestiere scelto: sono vere o false? 1 punto per risposta giusta.', maxPoints: 6, perTrade: true },
-  { id: 'mestiere-fasi', name: 'Le fasi del lavoro', desc: 'Un lavoro vero del mestiere scelto, scomposto in 5 fasi mescolate: rimettile in ordine, un tocco alla volta.', maxPoints: 5, perTrade: true }
+  { id: 'mestiere-fasi', name: 'Le fasi del lavoro', desc: 'Un lavoro vero del mestiere scelto, scomposto in 5 fasi mescolate: rimettile in ordine, un tocco alla volta.', maxPoints: 5, perTrade: true },
+  // Giochi ARCADE (release 1.2.6, richiesta di Ivan: «manca un
+  // minigioco vero, giocabile, tipo videogioco», poi allargata a 6
+  // meccaniche diverse): motori puri in src/arcade.js, contenuti
+  // della famiglia del mestiere scelto (arcade: true — la schermata
+  // li mostra nel gruppo «Arcade» e li avvia col mestiere scelto).
+  // Il catalogo è fatto per crescere: nuovi giochi entrano in
+  // GAME_DEFS con il loro gruppo, senza rifare la pagina.
+  { id: 'acchiappa-attrezzi', name: 'Acchiappa gli attrezzi', desc: 'Gli attrezzi cadono dall’alto: muovi la cassetta col dito e prendi solo quelli del mestiere scelto. Oggetti sbagliati o pericolosi: una vita in meno. 60 secondi, 3 vite, 1 punto per attrezzo giusto.', maxPoints: 30, arcade: true },
+  { id: 'riflessi-cantiere', name: 'Riflessi da cantiere', desc: 'Griglia di attrezzi: tocca in fretta quello giusto del mestiere scelto, tra i distrattori. 10 manche: giusto veloce 2 punti, giusto lento 1; tocco sbagliato, −3 secondi.', maxPoints: 20, arcade: true },
+  { id: 'smista-velocita', name: 'Smista in velocità', desc: 'Gli attrezzi compaiono uno alla volta: smistali nella cassa giusta, «Del mestiere» o «Non è del mestiere». 60 secondi, massimo 3 errori, 1 punto per smistamento corretto.', maxPoints: 30, arcade: true },
+  { id: 'schiva-pericoli', name: 'Schiva i pericoli', desc: 'Muovi il lavoratore col dito: schiva i pericoli che cadono (⚠️, mattoni, bulloni) e raccogli al volo gli attrezzi giusti. 3 vite, 60 secondi: punti per attrezzi presi e secondi sopravvissuti.', maxPoints: 30, arcade: true },
+  { id: 'sequenza-attrezzi', name: 'Sequenza degli attrezzi', desc: 'Guarda la sequenza di attrezzi che si illumina e ripetila nello stesso ordine: ogni round cresce di uno. Un errore chiude la partita; il punteggio è la lunghezza raggiunta.', maxPoints: 20, arcade: true },
+  { id: 'fasi-velocita', name: 'Fasi in velocità', desc: 'Le fasi di un lavoro del mestiere compaiono sparse: toccale nell’ordine giusto contro il tempo. Tocco fuori ordine: −3 secondi. 60 secondi, punti per fasi giuste e lavori completati.', maxPoints: 30, arcade: true },
+  // Catalogo arcade completo (decisione di Ivan, 2026-12-28 ore
+  // 17:30: 24 minigiochi veri già in questa versione, nella
+  // forchetta 20–30 chiesta; motori in src/arcade.js).
+  { id: 'pesca-attrezzi', name: 'Pesca l’attrezzo giusto', desc: 'Gli attrezzi scorrono sul nastro: tocca solo quelli del mestiere scelto, prima che escano. Sbagliati o pericolosi: una vita in meno. 60 secondi, 3 vite.', maxPoints: 30, arcade: true },
+  { id: 'centra-bersaglio', name: 'Centra il bersaglio', desc: 'L’indicatore corre sulla barra: fermalo nella zona verde dell’attrezzo nominato. 8 manche: centro perfetto 3 punti, zona verde 2, vicino 1.', maxPoints: 24, arcade: true },
+  { id: 'trova-intruso', name: 'Trova l’intruso', desc: 'Nella griglia degli attrezzi del mestiere ce n’è uno di un altro mestiere: trovalo in fretta. 8 manche da 8 secondi: intruso 2 punti, tocco sbagliato −1.', maxPoints: 16, arcade: true },
+  { id: 'conta-attrezzi', name: 'Conta gli attrezzi', desc: 'Un gruppo di attrezzi si mostra per 3 secondi e poi sparisce: quanti erano quelli nominati? 6 manche, risposta giusta 2 punti.', maxPoints: 12, arcade: true },
+  { id: 'memoria-tempo', name: 'Memoria a tempo', desc: 'Le coppie di attrezzi uguali da scoprire contro il tempo: 6 coppie in 60 secondi, 2 punti a coppia.', maxPoints: 12, arcade: true },
+  { id: 'percorso-sicuro', name: 'Percorso sicuro', desc: 'Sali riga per riga toccando solo le caselle sicure: ogni riga nasconde dei pericoli. 60 secondi, 3 vite: riga superata 1 punto, percorso completo 3 di bonus.', maxPoints: 30, arcade: true },
+  { id: 'ruota-attrezzi', name: 'Ruota degli attrezzi', desc: 'La luce gira sulla ruota degli attrezzi sempre più in fretta: fermala sull’attrezzo nominato. 6 manche, fermata giusta 3 punti.', maxPoints: 18, arcade: true },
+  { id: 'bilancia-carico', name: 'Bilancia il carico', desc: 'L’indicatore del carico scivola fuori centro: riportalo nella zona verde coi pulsanti e tienilo lì. 45 secondi: 1 punto ogni 2 secondi in zona verde.', maxPoints: 20, arcade: true },
+  { id: 'abbina-mestiere', name: 'Abbina attrezzo e mestiere', desc: 'Un attrezzo al centro: di quale mestiere è? 10 manche da 6 secondi con attrezzi di tutti i mestieri, 1 punto per abbinamento giusto.', maxPoints: 10, arcade: true },
+  { id: 'completa-parola', name: 'Completa la parola', desc: 'Il nome di un attrezzo del mestiere con un pezzo mancante: scegli il pezzo giusto tra 3, in fretta. 8 manche: veloce 2 punti, lento 1.', maxPoints: 16, arcade: true },
+  { id: 'caccia-attrezzi', name: 'Caccia agli attrezzi', desc: 'Attrezzi sparsi sullo schermo: trova e tocca i 3 del mestiere richiesti tra i distrattori. Tocco sbagliato −2 secondi. 45 secondi, ondate a raffica.', maxPoints: 30, arcade: true },
+  { id: 'impila-colli', name: 'Impila i colli', desc: 'Il collo scorre sopra la pila: tocca per lasciarlo cadere nel punto giusto. Allineamento perfetto 3 punti, buono 2, sufficiente 1; fuori pila, una vita in meno.', maxPoints: 30, arcade: true },
+  { id: 'spunta-attrezzo', name: 'Spunta l’attrezzo', desc: 'Gli attrezzi spuntano a sorpresa nella griglia: tocca in fretta quelli del mestiere, evita i pericoli. 45 secondi, 3 vite, 1 punto per attrezzo giusto.', maxPoints: 30, arcade: true },
+  { id: 'memoria-flash', name: 'Memoria flash', desc: '4 attrezzi si mostrano per 3 secondi e poi si nascondono: ritrovali nella griglia da 9. 5 manche, 1 punto per attrezzo ritrovato.', maxPoints: 20, arcade: true },
+  { id: 'coppie-attrezzo-uso', name: 'Coppie attrezzo–uso', desc: 'Sul tavolo, scoperte, le carte degli attrezzi e dei loro usi: tocca un attrezzo e poi il suo uso giusto. 6 coppie in 60 secondi, 2 punti a coppia.', maxPoints: 12, arcade: true },
+  { id: 'e-del-mestiere', name: 'È del mestiere?', desc: 'Gli attrezzi scorrono uno alla volta: tocca il pulsante solo quando l’attrezzo è del mestiere scelto. Tocco su un estraneo: una vita in meno. 12 attrezzi giusti da prendere.', maxPoints: 12, arcade: true },
+  { id: 'fase-mancante', name: 'La fase mancante', desc: 'Un lavoro del mestiere con una fase sostituita da «_____»: scegli la fase giusta tra 3, contro il tempo. 6 manche da 8 secondi, fase giusta 2 punti.', maxPoints: 12, arcade: true },
+  { id: 'sicurezza-lampo', name: 'Sicurezza lampo', desc: 'Frasi di sicurezza del mestiere, 4 secondi per rispondere Vero o Falso: giusta 1 punto, ogni 3 giuste di fila 1 punto bonus. 12 frasi.', maxPoints: 16, arcade: true }
 ];
 
 export function gameDef(gameId) {
   return GAME_DEFS.find(g => g.id === gameId) || null;
+}
+
+// ------------------------------------------------------------------
+// SFIDE TRA PERSONE ai giochi (release 1.2.6, richiesta di Ivan:
+// «devo sfidare altre persone, chi voglio sfidare»). Sfide
+// ASINCRONE: lo sfidante crea la sfida con il suo punteggio, lo
+// sfidato gioca la stessa partita (stesso gioco e stesso mestiere)
+// quando vuole e il suo punteggio chiude la sfida. Niente sfide in
+// tempo reale simultanee in questa versione.
+// Collezione «gameChallenges» — nome distinto da «challenges», che
+// è già la collezione della funzione Novità «Sfida tra Nazioni»
+// (post tra nazioni con partecipanti): riusarla avrebbe mescolato
+// due forme di documento e rotto la classifica tra nazioni.
+// ------------------------------------------------------------------
+
+// Esito di una sfida completata per uno dei due partecipanti:
+// 'vinta' | 'persa' | 'pari'; null se la sfida non è completata o
+// se l'utente non è uno dei due partecipanti.
+export function gameChallengeOutcome(challenge, userId) {
+  if (!challenge || challenge.status !== 'completata') return null;
+  const me = String(userId || '');
+  const isChallenger = String(challenge.challengerId || '') === me;
+  const isOpponent = String(challenge.opponentId || '') === me;
+  if (!isChallenger && !isOpponent) return null;
+  const mine = Number(isChallenger ? challenge.challengerScore : challenge.opponentScore) || 0;
+  const theirs = Number(isChallenger ? challenge.opponentScore : challenge.challengerScore) || 0;
+  if (mine > theirs) return 'vinta';
+  if (mine < theirs) return 'persa';
+  return 'pari';
 }
 
 // Punti da registrare per una partita: il punteggio grezzo, mai
@@ -766,6 +829,50 @@ export function createNovitaService(store) {
     async gameResultsFor(userId) {
       const all = await store.list('gameResults');
       return userId ? all.filter(r => String(r.userId) === String(userId)) : all;
+    },
+
+    // Crea una sfida tra persone: chi crea è lo sfidante e il suo
+    // punteggio (già giocato) viene chiuso nel tetto del gioco.
+    // Auto-sfida rifiutata qui e nel validatore dell'archivio.
+    async createGameChallenge(input) {
+      const def = gameDef(input?.game);
+      if (!def) return { ok: false, errors: ['Gioco non riconosciuto.'] };
+      const challengerId = String(input?.challengerId || '');
+      const opponentId = String(input?.opponentId || '');
+      if (!challengerId || !opponentId) return { ok: false, errors: ['Mancano sfidante o sfidato.'] };
+      if (challengerId === opponentId) return { ok: false, errors: ['Non puoi sfidare te stesso.'] };
+      return store.insert('gameChallenges', {
+        challengerId,
+        challengerName: String(input?.challengerName || ''),
+        opponentId,
+        opponentName: String(input?.opponentName || ''),
+        game: def.id,
+        trade: String(input?.trade || ''),
+        challengerScore: gameResultPoints(def.id, input?.challengerScore),
+        opponentScore: null,
+        status: 'in-attesa'
+      });
+    },
+
+    // Le sfide di un utente: inviate e ricevute, in un solo elenco.
+    async gameChallengesFor(userId) {
+      const all = await store.list('gameChallenges');
+      const me = String(userId || '');
+      return all.filter(c => String(c.challengerId) === me || String(c.opponentId) === me);
+    },
+
+    // Chiude una sfida: può farlo solo lo sfidato, solo se la sfida
+    // è ancora in attesa; il suo punteggio viene chiuso nel tetto
+    // del gioco. L'esito lo calcola gameChallengeOutcome.
+    async completeGameChallenge(challengeId, input) {
+      const challenge = await store.getById('gameChallenges', challengeId);
+      if (!challenge) return { ok: false, errors: ['Sfida non trovata.'] };
+      if (challenge.status !== 'in-attesa') return { ok: false, errors: ['Questa sfida è già stata completata.'] };
+      if (String(challenge.opponentId) !== String(input?.opponentId || '')) {
+        return { ok: false, errors: ['Solo la persona sfidata può chiudere questa sfida.'] };
+      }
+      const opponentScore = gameResultPoints(challenge.game, input?.opponentScore);
+      return store.update('gameChallenges', challengeId, { opponentScore, status: 'completata' });
     },
 
     async nationLeaderboard() {
