@@ -5,6 +5,7 @@
 main{max-width:760px;margin:auto;padding:16px}.view{display:none}.view.active{display:block}.hero{background:linear-gradient(135deg,var(--blue),#1d6f8e);color:white;border-radius:22px;padding:22px;margin-bottom:16px}
 .hero h2{font-size:2rem;margin:0 0 8px}.stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.stats span{background:rgba(255,255,255,.16);padding:8px 11px;border-radius:999px}
 .search,.form label{display:grid;gap:6px;font-weight:650;margin:14px 0}input,select,textarea{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;background:white;color:var(--ink)}
+.pw-field{position:relative;display:block}.pw-field input{padding-right:52px}.pw-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:transparent;padding:8px;font-size:1.15rem;line-height:1;border-radius:50%}.pw-toggle[aria-pressed="true"]{background:var(--sky)}
 .feed{display:grid;gap:16px}.moment,.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:0 4px 18px rgba(18,60,105,.06)}
 .video-sim{aspect-ratio:9/12;max-height:560px;border-radius:18px;background:linear-gradient(160deg,#123c69,#168aad 55%,#f59e0b);color:white;display:grid;place-items:center;text-align:center;padding:24px;position:relative;overflow:hidden}
 .video-sim:before{content:"";position:absolute;width:260px;height:260px;border:32px solid rgba(255,255,255,.13);border-radius:50%;right:-110px;top:-90px}
@@ -94,3 +95,71 @@ body.auth-locked .bottom-nav{display:none}
 .vetrina-frame{width:168px;height:112px;border:0;border-radius:14px;background:#0b1622}
 .vetrina-title{margin:0;font-weight:700;font-size:.86rem;line-height:1.25}
 .vetrina-link{font-size:.78rem;color:var(--blue);font-weight:700}
+
+/* Completamento 2026-12-28 — mappa del mondo (Mappa dei Mestieri) */
+.novita-world{margin:10px 0}
+.novita-world-svg{width:100%;height:auto;display:block;background:linear-gradient(180deg,#dceefb,#bcd9f2);border:1px solid var(--line);border-radius:16px}
+.novita-world-land{fill:#7fb069;stroke:#5d8a4a;stroke-width:1}
+.novita-map-marker circle{fill:var(--orange);stroke:#fff;stroke-width:2}
+.novita-map-marker text{fill:#fff;font-size:13px;font-weight:800}
+.novita-world-note{margin:6px 2px 0;font-size:.86rem}
+
+/* Completamento 2026-12-28 — mini-giochi dei Mestieri */
+.game-card{margin:10px 0}
+.game-area{margin-top:10px}
+.game-status{font-weight:650}
+.game-prompt{font-size:1.05rem;font-weight:650}
+.game-options{display:grid;gap:8px;margin-top:8px}
+.game-memory{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.game-card-cell{min-height:56px;border-radius:14px;font-weight:700;padding:8px}
+.game-card-cell.matched{background:var(--sky);border-color:var(--blue);color:var(--blue)}
+.game-order-picked{margin:8px 0;padding-left:22px}
+.game-card-head{display:flex;align-items:center;gap:10px;margin:2px 0 6px;font-size:1.05rem}
+.game-card-icon{font-size:1.5rem;line-height:1;background:var(--sky);border-radius:14px;padding:7px 9px}
+.game-trade-card{border-left:6px solid var(--trade-color,var(--blue))}
+.game-trade-picker{display:grid;gap:6px;font-weight:650;margin:12px 0}
+.game-trade-picker select{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;background:white;color:var(--ink)}
+.game-progress{height:10px;background:#e2eaf2;border-radius:999px;overflow:hidden;margin:8px 0 4px}
+.game-progress span{display:block;height:100%;background:linear-gradient(90deg,var(--blue),#1d6f8e);border-radius:999px;transition:width .45s ease}
+.game-score-chip{display:inline-block;background:var(--sky);color:var(--blue);border-radius:999px;padding:2px 10px;font-weight:800;animation:game-pop .35s ease}
+.game-prompt{animation:game-in .3s ease}
+.game-options button{min-height:52px;font-size:1rem;text-align:left;animation:game-in .3s ease}
+.game-options button:disabled{opacity:.85;cursor:default}
+.game-answer-right{background:#dcf2e3!important;border-color:#1c7c43!important;color:#14532d!important;animation:game-pulse-right .45s ease;font-weight:800}
+.game-answer-wrong{background:#fde3e0!important;border-color:var(--danger)!important;color:var(--danger)!important;animation:game-shake .45s ease;font-weight:800}
+.game-feedback-right{color:#1c7c43;font-weight:800}
+.game-feedback-wrong{color:var(--danger);font-weight:700}
+.game-card-cell.open{animation:game-flip .3s ease;background:#fff}
+.game-result{text-align:center;padding:14px 8px 6px;animation:game-in .35s ease}
+.game-result-medal{font-size:3rem;line-height:1;animation:game-medal .6s ease}
+.game-result-score{font-size:2rem;font-weight:850;color:var(--blue);margin:6px 0 0}
+.game-result-label{margin:2px 0 8px;color:var(--muted)}
+.game-result .actions{justify-content:center}
+@keyframes game-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes game-pop{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+@keyframes game-pulse-right{0%{transform:scale(1)}40%{transform:scale(1.04)}100%{transform:scale(1)}}
+@keyframes game-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+@keyframes game-flip{from{transform:rotateY(90deg);opacity:.4}to{transform:rotateY(0);opacity:1}}
+@keyframes game-medal{0%{transform:scale(.3) rotate(-14deg);opacity:0}60%{transform:scale(1.25) rotate(4deg)}100%{transform:scale(1) rotate(0);opacity:1}}
+
+/* Completamento 2026-12-28 — dirette: video, filtri, cuori, regali */
+.live-stage-wrap{position:relative;margin:10px 0;border-radius:16px;overflow:hidden;background:#0b1622}
+.live-video-stage{width:100%;aspect-ratio:16/9;background:#0b1622}
+.live-video-stage video{width:100%;height:100%;object-fit:cover}
+.live-stage-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.live-overlay-symbol{position:absolute;top:-30px;font-size:22px;animation:overlay-fall 5s linear infinite}
+@keyframes overlay-fall{to{transform:translateY(340px) rotate(40deg);opacity:.15}}
+.live-hearts-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.live-heart{position:absolute;bottom:6px;animation-name:heart-rise;animation-timing-function:ease-out;animation-fill-mode:forwards}
+@keyframes heart-rise{to{transform:translateY(-260px) scale(1.25);opacity:0}}
+.live-filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.live-filters .chip{border-radius:999px;padding:7px 12px}
+.live-filters .chip.selected{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:750}
+.live-reactions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.live-gifts{margin:12px 0}
+.gift-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+.gift-btn{display:grid;gap:2px;justify-items:center;padding:10px 6px;border-radius:14px}
+.gift-btn .gift-icon{font-size:1.5rem}
+.gift-btn small{color:var(--muted)}
+.coin-packs{margin-top:10px}
+.gift-registry{margin:8px 0;padding-left:20px}

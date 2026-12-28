@@ -37,6 +37,218 @@ export function createLocalStreamingProvider() {
     },
     async stop() {
       return { ok: true, mode: 'locale-simulato' };
+    },
+    // Nessun video locale da mostrare o filtrare nella simulazione.
+    playLocalPreview() { return false; },
+    setVideoFilter() { return false; }
+  };
+}
+
+// ---------------------------------------------------------------------
+// FILTRI VIDEO DELLA DIRETTA (completamento 2026-12-28).
+// Preset di filtri/effetti applicati con CSS `filter` all'elemento
+// che mostra il video (anteprima del conduttore e riproduzione sul
+// dispositivo di chi guarda): l'effetto sul rendering locale è REALE
+// e immediato. Limite tecnico dichiarato: il CSS non modifica il
+// flusso codificato pubblicato verso Agora — per filtrare il flusso
+// in uscita servirebbero le estensioni di elaborazione video di
+// Agora, fuori da questo stack WebView. Due preset («cuori» e
+// «festa») aggiungono un livello decorativo animato sopra il video:
+// effetti locali gratuiti, generati sul dispositivo.
+// ---------------------------------------------------------------------
+export const LIVE_VIDEO_FILTERS = [
+  { id: 'nessuno', name: 'Nessuno', css: '', overlay: '' },
+  { id: 'luminoso', name: 'Luminoso', css: 'brightness(1.25) contrast(1.05)', overlay: '' },
+  { id: 'contrasto', name: 'Contrasto forte', css: 'contrast(1.35) saturate(1.1)', overlay: '' },
+  { id: 'vivido', name: 'Colori vividi', css: 'saturate(1.6) contrast(1.05)', overlay: '' },
+  { id: 'caldo', name: 'Toni caldi', css: 'sepia(0.35) saturate(1.2) brightness(1.05)', overlay: '' },
+  { id: 'freddo', name: 'Toni freddi', css: 'hue-rotate(18deg) saturate(0.9) brightness(1.05)', overlay: '' },
+  { id: 'seppia', name: 'Seppia', css: 'sepia(0.65)', overlay: '' },
+  { id: 'biancoenero', name: 'Bianco e nero', css: 'grayscale(1) contrast(1.1)', overlay: '' },
+  { id: 'cuori', name: 'Pioggia di cuori', css: '', overlay: 'cuori' },
+  { id: 'festa', name: 'Festa', css: 'saturate(1.4)', overlay: 'festa' }
+];
+
+export function liveVideoFilter(filterId) {
+  return LIVE_VIDEO_FILTERS.find(f => f.id === filterId) || LIVE_VIDEO_FILTERS[0];
+}
+
+export function liveVideoFilterCss(filterId) {
+  return liveVideoFilter(filterId).css;
+}
+
+// Raffica di cuori delle reazioni: descrive `count` cuori animati
+// (posizione, ritardo, dimensione, durata) senza toccare il DOM —
+// la schermata li crea e li lascia salire. rng iniettabile per i test.
+export function heartBurst(count = 8, rng = Math.random) {
+  const total = Math.max(1, Math.min(24, Math.floor(Number(count) || 0) || 1));
+  return Array.from({ length: total }, (_, i) => ({
+    id: i,
+    left: Math.round(5 + rng() * 88),
+    delay: Math.round(rng() * 350),
+    size: Math.round(18 + rng() * 18),
+    duration: Math.round(1500 + rng() * 1200)
+  }));
+}
+
+// ---------------------------------------------------------------------
+// REGALI VIRTUALI E MONETE (completamento 2026-12-28, modello deciso
+// da Ivan: «I regali poi le persone le comprano. Io c'ho guadagno.»).
+// Le monete si COMPRANO con denaro vero tramite Google Play Billing
+// (prodotti in-app dell'account sviluppatore di Ivan, che incassa i
+// proventi al netto della commissione Google) e si spendono per i
+// regali ai creator durante le dirette. Il creator riceve le monete
+// del regalo sul suo portafoglio e il regalo resta nel registro dei
+// regali ricevuti del suo profilo.
+// IN QUESTO PASSAGGIO NESSUN PAGAMENTO REALE È ATTIVO: l'acquisto è
+// predisposto dietro il ponte «ManiPlayBilling» (vedi purchaseCoins).
+// ---------------------------------------------------------------------
+export const GIFT_CATALOG = [
+  { id: 'caffe', name: 'Un caffè', icon: '☕', coins: 10 },
+  { id: 'applauso', name: 'Applauso', icon: '👏', coins: 20 },
+  { id: 'cuore', name: 'Cuore grande', icon: '❤️', coins: 50 },
+  { id: 'stella', name: 'Stella del mestiere', icon: '⭐', coins: 100 },
+  { id: 'trofeo', name: 'Trofeo', icon: '🏆', coins: 250 },
+  { id: 'corona', name: 'Corona del cantiere', icon: '👑', coins: 500 }
+];
+
+export function giftById(giftId) {
+  return GIFT_CATALOG.find(g => g.id === giftId) || null;
+}
+
+// Pacchetti di monete = prodotti in-app di Google Play Billing.
+// productId è l'ID da creare IDENTICO in Play Console (Prodotti
+// in-app) perché il ponte nativo lo ritrovi; priceLabel è solo
+// indicativo in schermata: il prezzo vero lo mostra Google Play
+// nella scheda di acquisto.
+export const COIN_PACKS = [
+  { productId: 'mani_monete_120', coins: 120, priceLabel: '€ 0,99' },
+  { productId: 'mani_monete_650', coins: 650, priceLabel: '€ 4,99' },
+  { productId: 'mani_monete_1400', coins: 1400, priceLabel: '€ 9,99' },
+  { productId: 'mani_monete_3000', coins: 3000, priceLabel: '€ 19,99' }
+];
+
+export function coinPackById(productId) {
+  return COIN_PACKS.find(p => p.productId === productId) || null;
+}
+
+// Monete di benvenuto: accreditate una sola volta, alla prima
+// apertura del portafoglio, perché chiunque possa provare i regali
+// prima di decidere se comprare un pacchetto.
+export const COIN_WELCOME_BONUS = 100;
+
+// Servizio regali e portafoglio monete sull'archivio dati unico
+// (collezioni gifts e coinLedger; i validatori sono in src/store.js).
+export function createGiftService(dataStore) {
+  if (!dataStore) throw new Error('createGiftService richiede l’archivio dati unico.');
+  const store = dataStore;
+
+  async function ledger(userId) {
+    const entries = await store.list('coinLedger');
+    return entries.filter(e => String(e.userId) === String(userId));
+  }
+
+  async function balance(userId) {
+    const entries = await ledger(userId);
+    return entries.reduce((sum, e) => sum + (Number(e.delta) || 0), 0);
+  }
+
+  async function ensureWallet(userId) {
+    const entries = await ledger(userId);
+    if (!entries.length) {
+      await store.insert('coinLedger', { userId: String(userId), delta: COIN_WELCOME_BONUS, reason: 'bonus-benvenuto', ref: 'benvenuto' });
+    }
+    return balance(userId);
+  }
+
+  async function listGiftsReceived(userId) {
+    const all = await store.list('gifts');
+    return all.filter(g => String(g.toId) === String(userId));
+  }
+
+  return {
+    balance,
+    ensureWallet,
+
+    async ledger(userId) { return ledger(userId); },
+
+    // Invia un regalo durante una diretta: controlla il saldo,
+    // registra il regalo (registro del creator), addebita chi manda
+    // e accredita chi riceve. Niente monete, niente regalo.
+    async sendGift(input) {
+      const gift = giftById(input?.giftId);
+      if (!gift) return { ok: false, errors: ['Regalo non riconosciuto.'] };
+      const fromId = String(input?.fromId || '');
+      const toId = String(input?.toId || '');
+      if (!fromId || !toId) return { ok: false, errors: ['Manca chi manda o chi riceve il regalo.'] };
+      if (fromId === toId) return { ok: false, errors: ['Non puoi mandare un regalo a te stesso.'] };
+      await ensureWallet(fromId);
+      const available = await balance(fromId);
+      if (available < gift.coins) return { ok: false, errors: [`Monete insufficienti: il regalo costa ${gift.coins} monete e ne hai ${available}.`] };
+      const inserted = await store.insert('gifts', {
+        fromId, fromName: String(input?.fromName || ''), toId, toName: String(input?.toName || ''),
+        liveId: String(input?.liveId || ''), giftId: gift.id, giftName: gift.name, coins: gift.coins
+      });
+      if (!inserted.ok) return inserted;
+      await store.insert('coinLedger', { userId: fromId, delta: -gift.coins, reason: 'regalo-inviato', ref: inserted.item.id });
+      await store.insert('coinLedger', { userId: toId, delta: gift.coins, reason: 'regalo-ricevuto', ref: inserted.item.id });
+      return { ok: true, errors: [], item: inserted.item, balance: await balance(fromId) };
+    },
+
+    listGiftsReceived,
+
+    async listGiftsForLive(liveId) {
+      const all = await store.list('gifts');
+      return all.filter(g => String(g.liveId) === String(liveId));
+    },
+
+    // Registro riassuntivo per il profilo del creator: per tipo di
+    // regalo, quante volte è arrivato e quante monete ha portato.
+    async giftTotalsReceived(userId) {
+      const received = await listGiftsReceived(userId);
+      const byGift = new Map();
+      for (const gift of received) {
+        const row = byGift.get(gift.giftId) || { giftId: gift.giftId, name: gift.giftName || gift.giftId, count: 0, coins: 0 };
+        row.count += 1;
+        row.coins += Number(gift.coins) || 0;
+        byGift.set(gift.giftId, row);
+      }
+      return [...byGift.values()].sort((a, b) => b.coins - a.coins);
+    },
+
+    // ACQUISTO MONETE — predisposto per Google Play Billing, NON
+    // attivo in questo passaggio. Punto di integrazione: il livello
+    // nativo Android (plugin Capacitor con la libreria Play Billing)
+    // deve esporre globalThis.ManiPlayBilling.purchase(productId),
+    // che apre la scheda di pagamento di Google Play e risolve
+    // { ok: true, purchaseToken } a pagamento riuscito. Senza quel
+    // ponte la funzione dichiara che gli acquisti non sono attivi e
+    // NON accredita nulla. A ponte presente e pagamento riuscito,
+    // accredita le monete del pacchetto nel registro (motivo
+    // «acquisto», riferimento = ID prodotto).
+    async purchaseCoins(productId, billingBridge) {
+      const pack = coinPackById(productId);
+      if (!pack) return { ok: false, active: false, errors: ['Pacchetto monete non riconosciuto.'] };
+      const bridge = billingBridge || (typeof globalThis !== 'undefined' ? globalThis.ManiPlayBilling : null);
+      if (!bridge || typeof bridge.purchase !== 'function') {
+        return { ok: false, active: false, errors: ['Gli acquisti di monete non sono ancora attivi: manca il collegamento con Google Play Billing.'] };
+      }
+      const result = await bridge.purchase(pack.productId);
+      if (!result || result.ok !== true) {
+        return { ok: false, active: true, errors: (result && result.errors) || ['Pagamento non completato.'] };
+      }
+      return { ok: true, active: true, errors: [], pack, purchaseToken: result.purchaseToken || '' };
+    },
+
+    // Accredita un pacchetto già pagato (chiamata dalla schermata
+    // SOLO dopo purchaseCoins riuscito col ponte Billing).
+    async creditPurchasedPack(userId, productId, purchaseToken) {
+      const pack = coinPackById(productId);
+      if (!pack) return { ok: false, errors: ['Pacchetto monete non riconosciuto.'] };
+      if (!String(purchaseToken || '').trim()) return { ok: false, errors: ['Prova di acquisto mancante: senza il token di Google Play le monete non vengono accreditate.'] };
+      const inserted = await store.insert('coinLedger', { userId: String(userId), delta: pack.coins, reason: 'acquisto', ref: pack.productId, purchaseToken: String(purchaseToken || '') });
+      if (!inserted.ok) return inserted;
+      return { ok: true, errors: [], balance: await balance(userId) };
     }
   };
 }
@@ -143,6 +355,15 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
   const doFetch = options.fetchImpl || ((...args) => globalThis.fetch(...args));
   const listeners = new Map();
   let session = null;
+  // Filtri video: il CSS scelto si applica agli elementi che
+  // mostrano il video (anteprima locale e riproduzione remota su
+  // questo dispositivo). Vedi LIVE_VIDEO_FILTERS per il limite
+  // tecnico dichiarato (rendering locale, non flusso codificato).
+  let videoFilterCss = '';
+  const videoElements = { local: null, remote: null };
+  function applyVideoFilter(element) {
+    if (element && element.style) element.style.filter = videoFilterCss;
+  }
 
   function emit(event, payload) {
     for (const handler of listeners.get(event) || []) {
@@ -197,7 +418,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         joined.remoteUsers.set(user?.uid, user);
         try { await client.subscribe(user, mediaType); } catch { /* flusso non disponibile */ }
         if (mediaType === 'video' && joinOptions.remoteElement && user?.videoTrack) {
-          try { user.videoTrack.play(joinOptions.remoteElement); } catch { /* anteprima non disponibile */ }
+          try { user.videoTrack.play(joinOptions.remoteElement); videoElements.remote = joinOptions.remoteElement; applyVideoFilter(joinOptions.remoteElement); } catch { /* anteprima non disponibile */ }
         }
         if (mediaType === 'audio' && user?.audioTrack) {
           try { user.audioTrack.play(); } catch { /* audio non disponibile */ }
@@ -214,7 +435,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
         joined.localVideoTrack = await sdk.createCameraVideoTrack();
         if (joinOptions.localElement && joined.localVideoTrack) {
-          try { joined.localVideoTrack.play(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
+          try { joined.localVideoTrack.play(joinOptions.localElement); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
         }
         await client.publish([joined.localAudioTrack, joined.localVideoTrack]);
       }
@@ -241,6 +462,29 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     getSession() {
       if (!session) return null;
       return { channel: session.channel, uid: session.uid, role: session.role, remoteUsers: [...session.remoteUsers.values()] };
+    },
+
+    // Filtro video corrente (CSS) sugli elementi video di questa
+    // sessione: si può cambiare anche a diretta in corso.
+    setVideoFilter(css) {
+      videoFilterCss = String(css || '');
+      applyVideoFilter(videoElements.local);
+      applyVideoFilter(videoElements.remote);
+      return true;
+    },
+
+    getVideoFilter() { return videoFilterCss; },
+
+    // Mostra (o rimostra) l'anteprima della telecamera del
+    // conduttore nell'elemento dato, col filtro corrente applicato.
+    playLocalPreview(element) {
+      if (!session?.localVideoTrack || !element) return false;
+      try {
+        session.localVideoTrack.play(element);
+        videoElements.local = element;
+        applyVideoFilter(element);
+        return true;
+      } catch { return false; }
     },
 
     // StreamingProvider: avvio della diretta del conduttore.
@@ -271,7 +515,18 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
   return {
     providerName: provider.name,
 
-    async startLive(input) {
+    // Filtri video e anteprima locale: inoltrati al provider di
+    // streaming (Agora li applica agli elementi video; l'adapter
+    // locale simulato dichiara false perché non c'è video).
+    setVideoFilter(css) {
+      return typeof provider.setVideoFilter === 'function' ? provider.setVideoFilter(css) : false;
+    },
+
+    playLocalPreview(element) {
+      return typeof provider.playLocalPreview === 'function' ? provider.playLocalPreview(element) : false;
+    },
+
+    async startLive(input, joinOptions = {}) {
       const errors = validateLive(input);
       if (errors.length) return { ok: false, errors };
       const inserted = dataStore.insert('lives', {
@@ -288,7 +543,7 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
         endedAt: null
       });
       if (!inserted.ok) return inserted;
-      const stream = await provider.start(inserted.item);
+      const stream = await provider.start(inserted.item, joinOptions);
       const updated = dataStore.update('lives', inserted.item.id, {
         state: 'in-diretta',
         streamId: stream.streamId ?? null,

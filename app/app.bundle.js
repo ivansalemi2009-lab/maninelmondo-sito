@@ -1100,6 +1100,722 @@ const VETRINA_CARRELLATA = {
   seconds: 12
 };
 
+// ------------------------------------------------------------------
+// Mappa del mondo vera (funzione «Mappa dei Mestieri», sezione Novità).
+// Grafica SVG stilizzata dei continenti, incorporata nel pacchetto:
+// nessun servizio esterno, nessuna chiave, funziona offline anche
+// nella WebView Android. I contorni sono poligoni semplificati in
+// proiezione equirettangolare (viewBox 1000 x 500): la stessa
+// proiezione posiziona i segnaposto dei lavoratori, da coordinate
+// [longitudine, latitudine] di città e Paesi.
+// ------------------------------------------------------------------
+const WORLD_MAP_VIEWBOX = '0 0 1000 500';
+const WORLD_MAP_LAND = [
+  { name: 'nordAmerica', d: 'M33.3 69.4L55.6 88.9L77.8 88.9L97.2 83.3L111.1 55.6L138.9 55.6L166.7 52.8L194.4 61.1L222.2 61.1L244.4 66.7L261.1 72.2L272.2 83.3L277.8 88.9L288.9 83.3L300 88.9L316.7 105.6L333.3 119.4L322.2 127.8L305.6 133.3L297.2 138.9L291.7 150L280.6 158.3L275 172.2L277.8 180.6L269.4 172.2L258.3 169.4L244.4 169.4L233.3 172.2L230.6 180.6L230.6 194.4L241.7 205.6L252.8 211.1L263.9 219.4L275 227.8L283.3 227.8L275 213.9L263.9 211.1L255.6 208.3L250 197.2L236.1 183.3L219.4 186.1L205.6 188.9L194.4 186.1L186.1 172.2L177.8 163.9L163.9 155.6L158.3 138.9L155.6 122.2L141.7 105.6L122.2 88.9L94.4 83.3L61.1 88.9L44.4 83.3Z' },
+  { name: 'groenlandia', d: 'M372.2 83.3L400 72.2L422.2 63.9L441.7 55.6L447.2 44.4L433.3 30.6L405.6 22.2L355.6 33.3L338.9 50L344.4 66.7L352.8 77.8Z' },
+  { name: 'sudAmerica', d: 'M283.3 227.8L300 219.4L319.4 222.2L338.9 230.6L355.6 238.9L361.1 250L377.8 258.3L400 266.7L402.8 275L394.4 288.9L391.7 302.8L383.3 313.9L366.7 325L355.6 341.7L341.7 355.6L327.8 361.1L325 372.2L319.4 380.6L313.9 394.4L311.1 402.8L302.8 400L297.2 383.3L297.2 361.1L300 338.9L305.6 311.1L305.6 300L291.7 291.7L283.3 275L277.8 263.9L275 252.8L280.6 241.7L286.1 233.3Z' },
+  { name: 'africa', d: 'M483.3 152.8L505.6 150L525 147.2L530.6 155.6L550 161.1L569.4 161.1L586.1 163.9L591.7 169.4L597.2 177.8L605.6 191.7L611.1 205.6L619.4 216.7L630.6 219.4L641.7 219.4L630.6 233.3L619.4 250L613.9 266.7L611.1 283.3L608.3 300L600 311.1L594.4 325L583.3 336.1L572.2 344.4L555.6 347.2L550 341.7L544.4 330.6L538.9 313.9L536.1 294.4L533.3 277.8L536.1 263.9L527.8 252.8L525 238.9L513.9 236.1L494.4 236.1L480.6 238.9L466.7 230.6L455.6 219.4L452.8 208.3L455.6 194.4L458.3 180.6L463.9 172.2L472.2 166.7L477.8 161.1Z' },
+  { name: 'madagascar', d: 'M622.2 283.3L630.6 288.9L638.9 297.2L636.1 308.3L627.8 319.4L622.2 316.7L619.4 302.8L619.4 291.7Z' },
+  { name: 'eurasia', d: 'M475 147.2L475 130.6L491.7 127.8L497.2 122.2L488.9 116.7L500 113.9L508.3 108.3L519.4 100L522.2 94.4L519.4 88.9L513.9 86.1L513.9 80.6L525 72.2L538.9 63.9L555.6 58.3L575 52.8L594.4 58.3L591.7 69.4L580.6 66.7L591.7 58.3L616.7 61.1L644.4 61.1L672.2 58.3L700 55.6L727.8 52.8L755.6 50L783.3 47.2L811.1 44.4L838.9 47.2L866.7 50L894.4 50L922.2 52.8L944.4 55.6L972.2 63.9L994.4 66.7L997.2 75L975 83.3L952.8 88.9L938.9 105.6L919.4 111.1L897.2 116.7L891.7 127.8L888.9 141.7L877.8 152.8L863.9 158.3L855.6 150L841.7 147.2L836.1 158.3L838.9 169.4L825 180.6L805.6 191.7L800 205.6L797.2 225L788.9 236.1L780.6 230.6L775 219.4L766.7 208.3L758.3 202.8L750 188.9L744.4 188.9L736.1 197.2L727.8 205.6L719.4 213.9L713.9 227.8L711.1 219.4L702.8 202.8L691.7 191.7L683.3 180.6L669.4 180.6L655.6 177.8L644.4 175L636.1 169.4L638.9 180.6L647.2 183.3L655.6 183.3L663.9 188.9L661.1 194.4L652.8 202.8L641.7 211.1L627.8 213.9L619.4 216.7L613.9 211.1L608.3 197.2L600 186.1L597.2 175L600 163.9L597.2 155.6L591.7 150L580.6 150L572.2 144.4L561.1 147.2L555.6 141.7L547.2 141.7L541.7 144.4L544.4 138.9L538.9 133.3L533.3 127.8L525 127.8L516.7 130.6L508.3 133.3L502.8 138.9L497.2 144.4L486.1 150L477.8 147.2Z' },
+  { name: 'britannia', d: 'M486.1 111.1L494.4 108.3L500 105.6L497.2 97.2L491.7 91.7L486.1 88.9L483.3 94.4L488.9 102.8L486.1 108.3Z' },
+  { name: 'giappone', d: 'M861.1 163.9L866.7 158.3L875 155.6L883.3 152.8L888.9 150L891.7 141.7L891.7 133.3L894.4 127.8L897.2 130.6L894.4 138.9L888.9 147.2L883.3 152.8L875 158.3L866.7 161.1Z' },
+  { name: 'indonesiaSumatra', d: 'M763.9 236.1L775 244.4L783.3 252.8L791.7 261.1L794.4 266.7L786.1 263.9L775 252.8L766.7 241.7Z' },
+  { name: 'indonesiaGiava', d: 'M794.4 266.7L805.6 266.7L816.7 269.4L816.7 275L802.8 272.2L794.4 269.4Z' },
+  { name: 'indonesiaBorneo', d: 'M802.8 247.2L808.3 241.7L819.4 238.9L827.8 241.7L830.6 250L822.2 258.3L811.1 258.3L802.8 252.8Z' },
+  { name: 'indonesiaNuovaGuinea', d: 'M863.9 252.8L875 255.6L888.9 258.3L902.8 263.9L913.9 272.2L916.7 277.8L905.6 275L891.7 269.4L877.8 266.7L866.7 261.1Z' },
+  { name: 'filippine', d: 'M833.3 202.8L836.1 208.3L838.9 213.9L836.1 216.7L833.3 211.1Z' },
+  { name: 'australia', d: 'M816.7 311.1L813.9 322.2L819.4 338.9L825 347.2L841.7 341.7L855.6 338.9L866.7 338.9L872.2 341.7L877.8 347.2L883.3 347.2L886.1 352.8L894.4 355.6L905.6 358.3L913.9 352.8L922.2 341.7L925 327.8L922.2 313.9L913.9 302.8L902.8 291.7L894.4 283.3L891.7 291.7L891.7 297.2L883.3 294.4L877.8 288.9L875 283.3L866.7 280.6L858.3 286.1L847.2 291.7L836.1 300L825 305.6Z' },
+  { name: 'nuovaZelanda', d: 'M963.9 375L972.2 369.4L977.8 366.7L983.3 358.3L988.9 352.8L986.1 361.1L980.6 366.7L975 372.2L966.7 377.8Z' }
+];
+
+const CITY_COORDS = {
+ "Catania": [
+  15.07,
+  37.5
+ ],
+ "Roma": [
+  12.5,
+  41.9
+ ],
+ "Livorno": [
+  10.31,
+  43.55
+ ],
+ "Siracusa": [
+  15.29,
+  37.08
+ ],
+ "Osaka": [
+  135.5,
+  34.69
+ ],
+ "Buenos Aires": [
+  -58.44,
+  -34.6
+ ],
+ "Marrakech": [
+  -7.99,
+  31.63
+ ],
+ "Jaipur": [
+  75.79,
+  26.91
+ ],
+ "Shenzhen": [
+  114.06,
+  22.55
+ ],
+ "Seattle": [
+  -122.33,
+  47.61
+ ],
+ "Belo Horizonte": [
+  -43.94,
+  -19.92
+ ],
+ "Minas Gerais": [
+  -43.94,
+  -19.92
+ ],
+ "Il Cairo": [
+  31.24,
+  30.04
+ ],
+ "Nairobi": [
+  36.82,
+  -1.29
+ ],
+ "Bergen": [
+  5.32,
+  60.39
+ ],
+ "Bengaluru": [
+  77.59,
+  12.97
+ ],
+ "Denver": [
+  -104.99,
+  39.74
+ ],
+ "Dakar": [
+  -17.45,
+  14.72
+ ],
+ "Valencia": [
+  -0.38,
+  39.47
+ ],
+ "Milano": [
+  9.19,
+  45.46
+ ],
+ "Napoli": [
+  14.27,
+  40.85
+ ],
+ "Torino": [
+  7.7,
+  45.07
+ ],
+ "Palermo": [
+  13.36,
+  38.12
+ ],
+ "Bologna": [
+  11.34,
+  44.49
+ ],
+ "Parigi": [
+  2.35,
+  48.86
+ ],
+ "Londra": [
+  -0.13,
+  51.51
+ ],
+ "Berlino": [
+  13.4,
+  52.52
+ ],
+ "Madrid": [
+  -3.7,
+  40.42
+ ],
+ "Lisbona": [
+  -9.14,
+  38.72
+ ],
+ "New York": [
+  -74.01,
+  40.71
+ ],
+ "Chicago": [
+  -87.63,
+  41.88
+ ],
+ "Los Angeles": [
+  -118.24,
+  34.05
+ ],
+ "Toronto": [
+  -79.38,
+  43.65
+ ],
+ "Città del Messico": [
+  -99.13,
+  19.43
+ ],
+ "San Paolo": [
+  -46.63,
+  -23.55
+ ],
+ "Sydney": [
+  151.21,
+  -33.87
+ ],
+ "Auckland": [
+  174.76,
+  -36.85
+ ],
+ "Tokyo": [
+  139.69,
+  35.69
+ ],
+ "Pechino": [
+  116.4,
+  39.9
+ ],
+ "Mumbai": [
+  72.88,
+  19.08
+ ],
+ "Delhi": [
+  77.21,
+  28.61
+ ],
+ "Lagos": [
+  3.39,
+  6.45
+ ],
+ "Johannesburg": [
+  28.05,
+  -26.2
+ ],
+ "Algeri": [
+  3.04,
+  36.75
+ ],
+ "Tunisi": [
+  10.17,
+  36.8
+ ],
+ "Atene": [
+  23.73,
+  37.98
+ ],
+ "Istanbul": [
+  28.98,
+  41.01
+ ],
+ "Mosca": [
+  37.62,
+  55.76
+ ],
+ "Varsavia": [
+  21.01,
+  52.23
+ ],
+ "Vienna": [
+  16.37,
+  48.21
+ ],
+ "Amsterdam": [
+  4.9,
+  52.37
+ ],
+ "Bruxelles": [
+  4.35,
+  50.85
+ ],
+ "Zurigo": [
+  8.54,
+  47.37
+ ],
+ "Stoccolma": [
+  18.07,
+  59.33
+ ],
+ "Oslo": [
+  10.75,
+  59.91
+ ],
+ "Helsinki": [
+  24.94,
+  60.17
+ ],
+ "Dublino": [
+  -6.26,
+  53.35
+ ],
+ "Praga": [
+  14.44,
+  50.07
+ ],
+ "Budapest": [
+  19.05,
+  47.5
+ ],
+ "Bucarest": [
+  26.1,
+  44.43
+ ],
+ "Kiev": [
+  30.52,
+  50.45
+ ],
+ "Minsk": [
+  27.56,
+  53.9
+ ],
+ "Dubai": [
+  55.27,
+  25.2
+ ],
+ "Riad": [
+  46.68,
+  24.71
+ ],
+ "Teheran": [
+  51.39,
+  35.69
+ ],
+ "Baghdad": [
+  44.37,
+  33.31
+ ],
+ "Karachi": [
+  67,
+  24.86
+ ],
+ "Bangkok": [
+  100.5,
+  13.76
+ ],
+ "Giacarta": [
+  106.85,
+  -6.21
+ ],
+ "Manila": [
+  120.98,
+  14.6
+ ],
+ "Hanoi": [
+  105.85,
+  21.03
+ ],
+ "Seoul": [
+  126.98,
+  37.57
+ ],
+ "Singapore": [
+  103.82,
+  1.35
+ ],
+ "Kuala Lumpur": [
+  101.69,
+  3.14
+ ]
+};
+
+const COUNTRY_COORDS = {
+ "IT": [
+  12.5,
+  42.5
+ ],
+ "FR": [
+  2.5,
+  46.5
+ ],
+ "ES": [
+  -3.7,
+  40.3
+ ],
+ "PT": [
+  -8.2,
+  39.6
+ ],
+ "DE": [
+  10.4,
+  51.1
+ ],
+ "GB": [
+  -1.5,
+  53
+ ],
+ "IE": [
+  -8.2,
+  53.4
+ ],
+ "NL": [
+  5.3,
+  52.2
+ ],
+ "BE": [
+  4.5,
+  50.5
+ ],
+ "CH": [
+  8.2,
+  46.8
+ ],
+ "AT": [
+  14.1,
+  47.6
+ ],
+ "PL": [
+  19.1,
+  52.1
+ ],
+ "CZ": [
+  15.5,
+  49.8
+ ],
+ "SK": [
+  19.7,
+  48.7
+ ],
+ "HU": [
+  19.5,
+  47.2
+ ],
+ "GR": [
+  21.8,
+  39.1
+ ],
+ "HR": [
+  15.2,
+  45.1
+ ],
+ "SI": [
+  14.9,
+  46.2
+ ],
+ "RO": [
+  24.9,
+  45.9
+ ],
+ "BG": [
+  25.5,
+  42.7
+ ],
+ "SE": [
+  18.6,
+  60.1
+ ],
+ "NO": [
+  8.5,
+  61
+ ],
+ "DK": [
+  9.5,
+  56.3
+ ],
+ "FI": [
+  25.7,
+  61.9
+ ],
+ "EE": [
+  25,
+  58.6
+ ],
+ "LV": [
+  24.6,
+  56.9
+ ],
+ "LT": [
+  23.9,
+  56
+ ],
+ "UA": [
+  31.2,
+  49
+ ],
+ "BY": [
+  27.9,
+  53.7
+ ],
+ "RU": [
+  90,
+  60
+ ],
+ "TR": [
+  35.2,
+  39
+ ],
+ "MA": [
+  -7.1,
+  31.8
+ ],
+ "DZ": [
+  1.7,
+  28
+ ],
+ "TN": [
+  9.6,
+  33.9
+ ],
+ "LY": [
+  17.6,
+  26.3
+ ],
+ "EG": [
+  30.8,
+  26.8
+ ],
+ "SN": [
+  -14.4,
+  14.4
+ ],
+ "NG": [
+  8.7,
+  9.6
+ ],
+ "KE": [
+  37.9,
+  0
+ ],
+ "ET": [
+  40.5,
+  9.1
+ ],
+ "ZA": [
+  24.7,
+  -29
+ ],
+ "AO": [
+  17.9,
+  -12.5
+ ],
+ "GH": [
+  -1.2,
+  7.9
+ ],
+ "CI": [
+  -5.6,
+  7.6
+ ],
+ "CM": [
+  12.4,
+  5.7
+ ],
+ "US": [
+  -98.5,
+  39.8
+ ],
+ "CA": [
+  -106.3,
+  56.1
+ ],
+ "MX": [
+  -102.5,
+  23.9
+ ],
+ "GT": [
+  -90.4,
+  15.5
+ ],
+ "CU": [
+  -79.5,
+  21.5
+ ],
+ "DO": [
+  -70.2,
+  18.7
+ ],
+ "CO": [
+  -74.3,
+  4.6
+ ],
+ "VE": [
+  -66.6,
+  7.1
+ ],
+ "PE": [
+  -75,
+  -9.2
+ ],
+ "BR": [
+  -51.9,
+  -14.2
+ ],
+ "AR": [
+  -63.6,
+  -38.4
+ ],
+ "CL": [
+  -71.5,
+  -31.8
+ ],
+ "UY": [
+  -55.8,
+  -32.5
+ ],
+ "PY": [
+  -58.4,
+  -23.4
+ ],
+ "BO": [
+  -64.9,
+  -16.3
+ ],
+ "EC": [
+  -78.2,
+  -1.5
+ ],
+ "SA": [
+  45.1,
+  23.9
+ ],
+ "AE": [
+  53.8,
+  24.2
+ ],
+ "IL": [
+  34.9,
+  31
+ ],
+ "IQ": [
+  43.7,
+  33.2
+ ],
+ "IR": [
+  53.7,
+  32.4
+ ],
+ "AF": [
+  67.7,
+  33.9
+ ],
+ "PK": [
+  69.3,
+  30.4
+ ],
+ "IN": [
+  78.9,
+  21.1
+ ],
+ "BD": [
+  90.4,
+  23.7
+ ],
+ "LK": [
+  80.7,
+  7.9
+ ],
+ "TH": [
+  101,
+  15.9
+ ],
+ "VN": [
+  106.3,
+  16.2
+ ],
+ "MM": [
+  96,
+  21.9
+ ],
+ "KH": [
+  104.9,
+  12.6
+ ],
+ "MY": [
+  102,
+  4.2
+ ],
+ "ID": [
+  107,
+  -2.2
+ ],
+ "PH": [
+  121.8,
+  13
+ ],
+ "CN": [
+  104.2,
+  35.9
+ ],
+ "JP": [
+  138.3,
+  37.5
+ ],
+ "KR": [
+  127.8,
+  36.4
+ ],
+ "TW": [
+  121,
+  23.7
+ ],
+ "AU": [
+  134,
+  -25
+ ],
+ "NZ": [
+  172.8,
+  -41.8
+ ],
+ "MG": [
+  47,
+  -18.9
+ ]
+};
+
+// Proiezione equirettangolare: [longitudine, latitudine] -> [x, y]
+// nel viewBox 1000 x 500 della mappa.
+function projectWorldPoint(lng, lat) {
+  const x = (Number(lng) + 180) / 360 * 1000;
+  const y = (90 - Number(lat) / 1) / 180 * 500;
+  return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+}
+
+// Risolve le coordinate di un profilo: prima la città (se nota), poi
+// il Paese (codice ISO se presente, altrimenti dal nome in italiano
+// cercato nell'elenco COUNTRIES). null se non si può posizionare.
+function worldCoordsForProfile(person) {
+  if (!person) return null;
+  const city = String(person.city || '').trim();
+  if (city && CITY_COORDS[city]) return CITY_COORDS[city];
+  const code = String(person.countryCode || '').trim().toUpperCase();
+  if (code && COUNTRY_COORDS[code]) return COUNTRY_COORDS[code];
+  const countryName = String(person.country || '').trim().toLowerCase();
+  if (countryName) {
+    const found = COUNTRIES.find(c => c.name.toLowerCase() === countryName);
+    if (found && COUNTRY_COORDS[found.code]) return COUNTRY_COORDS[found.code];
+  }
+  return null;
+}
+
+// Raggruppa i lavoratori per posizione sulla mappa: un segnaposto per
+// città/Paese, con conteggio e nomi. Restituisce [{x, y, count, label,
+// names}] ordinati per conteggio decrescente.
+function worldMapMarkers(people) {
+  const groups = new Map();
+  for (const person of people || []) {
+    const coords = worldCoordsForProfile(person);
+    if (!coords) continue;
+    const [x, y] = projectWorldPoint(coords[0], coords[1]);
+    const key = `${x},${y}`;
+    const place = [person.city, person.country].filter(Boolean).join(', ');
+    const group = groups.get(key) || { x, y, count: 0, place, names: [] };
+    group.count += 1;
+    if (person.name) group.names.push(person.name);
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .map(g => ({ ...g, label: g.place ? `${g.count} · ${g.place}` : String(g.count) }))
+    .sort((a, b) => b.count - a.count);
+}
+
 ;
 const normalize = value => String(value ?? '')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -1267,6 +1983,27 @@ function pushNavigation(stack, entry) {
   return [...(stack || createNavigation()), clean];
 }
 
+// Occhio mostra/nascondi password nei moduli di accesso e registrazione
+// (richiesta di Ivan, release 1.2.5). Logica separata dal DOM, così è
+// sotto test: riceve il campo password e il suo pulsante occhio e li
+// aggiorna insieme — type password <-> text, aria-label e aria-pressed
+// del pulsante. Ritorna true se la password ora è visibile.
+function togglePasswordVisibility(input, button) {
+  if (!input) return false;
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  if (button) {
+    if (typeof button.setAttribute === 'function') {
+      button.setAttribute('aria-label', show ? 'Nascondi password' : 'Mostra password');
+      button.setAttribute('aria-pressed', show ? 'true' : 'false');
+    }
+    if (button.classList && typeof button.classList.toggle === 'function') {
+      button.classList.toggle('pw-visible', show);
+    }
+  }
+  return show;
+}
+
 function popNavigation(stack) {
   if (!Array.isArray(stack) || stack.length <= 1) {
     return { stack: createNavigation(stack?.[0]?.view || 'feed'), entry: stack?.[0] || { view: 'feed', catalogMode: 'people', modal: null }, handled: false };
@@ -1293,7 +2030,11 @@ const DATA_COLLECTIONS = ['profiles', 'jobPosts', 'marketItems', 'reviews', 'mes
   // SOS, listino, colleghi, maestri, notte, sfide, radio, lezioni,
   // storie di famiglia, fiera, prima/dopo, trucchi, badge, segnala-
   // zioni di passaparola e voti della foto del turno.
-  'questions', 'groups', 'shiftSwaps', 'sosRequests', 'priceItems', 'colleagueSearches', 'mentorOffers', 'nightPosts', 'challenges', 'radioPosts', 'lessons', 'familyStories', 'fairEvents', 'beforeAfter', 'tricks', 'badges', 'referrals', 'photoVotes'];
+  'questions', 'groups', 'shiftSwaps', 'sosRequests', 'priceItems', 'colleagueSearches', 'mentorOffers', 'nightPosts', 'challenges', 'radioPosts', 'lessons', 'familyStories', 'fairEvents', 'beforeAfter', 'tricks', 'badges', 'referrals', 'photoVotes',
+  // Completamento 2026-12-28: risultati dei mini-giochi dei Mestieri
+  // (punti classifica), regali virtuali delle dirette e registro
+  // monete del portafoglio interno.
+  'gameResults', 'gifts', 'coinLedger'];
 
 function dataRandomHex(bytes) {
   const size = bytes || 6;
@@ -1569,8 +2310,60 @@ function validatePhotoVote(input) {
   return errors;
 }
 
+// Giochi dei Mestieri (sezione Sfide): i giochi ammessi e il tetto di
+// punteggio per partita. I punti veri li calcola il servizio Novità
+// (src/novita.js, GAME_DEFS): qui il validatore fa da seconda rete,
+// così un punteggio gonfiato non entra nell'archivio.
+const GAME_RESULT_LIMITS = { 'indovina-mestiere': 5, 'quiz-lampo': 8, 'memoria-attrezzi': 6, 'vero-o-falso': 6, 'ordine-fasi': 5, 'attrezzo-giusto': 5, 'mestiere-attrezzo': 5, 'mestiere-quiz': 5, 'mestiere-sicurezza': 6, 'mestiere-fasi': 5 };
+
+function validateGameResult(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'userId', 'Manca chi ha giocato.', errors);
+  novitaRequired(data, 'userName', 'Manca il nome di chi ha giocato.', errors);
+  const limit = GAME_RESULT_LIMITS[String(data.game || '')];
+  if (!limit) errors.push('Gioco non riconosciuto.');
+  const score = Number(data.score);
+  if (!Number.isInteger(score) || score < 0 || (limit && score > limit)) errors.push('Punteggio della partita non valido.');
+  const points = Number(data.points);
+  if (!Number.isInteger(points) || points < 0 || (limit && points > limit)) errors.push('Punti della partita non validi.');
+  return errors;
+}
+
+// Regali virtuali nelle dirette: il catalogo dei regali (id e costo
+// in monete) vive in src/live.js (GIFT_CATALOG); qui si valida la
+// forma del record: chi manda, chi riceve, quale diretta, quale
+// regalo e quante monete.
+function validateGift(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'fromId', 'Manca chi manda il regalo.', errors);
+  novitaRequired(data, 'toId', 'Manca chi riceve il regalo.', errors);
+  novitaRequired(data, 'liveId', 'Manca la diretta del regalo.', errors);
+  novitaRequired(data, 'giftId', 'Manca il regalo scelto.', errors);
+  if (data.fromId && data.toId && String(data.fromId) === String(data.toId)) errors.push('Non puoi mandare un regalo a te stesso.');
+  const coins = Number(data.coins);
+  if (!Number.isInteger(coins) || coins <= 0 || coins > 100000) errors.push('Costo in monete del regalo non valido.');
+  return errors;
+}
+
+// Registro monete (portafoglio interno): ogni movimento è una riga
+// con delta positivo (accredito) o negativo (addebito); il saldo è
+// la somma delle righe dell'utente. Nessun movimento si cancella.
+function validateCoinEntry(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'userId', 'Manca il proprietario delle monete.', errors);
+  const delta = Number(data.delta);
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1000000) errors.push('Movimento monete non valido.');
+  const reasons = ['bonus-benvenuto', 'acquisto', 'regalo-inviato', 'regalo-ricevuto'];
+  if (!reasons.includes(String(data.reason || ''))) errors.push('Motivo del movimento monete non valido.');
+  return errors;
+}
+
 const DATA_VALIDATORS = { jobPosts: validateJobPost, marketItems: validateMarketItem, reviews: validateReview, messages: validateMessage, follows: validateFollow, notifications: validateNotification, stories: validateStory,
-  questions: validateQuestion, groups: validateGroup, shiftSwaps: validateShiftSwap, sosRequests: validateSosRequest, priceItems: validatePriceItem, colleagueSearches: validateColleagueSearch, mentorOffers: validateMentorOffer, nightPosts: validateNightPost, challenges: validateChallenge, radioPosts: validateRadioPost, lessons: validateLesson, familyStories: validateFamilyStory, fairEvents: validateFairEvent, beforeAfter: validateBeforeAfter, tricks: validateTrick, badges: validateBadge, referrals: validateReferral, photoVotes: validatePhotoVote };
+  questions: validateQuestion, groups: validateGroup, shiftSwaps: validateShiftSwap, sosRequests: validateSosRequest, priceItems: validatePriceItem, colleagueSearches: validateColleagueSearch, mentorOffers: validateMentorOffer, nightPosts: validateNightPost, challenges: validateChallenge, radioPosts: validateRadioPost, lessons: validateLesson, familyStories: validateFamilyStory, fairEvents: validateFairEvent, beforeAfter: validateBeforeAfter, tricks: validateTrick, badges: validateBadge, referrals: validateReferral, photoVotes: validatePhotoVote,
+  gameResults: validateGameResult, gifts: validateGift, coinLedger: validateCoinEntry };
 
 function sanitizeDataStore(value) {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -2368,6 +3161,218 @@ function createLocalStreamingProvider() {
     },
     async stop() {
       return { ok: true, mode: 'locale-simulato' };
+    },
+    // Nessun video locale da mostrare o filtrare nella simulazione.
+    playLocalPreview() { return false; },
+    setVideoFilter() { return false; }
+  };
+}
+
+// ---------------------------------------------------------------------
+// FILTRI VIDEO DELLA DIRETTA (completamento 2026-12-28).
+// Preset di filtri/effetti applicati con CSS `filter` all'elemento
+// che mostra il video (anteprima del conduttore e riproduzione sul
+// dispositivo di chi guarda): l'effetto sul rendering locale è REALE
+// e immediato. Limite tecnico dichiarato: il CSS non modifica il
+// flusso codificato pubblicato verso Agora — per filtrare il flusso
+// in uscita servirebbero le estensioni di elaborazione video di
+// Agora, fuori da questo stack WebView. Due preset («cuori» e
+// «festa») aggiungono un livello decorativo animato sopra il video:
+// effetti locali gratuiti, generati sul dispositivo.
+// ---------------------------------------------------------------------
+const LIVE_VIDEO_FILTERS = [
+  { id: 'nessuno', name: 'Nessuno', css: '', overlay: '' },
+  { id: 'luminoso', name: 'Luminoso', css: 'brightness(1.25) contrast(1.05)', overlay: '' },
+  { id: 'contrasto', name: 'Contrasto forte', css: 'contrast(1.35) saturate(1.1)', overlay: '' },
+  { id: 'vivido', name: 'Colori vividi', css: 'saturate(1.6) contrast(1.05)', overlay: '' },
+  { id: 'caldo', name: 'Toni caldi', css: 'sepia(0.35) saturate(1.2) brightness(1.05)', overlay: '' },
+  { id: 'freddo', name: 'Toni freddi', css: 'hue-rotate(18deg) saturate(0.9) brightness(1.05)', overlay: '' },
+  { id: 'seppia', name: 'Seppia', css: 'sepia(0.65)', overlay: '' },
+  { id: 'biancoenero', name: 'Bianco e nero', css: 'grayscale(1) contrast(1.1)', overlay: '' },
+  { id: 'cuori', name: 'Pioggia di cuori', css: '', overlay: 'cuori' },
+  { id: 'festa', name: 'Festa', css: 'saturate(1.4)', overlay: 'festa' }
+];
+
+function liveVideoFilter(filterId) {
+  return LIVE_VIDEO_FILTERS.find(f => f.id === filterId) || LIVE_VIDEO_FILTERS[0];
+}
+
+function liveVideoFilterCss(filterId) {
+  return liveVideoFilter(filterId).css;
+}
+
+// Raffica di cuori delle reazioni: descrive `count` cuori animati
+// (posizione, ritardo, dimensione, durata) senza toccare il DOM —
+// la schermata li crea e li lascia salire. rng iniettabile per i test.
+function heartBurst(count = 8, rng = Math.random) {
+  const total = Math.max(1, Math.min(24, Math.floor(Number(count) || 0) || 1));
+  return Array.from({ length: total }, (_, i) => ({
+    id: i,
+    left: Math.round(5 + rng() * 88),
+    delay: Math.round(rng() * 350),
+    size: Math.round(18 + rng() * 18),
+    duration: Math.round(1500 + rng() * 1200)
+  }));
+}
+
+// ---------------------------------------------------------------------
+// REGALI VIRTUALI E MONETE (completamento 2026-12-28, modello deciso
+// da Ivan: «I regali poi le persone le comprano. Io c'ho guadagno.»).
+// Le monete si COMPRANO con denaro vero tramite Google Play Billing
+// (prodotti in-app dell'account sviluppatore di Ivan, che incassa i
+// proventi al netto della commissione Google) e si spendono per i
+// regali ai creator durante le dirette. Il creator riceve le monete
+// del regalo sul suo portafoglio e il regalo resta nel registro dei
+// regali ricevuti del suo profilo.
+// IN QUESTO PASSAGGIO NESSUN PAGAMENTO REALE È ATTIVO: l'acquisto è
+// predisposto dietro il ponte «ManiPlayBilling» (vedi purchaseCoins).
+// ---------------------------------------------------------------------
+const GIFT_CATALOG = [
+  { id: 'caffe', name: 'Un caffè', icon: '☕', coins: 10 },
+  { id: 'applauso', name: 'Applauso', icon: '👏', coins: 20 },
+  { id: 'cuore', name: 'Cuore grande', icon: '❤️', coins: 50 },
+  { id: 'stella', name: 'Stella del mestiere', icon: '⭐', coins: 100 },
+  { id: 'trofeo', name: 'Trofeo', icon: '🏆', coins: 250 },
+  { id: 'corona', name: 'Corona del cantiere', icon: '👑', coins: 500 }
+];
+
+function giftById(giftId) {
+  return GIFT_CATALOG.find(g => g.id === giftId) || null;
+}
+
+// Pacchetti di monete = prodotti in-app di Google Play Billing.
+// productId è l'ID da creare IDENTICO in Play Console (Prodotti
+// in-app) perché il ponte nativo lo ritrovi; priceLabel è solo
+// indicativo in schermata: il prezzo vero lo mostra Google Play
+// nella scheda di acquisto.
+const COIN_PACKS = [
+  { productId: 'mani_monete_120', coins: 120, priceLabel: '€ 0,99' },
+  { productId: 'mani_monete_650', coins: 650, priceLabel: '€ 4,99' },
+  { productId: 'mani_monete_1400', coins: 1400, priceLabel: '€ 9,99' },
+  { productId: 'mani_monete_3000', coins: 3000, priceLabel: '€ 19,99' }
+];
+
+function coinPackById(productId) {
+  return COIN_PACKS.find(p => p.productId === productId) || null;
+}
+
+// Monete di benvenuto: accreditate una sola volta, alla prima
+// apertura del portafoglio, perché chiunque possa provare i regali
+// prima di decidere se comprare un pacchetto.
+const COIN_WELCOME_BONUS = 100;
+
+// Servizio regali e portafoglio monete sull'archivio dati unico
+// (collezioni gifts e coinLedger; i validatori sono in src/store.js).
+function createGiftService(dataStore) {
+  if (!dataStore) throw new Error('createGiftService richiede l’archivio dati unico.');
+  const store = dataStore;
+
+  async function ledger(userId) {
+    const entries = await store.list('coinLedger');
+    return entries.filter(e => String(e.userId) === String(userId));
+  }
+
+  async function balance(userId) {
+    const entries = await ledger(userId);
+    return entries.reduce((sum, e) => sum + (Number(e.delta) || 0), 0);
+  }
+
+  async function ensureWallet(userId) {
+    const entries = await ledger(userId);
+    if (!entries.length) {
+      await store.insert('coinLedger', { userId: String(userId), delta: COIN_WELCOME_BONUS, reason: 'bonus-benvenuto', ref: 'benvenuto' });
+    }
+    return balance(userId);
+  }
+
+  async function listGiftsReceived(userId) {
+    const all = await store.list('gifts');
+    return all.filter(g => String(g.toId) === String(userId));
+  }
+
+  return {
+    balance,
+    ensureWallet,
+
+    async ledger(userId) { return ledger(userId); },
+
+    // Invia un regalo durante una diretta: controlla il saldo,
+    // registra il regalo (registro del creator), addebita chi manda
+    // e accredita chi riceve. Niente monete, niente regalo.
+    async sendGift(input) {
+      const gift = giftById(input?.giftId);
+      if (!gift) return { ok: false, errors: ['Regalo non riconosciuto.'] };
+      const fromId = String(input?.fromId || '');
+      const toId = String(input?.toId || '');
+      if (!fromId || !toId) return { ok: false, errors: ['Manca chi manda o chi riceve il regalo.'] };
+      if (fromId === toId) return { ok: false, errors: ['Non puoi mandare un regalo a te stesso.'] };
+      await ensureWallet(fromId);
+      const available = await balance(fromId);
+      if (available < gift.coins) return { ok: false, errors: [`Monete insufficienti: il regalo costa ${gift.coins} monete e ne hai ${available}.`] };
+      const inserted = await store.insert('gifts', {
+        fromId, fromName: String(input?.fromName || ''), toId, toName: String(input?.toName || ''),
+        liveId: String(input?.liveId || ''), giftId: gift.id, giftName: gift.name, coins: gift.coins
+      });
+      if (!inserted.ok) return inserted;
+      await store.insert('coinLedger', { userId: fromId, delta: -gift.coins, reason: 'regalo-inviato', ref: inserted.item.id });
+      await store.insert('coinLedger', { userId: toId, delta: gift.coins, reason: 'regalo-ricevuto', ref: inserted.item.id });
+      return { ok: true, errors: [], item: inserted.item, balance: await balance(fromId) };
+    },
+
+    listGiftsReceived,
+
+    async listGiftsForLive(liveId) {
+      const all = await store.list('gifts');
+      return all.filter(g => String(g.liveId) === String(liveId));
+    },
+
+    // Registro riassuntivo per il profilo del creator: per tipo di
+    // regalo, quante volte è arrivato e quante monete ha portato.
+    async giftTotalsReceived(userId) {
+      const received = await listGiftsReceived(userId);
+      const byGift = new Map();
+      for (const gift of received) {
+        const row = byGift.get(gift.giftId) || { giftId: gift.giftId, name: gift.giftName || gift.giftId, count: 0, coins: 0 };
+        row.count += 1;
+        row.coins += Number(gift.coins) || 0;
+        byGift.set(gift.giftId, row);
+      }
+      return [...byGift.values()].sort((a, b) => b.coins - a.coins);
+    },
+
+    // ACQUISTO MONETE — predisposto per Google Play Billing, NON
+    // attivo in questo passaggio. Punto di integrazione: il livello
+    // nativo Android (plugin Capacitor con la libreria Play Billing)
+    // deve esporre globalThis.ManiPlayBilling.purchase(productId),
+    // che apre la scheda di pagamento di Google Play e risolve
+    // { ok: true, purchaseToken } a pagamento riuscito. Senza quel
+    // ponte la funzione dichiara che gli acquisti non sono attivi e
+    // NON accredita nulla. A ponte presente e pagamento riuscito,
+    // accredita le monete del pacchetto nel registro (motivo
+    // «acquisto», riferimento = ID prodotto).
+    async purchaseCoins(productId, billingBridge) {
+      const pack = coinPackById(productId);
+      if (!pack) return { ok: false, active: false, errors: ['Pacchetto monete non riconosciuto.'] };
+      const bridge = billingBridge || (typeof globalThis !== 'undefined' ? globalThis.ManiPlayBilling : null);
+      if (!bridge || typeof bridge.purchase !== 'function') {
+        return { ok: false, active: false, errors: ['Gli acquisti di monete non sono ancora attivi: manca il collegamento con Google Play Billing.'] };
+      }
+      const result = await bridge.purchase(pack.productId);
+      if (!result || result.ok !== true) {
+        return { ok: false, active: true, errors: (result && result.errors) || ['Pagamento non completato.'] };
+      }
+      return { ok: true, active: true, errors: [], pack, purchaseToken: result.purchaseToken || '' };
+    },
+
+    // Accredita un pacchetto già pagato (chiamata dalla schermata
+    // SOLO dopo purchaseCoins riuscito col ponte Billing).
+    async creditPurchasedPack(userId, productId, purchaseToken) {
+      const pack = coinPackById(productId);
+      if (!pack) return { ok: false, errors: ['Pacchetto monete non riconosciuto.'] };
+      if (!String(purchaseToken || '').trim()) return { ok: false, errors: ['Prova di acquisto mancante: senza il token di Google Play le monete non vengono accreditate.'] };
+      const inserted = await store.insert('coinLedger', { userId: String(userId), delta: pack.coins, reason: 'acquisto', ref: pack.productId, purchaseToken: String(purchaseToken || '') });
+      if (!inserted.ok) return inserted;
+      return { ok: true, errors: [], balance: await balance(userId) };
     }
   };
 }
@@ -2474,6 +3479,15 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
   const doFetch = options.fetchImpl || ((...args) => globalThis.fetch(...args));
   const listeners = new Map();
   let session = null;
+  // Filtri video: il CSS scelto si applica agli elementi che
+  // mostrano il video (anteprima locale e riproduzione remota su
+  // questo dispositivo). Vedi LIVE_VIDEO_FILTERS per il limite
+  // tecnico dichiarato (rendering locale, non flusso codificato).
+  let videoFilterCss = '';
+  const videoElements = { local: null, remote: null };
+  function applyVideoFilter(element) {
+    if (element && element.style) element.style.filter = videoFilterCss;
+  }
 
   function emit(event, payload) {
     for (const handler of listeners.get(event) || []) {
@@ -2528,7 +3542,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
         joined.remoteUsers.set(user?.uid, user);
         try { await client.subscribe(user, mediaType); } catch { /* flusso non disponibile */ }
         if (mediaType === 'video' && joinOptions.remoteElement && user?.videoTrack) {
-          try { user.videoTrack.play(joinOptions.remoteElement); } catch { /* anteprima non disponibile */ }
+          try { user.videoTrack.play(joinOptions.remoteElement); videoElements.remote = joinOptions.remoteElement; applyVideoFilter(joinOptions.remoteElement); } catch { /* anteprima non disponibile */ }
         }
         if (mediaType === 'audio' && user?.audioTrack) {
           try { user.audioTrack.play(); } catch { /* audio non disponibile */ }
@@ -2545,7 +3559,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
         joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
         joined.localVideoTrack = await sdk.createCameraVideoTrack();
         if (joinOptions.localElement && joined.localVideoTrack) {
-          try { joined.localVideoTrack.play(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
+          try { joined.localVideoTrack.play(joinOptions.localElement); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
         }
         await client.publish([joined.localAudioTrack, joined.localVideoTrack]);
       }
@@ -2572,6 +3586,29 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
     getSession() {
       if (!session) return null;
       return { channel: session.channel, uid: session.uid, role: session.role, remoteUsers: [...session.remoteUsers.values()] };
+    },
+
+    // Filtro video corrente (CSS) sugli elementi video di questa
+    // sessione: si può cambiare anche a diretta in corso.
+    setVideoFilter(css) {
+      videoFilterCss = String(css || '');
+      applyVideoFilter(videoElements.local);
+      applyVideoFilter(videoElements.remote);
+      return true;
+    },
+
+    getVideoFilter() { return videoFilterCss; },
+
+    // Mostra (o rimostra) l'anteprima della telecamera del
+    // conduttore nell'elemento dato, col filtro corrente applicato.
+    playLocalPreview(element) {
+      if (!session?.localVideoTrack || !element) return false;
+      try {
+        session.localVideoTrack.play(element);
+        videoElements.local = element;
+        applyVideoFilter(element);
+        return true;
+      } catch { return false; }
     },
 
     // StreamingProvider: avvio della diretta del conduttore.
@@ -2602,7 +3639,18 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
   return {
     providerName: provider.name,
 
-    async startLive(input) {
+    // Filtri video e anteprima locale: inoltrati al provider di
+    // streaming (Agora li applica agli elementi video; l'adapter
+    // locale simulato dichiara false perché non c'è video).
+    setVideoFilter(css) {
+      return typeof provider.setVideoFilter === 'function' ? provider.setVideoFilter(css) : false;
+    },
+
+    playLocalPreview(element) {
+      return typeof provider.playLocalPreview === 'function' ? provider.playLocalPreview(element) : false;
+    },
+
+    async startLive(input, joinOptions = {}) {
       const errors = validateLive(input);
       if (errors.length) return { ok: false, errors };
       const inserted = dataStore.insert('lives', {
@@ -2619,7 +3667,7 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
         endedAt: null
       });
       if (!inserted.ok) return inserted;
-      const stream = await provider.start(inserted.item);
+      const stream = await provider.start(inserted.item, joinOptions);
       const updated = dataStore.update('lives', inserted.item.id, {
         state: 'in-diretta',
         streamId: stream.streamId ?? null,
@@ -4015,6 +5063,1431 @@ async function translateBetweenLanguages(text, options = {}, fetchImpl) {
 }
 
 ;
+// ------------------------------------------------------------------
+// GIOCHI PER MESTIERE (espansione 2026-12-28, decisione di Ivan:
+// «Pochissimi sono. Devi mettere tanti. Devono essere minigiochi per
+// ogni mestiere.»). Oltre ai 6 giochi generali, nella sezione
+// «Mini-giochi dei Mestieri» l'utente sceglie un mestiere dall'elenco
+// ufficiale (src/data.js, OCCUPATIONS) e gioca a 4 giochi con i
+// contenuti di QUEL mestiere: attrezzi, domande, sicurezza e fasi di
+// lavoro propri del mestiere.
+//
+// I contenuti sono organizzati per FAMIGLIE di mestieri affini: ogni
+// famiglia ha attrezzi, domande, frasi di sicurezza e lavori a fasi
+// scritti per quei mestieri. La copertura è totale e sotto test: ogni
+// mestiere dell'elenco ufficiale appartiene a una famiglia (test in
+// test/giochi-mestieri.test.js). I motori sono quelli condivisi di
+// src/novita.js (createChoiceGame, createTrueFalseGame,
+// createOrderGame): qui vivono solo dati e la costruzione delle
+// banche nel formato dei motori.
+// Formato compatto delle famiglie:
+//   tools:  [nome attrezzo, a cosa serve]
+//   quiz:   [domanda, [4 opzioni], indice risposta giusta]
+//   safety: [frase, vero/falso]
+//   jobs:   [titolo del lavoro, [5 fasi in ordine]]
+// ------------------------------------------------------------------
+
+function normalizeName(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function shuffleWith(rng, arr) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+const TRADE_GAME_FAMILIES = [
+  // ---------------------------------------------------------- Industria e artigianato
+  { id: 'magazzino', label: 'Magazzino e logistica', icon: '📦', color: '#1d6fb8',
+    occupations: ['Magazziniere', 'Magazziniere farmaceutico', 'Addetto logistica', 'Imballatore', 'Carrellista'],
+    tools: [
+      ['Transpallet', 'Spostare i bancali di merce tra scaffali e baie di carico'],
+      ['Muletto', 'Sollevare e impilare i bancali sugli scaffali alti'],
+      ['Lettore di codici a barre', 'Leggere le etichette e registrare entrate e uscite della merce'],
+      ['Reggiatrice', 'Chiudere e fissare colli e bancali con le regge in plastica o metallo'],
+      ['Film estensibile', 'Avvolgere e stabilizzare la merce sui bancali'],
+      ['Bilancia industriale', 'Pesare colli e bancali prima della spedizione']
+    ],
+    quiz: [
+      ['Cosa significa la sigla DDT?', ['Documento di trasporto', 'Dichiarazione di tesoreria', 'Documento tecnico di tornitura', 'Distinta di taglio'], 0],
+      ['Nel metodo FIFO, quale merce esce per prima dal magazzino?', ['Quella entrata per prima', 'Quella entrata per ultima', 'Quella più costosa', 'Quella più leggera'], 0],
+      ['A cosa serve la lista di prelievo (picking)?', ['Elenca la merce da prelevare per un ordine', 'È la fattura del cliente', 'Autorizza le ferie', 'Registra le presenze'], 0],
+      ['Cosa identifica il codice a barre su un collo?', ['Il prodotto e la sua destinazione', 'Il prezzo al pubblico soltanto', 'Il nome del corriere', 'La data di assunzione'], 0],
+      ['Perché i bancali si avvolgono col film estensibile?', ['Per stabilizzare il carico durante il trasporto', 'Per nascondere la merce', 'Per renderli più leggeri', 'Per contarli meglio'], 0]
+    ],
+    safety: [
+      ['I corridoi del magazzino vanno tenuti liberi da colli e bancali.', true],
+      ['Con il muletto si può sollevare un collega sulla forca per raggiungere uno scaffale alto.', false],
+      ['Le merci pesanti si stivano in basso, quelle leggere in alto.', true],
+      ['Per fare prima si può correre tra gli scaffali col transpallet carico.', false],
+      ['Prima di sollevare un collo pesante a mano si valuta il peso e si chiede aiuto se serve.', true],
+      ['Le uscite di emergenza possono restare bloccate dai bancali per poche ore.', false]
+    ],
+    jobs: [
+      ['Preparare una spedizione in magazzino', ['Ricevi l’ordine e la lista di prelievo', 'Prelevi la merce dagli scaffali', 'Controlli quantità e integrità dei colli', 'Imballi ed etichetti i colli', 'Carichi il mezzo e consegni i documenti']],
+      ['Ricevere la merce in entrata', ['Scarichi il mezzo in baia di carico', 'Controlli i colli contro il documento di trasporto', 'Segnali subito danni o differenze', 'Registri la merce a sistema', 'Smisti i bancali nelle posizioni di stoccaggio']]
+    ] },
+  { id: 'metalmeccanica', label: 'Metalmeccanica e officina meccanica', icon: '⚙️', color: '#546e7a',
+    occupations: ['Metalmeccanico', 'Tornitore', 'Fresatore', 'Operaio di produzione', 'Tecnico di manutenzione', 'Controllo qualità'],
+    tools: [
+      ['Tornio', 'Sagomare pezzi cilindrici di metallo che ruotano contro un utensile'],
+      ['Fresatrice', 'Lavorare superfici piane e scanalature sui pezzi di metallo'],
+      ['Calibro', 'Misurare diametri e spessori con precisione al decimo di millimetro'],
+      ['Trapano a colonna', 'Fare fori precisi e perpendicolari sui pezzi'],
+      ['Chiave dinamometrica', 'Serrare bulloni con la coppia esatta prevista dal progetto'],
+      ['Micrometro', 'Misurare spessori con precisione al centesimo di millimetro']
+    ],
+    quiz: [
+      ['Al tornio, durante la lavorazione…', ['Il pezzo ruota e l’utensile avanza', 'Il pezzo resta fermo e ruota solo l’utensile', 'Il pezzo si riscalda in forno', 'Il pezzo si misura col metro da sarto'], 0],
+      ['Cosa misura il calibro?', ['Diametri, spessori e profondità', 'La temperatura del pezzo', 'La durezza del metallo', 'Il peso del pezzo'], 0],
+      ['Perché si usa il liquido refrigerante nelle lavorazioni?', ['Raffredda utensile e pezzo e aiuta il taglio', 'Lucida il pezzo finito', 'Colora il metallo', 'Rende il pezzo più leggero'], 0],
+      ['Un pezzo fuori tolleranza…', ['Va scartato o rilavorato, mai montato', 'Si monta lo stesso', 'Si nasconde tra quelli buoni', 'Si vende scontato'], 0],
+      ['La chiave dinamometrica serve a…', ['Serrare con la coppia giusta', 'Misurare le lunghezze', 'Tagliare i bulloni', 'Sollevare i pezzi pesanti'], 0]
+    ],
+    safety: [
+      ['Gli occhiali di protezione sono obbligatori vicino alle macchine utensili.', true],
+      ['I trucioli metallici si tolgono a mani nude mentre la macchina gira.', false],
+      ['Prima della manutenzione si ferma la macchina e si blocca l’avvio accidentale.', true],
+      ['Guanti larghi e maniche svolazzanti sono comodi vicino al tornio in rotazione.', false],
+      ['Un utensile scheggiato va sostituito, non usato finché tiene.', true],
+      ['Se il pezzo è piccolo si può tenere in mano sotto il trapano a colonna.', false]
+    ],
+    jobs: [
+      ['Tornire un perno su misura', ['Leggi il disegno tecnico e le tolleranze', 'Monta il pezzo grezzo nel mandrino', 'Imposta velocità e utensile', 'Esegui le passate di sgrossatura e finitura', 'Misura il pezzo e controlla le tolleranze']],
+      ['Fermare una linea per manutenzione', ['Segnali il fermo e metti in sicurezza la linea', 'Togli energia e blocca gli avviamenti accidentali', 'Sostituisci il pezzo usurato', 'Rimonti e allinei le parti', 'Provi la macchina e riavvii la produzione']]
+    ] },
+  { id: 'saldatura', label: 'Saldatura, fabbro e carpenteria metallica', icon: '🔥', color: '#b45309',
+    occupations: ['Saldatore', 'Fabbro', 'Carpentiere'],
+    tools: [
+      ['Saldatrice', 'Unire pezzi di metallo fondendoli con l’arco elettrico o il filo continuo'],
+      ['Smerigliatrice angolare', 'Tagliare e sbavare il metallo con il disco'],
+      ['Maschera da saldatore', 'Proteggere occhi e viso da scintille e raggi dell’arco'],
+      ['Morsetto a C', 'Bloccare i pezzi in posizione prima di saldarli'],
+      ['Martello da fabbro', 'Piegare e sagomare il ferro sul banco e sull’incudine'],
+      ['Squadra da carpentiere', 'Controllare angoli e allineamenti delle strutture metalliche']
+    ],
+    quiz: [
+      ['Prima di saldare due pezzi bisogna…', ['Pulirli e fissarli in posizione', 'Bagnarli con acqua', 'Verniciarli', 'Oliarli bene'], 0],
+      ['La maschera da saldatore protegge da…', ['Raggi ultravioletti e scintille', 'Rumore della smerigliatrice', 'Polvere di legno', 'Freddo del capannone'], 0],
+      ['Un cordone di saldatura regolare indica…', ['Una fusione uniforme e resistente', 'Una saldatura da rifare', 'Un pezzo da scartare', 'Corrente troppo bassa'], 0],
+      ['Il carpentiere metallico monta soprattutto…', ['Strutture e telai in metallo', 'Tetti in legno', 'Impianti idraulici', 'Pavimenti in ceramica'], 0],
+      ['Dopo il taglio con la smerigliatrice, i bordi…', ['Si sbavano per togliere le parti taglienti', 'Si lasciano taglienti', 'Si bagnano', 'Si vernicia subito sopra'], 0]
+    ],
+    safety: [
+      ['Prima di saldare si allontanano i materiali infiammabili dalla zona.', true],
+      ['Si può saldare senza maschera se il punto è piccolo e veloce.', false],
+      ['Le bombole del gas vanno tenute in piedi e fissate perché non cadano.', true],
+      ['I guanti da saldatore, anche bagnati, proteggono dalla corrente elettrica.', false],
+      ['Dopo la saldatura il pezzo resta caldo a lungo: non si tocca a mani nude.', true],
+      ['Se la protezione della smerigliatrice dà fastidio si può togliere.', false]
+    ],
+    jobs: [
+      ['Saldare un cancello in ferro', ['Prendi le misure e taglia i profili', 'Prepara e accoppia i pezzi sul banco', 'Punta i pezzi e controlla squadro e diagonali', 'Salda tutti i giunti', 'Sbava, carteggia e passa l’antiruggine']]
+    ] },
+  { id: 'meccanico', label: 'Meccanico d’auto', icon: '🔧', color: '#37474f',
+    occupations: ['Meccanico'],
+    tools: [
+      ['Chiave a bussola', 'Svitare e serrare dadi e bulloni delle varie misure'],
+      ['Ponte sollevatore', 'Sollevare l’auto per lavorare sotto in sicurezza'],
+      ['Tester OBD', 'Leggere gli errori registrati dalla centralina dell’auto'],
+      ['Cric idraulico', 'Sollevare un lato dell’auto per togliere una ruota'],
+      ['Avvitatore pneumatico', 'Svitare rapidamente i bulloni delle ruote'],
+      ['Pinza', 'Afferrare, piegare e tagliare fili e piccoli pezzi']
+    ],
+    quiz: [
+      ['La diagnosi elettronica si collega…', ['Alla presa OBD della centralina', 'Solo alla batteria', 'Al serbatoio', 'Al tubo di scarico'], 0],
+      ['L’olio motore si controlla bene…', ['A motore freddo e con l’auto in piano', 'A motore bollente', 'Solo dopo un lungo viaggio', 'Mai, ci pensa il meccanico'], 0],
+      ['Se la frenata si allunga e i freni fischiano…', ['Vanno controllate pastiglie e dischi', 'È normale, succede sempre', 'Basta alzare il volume della radio', 'Si aggiunge acqua nel serbatoio'], 0],
+      ['La convergenza regola…', ['L’allineamento delle ruote', 'La pressione dell’olio', 'La carica della batteria', 'Il climatizzatore'], 0],
+      ['Dopo aver cambiato una ruota, i bulloni…', ['Si serrano in croce con la coppia giusta', 'Si lasciano leggermente lenti', 'Si serrano a caso', 'Si ingrassano prima'], 0]
+    ],
+    safety: [
+      ['Sotto un’auto sollevata si lavora solo con ponte o cavalletti sicuri, mai col solo cric.', true],
+      ['La benzina si può travasare vicino a una fiamma libera se si fa in fretta.', false],
+      ['L’olio esausto si smaltisce negli appositi contenitori, mai negli scarichi.', true],
+      ['Per provare i freni basta una frenata brusca in mezzo al traffico.', false],
+      ['Prima di lavorare sull’impianto elettrico si scollega la batteria.', true],
+      ['In officina i guanti non servono mai, nemmeno con i solventi.', false]
+    ],
+    jobs: [
+      ['Un tagliando completo', ['Solleva l’auto e scarica l’olio vecchio', 'Sostituisci filtro olio e filtro aria', 'Controlla freni, gomme e livelli', 'Riempi con l’olio nuovo e azzera la spia di manutenzione', 'Prova l’auto e consegna la scheda dei controlli']]
+    ] },
+  { id: 'elettricista', label: 'Elettricista', icon: '⚡', color: '#d97706',
+    occupations: ['Elettricista'],
+    tools: [
+      ['Multimetro', 'Misurare tensione, continuità e resistenza nei circuiti'],
+      ['Cacciavite cercafase', 'Verificare se un conduttore è in tensione'],
+      ['Pinza amperometrica', 'Misurare la corrente senza interrompere il circuito'],
+      ['Forbici da elettricista', 'Tagliare e spelare i cavi elettrici'],
+      ['Nastro isolante', 'Isolare giunzioni e tratti spellati dei cavi'],
+      ['Sonda guidacavo', 'Far passare i cavi dentro i tubi corrugati']
+    ],
+    quiz: [
+      ['Prima di lavorare su un quadro elettrico bisogna…', ['Togliere tensione e verificare che non ci sia corrente', 'Bagnare le mani', 'Togliere i guanti', 'Accendere tutte le luci'], 0],
+      ['Il cavo giallo-verde è…', ['La messa a terra', 'La fase', 'Il neutro', 'Il cavo del citofono'], 0],
+      ['L’interruttore differenziale (salvavita) scatta quando…', ['C’è una dispersione di corrente verso terra', 'Si accende una lampadina', 'Fuori piove', 'Si accende il forno'], 0],
+      ['Il multimetro impostato sui volt misura…', ['La tensione elettrica', 'Solo la lunghezza dei cavi', 'Il peso delle batterie', 'La temperatura dei cavi'], 0],
+      ['Una presa con troppe spine collegate…', ['Può surriscaldarsi ed è pericolosa', 'Diventa più potente', 'Fa risparmiare corrente', 'È vietata solo in cucina'], 0]
+    ],
+    safety: [
+      ['Con le mani bagnate non si toccano prese e interruttori.', true],
+      ['Un cavo danneggiato si ripara con un giro di nastro e si usa come prima.', false],
+      ['Prima di cambiare una lampadina si spegne l’interruttore.', true],
+      ['Per provare se c’è corrente basta toccare il cavo con un dito.', false],
+      ['Gli attrezzi isolati proteggono solo se integri e asciutti.', true],
+      ['Se il salvavita scatta spesso si può escludere e andare avanti.', false]
+    ],
+    jobs: [
+      ['Installare un punto luce nuovo', ['Stendi il tubo corrugato e fai passare i cavi', 'Monta scatola e frutti', 'Collega fase, neutro e terra', 'Rimetti tensione e prova col tester', 'Chiudi le placche e verifica il funzionamento']]
+    ] },
+  { id: 'idraulico', label: 'Idraulico', icon: '🚿', color: '#0284c7',
+    occupations: ['Idraulico'],
+    tools: [
+      ['Tagliatubi', 'Tagliare tubi di rame e plastica a misura e in squadro'],
+      ['Chiave a pappagallo', 'Stringere raccordi e dadi dei tubi'],
+      ['Sonda sturalavandini', 'Liberare gli scarichi ostruiti'],
+      ['Teflon', 'Sigillare le filettature dei raccordi idraulici'],
+      ['Livella', 'Dare la giusta pendenza a tubi e sanitari'],
+      ['Polifusore', 'Unire i tubi in plastica saldandoli a caldo']
+    ],
+    quiz: [
+      ['Il sifone sotto il lavandino serve a…', ['Bloccare i cattivi odori con la sua acqua', 'Riscaldare l’acqua', 'Aumentare la pressione', 'Filtrare l’acqua potabile'], 0],
+      ['Prima di riparare un rubinetto che perde bisogna…', ['Chiudere l’acqua dalla valvola o dal contatore', 'Togliere la corrente di casa', 'Svuotare la caldaia', 'Coprire il pavimento'], 0],
+      ['La pendenza dei tubi di scarico serve a…', ['Far defluire l’acqua verso la colonna di scarico', 'Bloccare l’acqua nei tubi', 'Riscaldare i tubi', 'Ridurre solo il rumore'], 0],
+      ['Il teflon si avvolge…', ['Sul filetto, nel senso dell’avvitamento', 'Sulla maniglia del rubinetto', 'Fuori dal tubo', 'Intorno allo scarico'], 0],
+      ['Una caldaia che perde acqua da sotto può indicare…', ['Un raccordo o una valvola da controllare subito', 'Che funziona meglio', 'Che va solo rabboccata e dimenticata', 'Un errore del contatore'], 0]
+    ],
+    safety: [
+      ['Prima di aprire un impianto si chiude l’acqua e si scarica la pressione residua.', true],
+      ['Per sturare uno scarico si possono mescolare prodotti chimici diversi a caso.', false],
+      ['Fiamme libere e bombole vanno tenute lontane dai materiali infiammabili.', true],
+      ['Se senti odore di gas, accendi un fiammifero per trovare la perdita.', false],
+      ['Acqua e prese elettriche vicine sono un pericolo: prima si mette in sicurezza la zona.', true],
+      ['Un tubo che perde poco si può lasciare così per mesi senza conseguenze.', false]
+    ],
+    jobs: [
+      ['Sostituire un rubinetto che perde', ['Chiudi l’acqua e scarica l’impianto', 'Smonta il vecchio rubinetto', 'Pulisci le filettature e metti il teflon nuovo', 'Monta e collega il rubinetto nuovo', 'Apri l’acqua e controlla che non perda']]
+    ] },
+  { id: 'muratore', label: 'Muratore ed edilizia', icon: '🧱', color: '#9a3412',
+    occupations: ['Muratore'],
+    tools: [
+      ['Cazzuola', 'Stendere e lisciare la malta tra i mattoni'],
+      ['Livella a bolla', 'Controllare che muri e piani siano diritti e a livello'],
+      ['Filo a piombo', 'Verificare la verticalità dei muri'],
+      ['Frattazzo', 'Lisciare intonaci e massetti'],
+      ['Betoniera', 'Preparare malta e calcestruzzo nelle giuste dosi'],
+      ['Staggia', 'Tirare le linee di riferimento e livellare le superfici']
+    ],
+    quiz: [
+      ['La malta è fatta di…', ['Sabbia, cemento, calce e acqua', 'Solo acqua e terra', 'Vernice e sabbia', 'Gesso e olio'], 0],
+      ['Il filo a piombo controlla…', ['La verticalità', 'L’orizzontalità', 'La temperatura', 'L’umidità dell’aria'], 0],
+      ['I mattoni si posano a giunti sfalsati per…', ['Dare più resistenza al muro', 'Usare meno malta', 'Finire prima', 'Nascondere i difetti'], 0],
+      ['Dopo il getto, il calcestruzzo…', ['Va tenuto umido nei primi giorni di presa', 'Si scalda col fuoco', 'Si copre di olio', 'Si lascia seccare al vento forte'], 0],
+      ['Prima di intonacare una parete…', ['Si pulisce e si bagna il supporto', 'Si vernicia a smalto', 'Si copre di carta', 'Si riscalda con la stufa'], 0]
+    ],
+    safety: [
+      ['In cantiere il casco si porta sempre, anche solo per attraversare l’area.', true],
+      ['Dai ponteggi si possono togliere i pezzi che danno fastidio.', false],
+      ['Le scale vanno appoggiate stabili e controllate prima di salire.', true],
+      ['Sollevare i blocchi pesanti da soli e di schiena è il modo più veloce.', false],
+      ['Quando si taglia o si impasta a secco serve la mascherina contro le polveri.', true],
+      ['Un ponteggio senza parapetto è sicuro se si sta attenti.', false]
+    ],
+    jobs: [
+      ['Alzare un muro in mattoni', ['Traccia la linea del muro e prepara la malta', 'Posa la prima fila a piombo e in squadro', 'Alza le file successive a giunti sfalsati', 'Controlla piombo e livello a ogni fila', 'Rifinisci i giunti e pulisci la parete']]
+    ] },
+  { id: 'falegname', label: 'Falegname e legno', icon: '🪚', color: '#92400e',
+    occupations: ['Falegname'],
+    tools: [
+      ['Sega circolare', 'Tagliare tavole e pannelli di legno a misura'],
+      ['Pialla', 'Lisciare e portare a spessore le tavole di legno'],
+      ['Scalpello', 'Incidere e scavare il legno per incastri e finiture'],
+      ['Metro pieghevole', 'Misurare lunghezze e segnare i tagli sul legno'],
+      ['Morsetti da falegname', 'Tenere fermi i pezzi durante incollaggio e taglio'],
+      ['Carta abrasiva', 'Levigare le superfici prima della finitura']
+    ],
+    quiz: [
+      ['Prima di tagliare un pannello bisogna…', ['Misurare due volte e segnare la linea di taglio', 'Tagliare a occhio', 'Bagnare il legno', 'Oliare la lama'], 0],
+      ['La venatura del legno indica…', ['La direzione delle fibre, utile per tagli e piallature', 'Il prezzo della tavola', 'L’età esatta del mobile', 'Il colore della vernice'], 0],
+      ['Un incastro a coda di rondine serve a…', ['Unire due pezzi in modo robusto e preciso', 'Decorare soltanto', 'Nascondere i chiodi', 'Alleggerire il mobile'], 0],
+      ['La colla vinilica si usa per…', ['Incollare legno con legno', 'Verniciare i mobili', 'Pulire gli attrezzi', 'Colorare il legno'], 0],
+      ['Un mobile su misura si consegna dopo…', ['Il controllo di squadro, ante e finitura', 'La prima mano di vernice', 'Averlo fotografato', 'Averlo pesato'], 0]
+    ],
+    safety: [
+      ['Vicino alla sega circolare: mani lontane dalla lama e pezzo sempre guidato.', true],
+      ['Un pezzo piccolo si tiene con le dita vicino alla lama, così non scappa.', false],
+      ['La polvere di legno si aspira e si lavora con la mascherina.', true],
+      ['I guanti larghi sono ideali con le macchine rotanti del legno.', false],
+      ['Prima di cambiare una lama si stacca la spina della macchina.', true],
+      ['Gli scarti di legno sul pavimento si possono calpestare senza problemi.', false]
+    ],
+    jobs: [
+      ['Costruire un armadio su misura', ['Prendi le misure della parete e disegna il progetto', 'Taglia i pannelli a misura', 'Assembla la struttura e controlla lo squadro', 'Monta ante e cassetti', 'Leviga, rifinisci e consegna']]
+    ] },
+  { id: 'artigiano', label: 'Artigianato artistico', icon: '🏺', color: '#7c3aed',
+    occupations: ['Artigiano', 'Ceramista', 'Tappezziere', 'Vetraio', 'Orafo'],
+    tools: [
+      ['Tornio da ceramista', 'Modellare vasi e oggetti con l’argilla che ruota'],
+      ['Tagliavetro', 'Incidere e tagliare le lastre di vetro a misura'],
+      ['Lime da orafo', 'Rifinire e sagomare i metalli preziosi'],
+      ['Ago e filo robusto', 'Cucire tessuti, pelli e imbottiture'],
+      ['Smalti e pennelli', 'Decorare e smaltare ceramiche e superfici'],
+      ['Martelletto', 'Sagomare e dare texture a metalli e materiali delicati']
+    ],
+    quiz: [
+      ['La ceramica si cuoce…', ['In forno ad alta temperatura', 'In frigorifero', 'In acqua fredda', 'Solo al sole'], 0],
+      ['Il vetro si taglia…', ['Incidendo la superficie e spezzando lungo la linea', 'Con la sega da legno', 'A martellate leggere', 'Col calore di una candela'], 0],
+      ['Un tessuto da tappezzeria deve essere…', ['Resistente all’uso e ben teso sul telaio', 'Il più sottile possibile', 'Sempre bianco', 'Elastico come la gomma'], 0],
+      ['L’oro si lavora bene perché…', ['È malleabile e non si ossida', 'È il metallo più duro', 'Si scioglie al sole', 'Costa pochissimo'], 0],
+      ['Prima di smaltare un pezzo di ceramica…', ['Deve aver fatto la prima cottura (biscotto)', 'Va tenuto in acqua un giorno', 'Va dipinto a olio', 'Va messo in congelatore'], 0]
+    ],
+    safety: [
+      ['Nel taglio del vetro, guanti e occhiali proteggono da schegge e bordi taglienti.', true],
+      ['Le schegge di vetro si raccolgono a mani nude per fare prima.', false],
+      ['Smalti e polveri si maneggiano con mascherina e in ambienti ventilati.', true],
+      ['Il forno da ceramica si apre appena spento per controllare subito i pezzi.', false],
+      ['Aghi, lame e taglierini si ripongono sempre al loro posto dopo l’uso.', true],
+      ['I solventi si possono tenere aperti vicino alle fiamme del laboratorio.', false]
+    ],
+    jobs: [
+      ['Realizzare un vaso in ceramica', ['Prepara e impasta l’argilla', 'Modella il vaso al tornio', 'Lascia asciugare lentamente', 'Cuoci il biscotto in forno', 'Smalta e fai la seconda cottura']]
+    ] },
+  // ---------------------------------------------------------- Trasporti e mare
+  { id: 'strada-merci', label: 'Trasporto merci su strada', icon: '🚚', color: '#0f766e',
+    occupations: ['Camionista', 'Corriere', 'Fattorino'],
+    tools: [
+      ['Tachigrafo', 'Registrare tempi di guida, soste e velocità del camion'],
+      ['Cinghie di fissaggio', 'Bloccare il carico perché non si sposti durante il viaggio'],
+      ['Sponda idraulica', 'Caricare e scaricare colli pesanti dal cassone'],
+      ['Navigatore per mezzi pesanti', 'Scegliere strade adatte a peso e altezza del camion'],
+      ['Palmare delle consegne', 'Registrare le consegne e raccogliere la firma del cliente'],
+      ['Carrello a mano', 'Portare i colli dal furgone alla porta del cliente']
+    ],
+    quiz: [
+      ['Il tachigrafo registra…', ['Tempi di guida e di riposo', 'Solo la velocità massima', 'Il consumo di carburante', 'Le telefonate del conducente'], 0],
+      ['Prima di partire, il conducente deve…', ['Controllare il fissaggio del carico e il giro del mezzo', 'Solo fare il pieno', 'Solo firmare i documenti', 'Accendere la radio'], 0],
+      ['Le ore di guida e riposo servono a…', ['Evitare la stanchezza al volante', 'Far risparmiare carburante', 'Pagare meno pedaggi', 'Arrivare prima'], 0],
+      ['Se un collo è danneggiato alla consegna…', ['Si fa scrivere la riserva sul documento', 'Si nasconde sotto gli altri', 'Si consegna senza dire nulla', 'Si butta via'], 0],
+      ['In caso di pioggia forte con il camion carico…', ['Si aumenta la distanza di sicurezza', 'Si va più forte per finire prima', 'Si spengono le luci', 'Si guida sulla corsia di emergenza'], 0]
+    ],
+    safety: [
+      ['Le pause di riposo durante la guida sono obbligatorie, non un optional.', true],
+      ['Se si è stanchi basta aprire il finestrino e si può guidare tutta la notte.', false],
+      ['Il carico va fissato anche per i viaggi brevi.', true],
+      ['Durante le manovre in retromarcia non serve guardarsi intorno se c’è la telecamera.', false],
+      ['Prima di salire in cabina si controllano gomme, luci e freni.', true],
+      ['Il telefono in mano mentre si guida è permesso per le consegne urgenti.', false]
+    ],
+    jobs: [
+      ['Una giornata di consegne', ['Ritiri documenti e lista delle consegne', 'Carichi i colli in ordine di giro', 'Controlli il fissaggio del carico', 'Consegni ai clienti e raccogli le firme', 'Rientri e scarichi resi e documenti']]
+    ] },
+  { id: 'autista-persone', label: 'Trasporto persone', icon: '🚌', color: '#0369a1',
+    occupations: ['Autista', 'Tassista', 'Conduttore autobus'],
+    tools: [
+      ['Tassametro', 'Calcolare il costo della corsa in taxi in base a tempo e distanza'],
+      ['Obliteratrice', 'Convalidare i biglietti dei passeggeri sull’autobus'],
+      ['Radio di bordo', 'Ricevere chiamate e indicazioni dalla centrale'],
+      ['Specchi e telecamere', 'Controllare porte e angoli ciechi del mezzo'],
+      ['Rampa per disabili', 'Far salire in sicurezza le persone in carrozzina'],
+      ['App delle corse', 'Ricevere le richieste dei clienti e il percorso']
+    ],
+    quiz: [
+      ['Prima di chiudere le porte dell’autobus, il conducente…', ['Controlla che nessuno stia salendo o scendendo', 'Accelera subito', 'Spegne le luci', 'Apre tutte le porte'], 0],
+      ['Il tassametro misura la corsa in base a…', ['Distanza e tempo', 'Solo il traffico', 'Il numero di passeggeri', 'Il modello dell’auto'], 0],
+      ['Un passeggero senza biglietto sull’autobus…', ['Va invitato a comprarlo o a scendere, secondo le regole', 'Viaggia gratis se è simpatico', 'Paga il doppio in contanti al conducente', 'Si nasconde'], 0],
+      ['In caso di malore di un passeggero…', ['Si ferma in sicurezza e si chiama il 112 se serve', 'Si prosegue fino al capolinea', 'Si apre la porta in corsa', 'Si ignora'], 0],
+      ['La cintura di sicurezza in auto…', ['Va allacciata sempre, anche dietro', 'Serve solo in autostrada', 'È optional per i tragitti brevi', 'La usa solo il conducente'], 0]
+    ],
+    safety: [
+      ['La stanchezza al volante è pericolosa quanto l’alcol: se si è stanchi ci si ferma.', true],
+      ['Per guardare il telefono basta un secondo, anche in mezzo al traffico.', false],
+      ['Le porte si chiudono solo quando la salita e la discesa sono finite.', true],
+      ['Con la pioggia si può mantenere la stessa distanza di sicurezza del sole.', false],
+      ['Prima del turno si controllano freni, luci e porte del mezzo.', true],
+      ['Un passeggero che disturba si fa scendere dove capita, anche in galleria.', false]
+    ],
+    jobs: [
+      ['Iniziare il turno in autobus', ['Ritiri il mezzo e controlli documenti e dotazioni', 'Fai il giro di controllo: gomme, luci, porte', 'Accendi obliteratrice e display della linea', 'Parti in orario dalla rimessa', 'Raggiungi il capolinea e apri le porte ai passeggeri']]
+    ] },
+  { id: 'mare', label: 'Mare e navigazione', icon: '⚓', color: '#155e75',
+    occupations: ['Marinaio', 'Capitano di nave', 'Ufficiale di bordo', 'Operatore portuale', 'Meccanico navale', 'Magazziniere portuale'],
+    tools: [
+      ['Bussola', 'Mantenere la rotta della nave rispetto ai punti cardinali'],
+      ['Radar di bordo', 'Vedere altre navi e ostacoli anche con buio e nebbia'],
+      ['Cime e parabordi', 'Ormeggiate la nave e proteggerla dagli urti in banchina'],
+      ['Giubbotto di salvataggio', 'Restare a galla in caso di caduta in mare'],
+      ['Carte nautiche', 'Pianificare la rotta conoscendo fondali e pericoli'],
+      ['Gru portuale', 'Caricare e scaricare container e merci dalle navi']
+    ],
+    quiz: [
+      ['La dritta di una nave è…', ['Il lato destro guardando verso prua', 'Il lato sinistro', 'La parte posteriore', 'Il ponte più alto'], 0],
+      ['Il radar di bordo serve a…', ['Individuare navi e ostacoli intorno', 'Misurare la profondità soltanto', 'Chiamare il porto', 'Prevedere il vento'], 0],
+      ['Prima di mollare gli ormeggi si controlla…', ['Meteo, carburante e dotazioni di sicurezza', 'Solo la cambusa', 'Solo la radio', 'Il menu di bordo'], 0],
+      ['Un container si sposta in porto con…', ['Gru e mezzi di sollevamento dedicati', 'Il transpallet a mano', 'La forza dei marinai', 'Il carrello della spesa'], 0],
+      ['In caso di uomo in mare si deve…', ['Dare l’allarme, lanciare un salvagente e non perderlo di vista', 'Tuffarsi subito senza pensare', 'Proseguire la rotta', 'Aspettare il porto'], 0]
+    ],
+    safety: [
+      ['Sul ponte scivoloso si cammina con calzature adatte e ci si tiene ai corrimano.', true],
+      ['Il giubbotto di salvataggio serve solo se non si sa nuotare.', false],
+      ['Prima di lavorare sulle macchine di bordo si avvisa la plancia e si mette in sicurezza.', true],
+      ['Le cime in tensione non si scavalciano mai: se si spezzano colpiscono come fruste.', true],
+      ['In porto si può stare sotto un container sospeso se si fa in fretta.', false],
+      ['Le dotazioni di sicurezza si controllano prima di ogni partenza.', true]
+    ],
+    jobs: [
+      ['Preparare la nave alla partenza', ['Controlla documenti, meteo e rotta', 'Verifica carburante, acqua e dotazioni di sicurezza', 'Controlla ormeggi e passerella', 'Molla le cime con l’equipaggio pronto ai posti', 'Esci dal porto a velocità ridotta e segnalata']]
+    ] },
+  { id: 'pescatore', label: 'Pesca', icon: '🎣', color: '#0e7490',
+    occupations: ['Pescatore', 'Pescatore artigianale'],
+    tools: [
+      ['Reti da pesca', 'Catturare il pesce in mare secondo le regole e le stagioni'],
+      ['Ecoscandaglio', 'Trovare i banchi di pesce e conoscere il fondale'],
+      ['Cassette e ghiaccio', 'Conservare il pescato fresco fino allo sbarco'],
+      ['Salvagente anulare', 'Lanciare a chi cade in mare per tenerlo a galla'],
+      ['Coltello da pesca', 'Pulire il pesce e tagliare lenze e cime'],
+      ['Lampare', 'Attirare i pesci con la luce nelle pesche notturne']
+    ],
+    quiz: [
+      ['L’ecoscandaglio aiuta a…', ['Vedere fondale e banchi di pesce', 'Chiamare altre barche', 'Misurare il vento', 'Cucinare il pesce'], 0],
+      ['Il pesce appena pescato va…', ['Messo subito al ghiaccio', 'Lasciato al sole', 'Tenuto in acqua calda', 'Nascosto sotto coperta'], 0],
+      ['Le maglie delle reti hanno misure minime per…', ['Lasciare liberi i pesci troppo piccoli', 'Pescare più in fretta', 'Risparmiare filo', 'Colorare la rete'], 0],
+      ['Prima di uscire in mare si controlla…', ['Il meteo e le dotazioni di bordo', 'Solo il carburante', 'Solo le reti', 'Il prezzo del pesce'], 0],
+      ['Il pescato si vende…', ['Con le regole igieniche e la tracciabilità del prodotto', 'Direttamente in spiaggia senza documenti', 'Solo ai ristoranti amici', 'Senza ghiaccio'], 0]
+    ],
+    safety: [
+      ['In barca da soli si indossa il giubbotto di salvataggio, sempre.', true],
+      ['Se il mare si alza, si rientra solo dopo aver finito di calare tutte le reti.', false],
+      ['Le mani vanno tenute lontane dai verricelli e dalle cime in tensione.', true],
+      ['Di notte si naviga senza luci per non spaventare i pesci.', false],
+      ['Il ghiaccio sul pescato protegge anche chi lo mangia: la catena del freddo non si interrompe.', true],
+      ['Un coltello che cade sul ponte si raccoglie con i piedi per non piegarsi.', false]
+    ],
+    jobs: [
+      ['Una notte di pesca', ['Controlla meteo, barca e dotazioni', 'Esci dal porto e raggiungi la zona di pesca', 'Cala le reti nei punti scelti', 'Recupera le reti e seleziona il pescato', 'Metti il pesce al ghiaccio e rientri per l’asta']]
+    ] },
+  { id: 'aria', label: 'Aviazione', icon: '✈️', color: '#1e40af',
+    occupations: ['Pilota', 'Assistente di volo', 'Addetto aeroportuale', 'Controllore del traffico aereo'],
+    tools: [
+      ['Checklist di cabina', 'Verificare uno a uno i controlli prima del decollo'],
+      ['Torre di controllo', 'Coordinare decolli e atterraggi degli aerei'],
+      ['Giubbotto ad alta visibilità', 'Essere visti dal personale e dai mezzi in pista'],
+      ['Cuffie antirumore', 'Proteggere l’udito vicino ai motori in pista'],
+      ['Carrello bagagli', 'Portare i bagagli dei passeggeri alla stiva'],
+      ['Maschere d’ossigeno', 'Dare ossigeno ai passeggeri in caso di depressurizzazione']
+    ],
+    quiz: [
+      ['La checklist prima del decollo serve a…', ['Non dimenticare nessun controllo di sicurezza', 'Riempire il tempo in pista', 'Contare i passeggeri', 'Scegliere il menu di bordo'], 0],
+      ['Chi autorizza decollo e atterraggio?', ['La torre di controllo', 'Il passeggero più anziano', 'La compagnia pubblicitaria', 'Il meteo da solo'], 0],
+      ['In pista, il personale a terra porta il giubbotto alta visibilità per…', ['Essere visto da piloti e mezzi in movimento', 'Riconoscere la compagnia', 'Proteggersi dal freddo', 'Tradizione'], 0],
+      ['Durante il briefing di sicurezza, i passeggeri devono…', ['Ascoltare e sapere dove sono uscite e giubbotti', 'Tenere le cuffie con la musica', 'Dormire', 'Fotografare tutto'], 0],
+      ['Un oggetto dimenticato in pista (FOD)…', ['Va rimosso subito: può danneggiare i motori', 'Si lascia, lo sposta il vento', 'Si fotografa e basta', 'Si usa come segnale'], 0]
+    ],
+    safety: [
+      ['In pista si cammina solo nei percorsi segnati e con alta visibilità.', true],
+      ['Vicino a un motore acceso ci si può passare davanti se si fa in fretta.', false],
+      ['Le cuffie antirumore sono obbligatorie nelle zone di rullaggio e rifornimento.', true],
+      ['Se un bagaglio perde liquido sospetto si maneggia a mani nude per capire cos’è.', false],
+      ['Ogni anomalia in pista si segnala subito alla torre o al responsabile.', true],
+      ['Durante il rifornimento i passeggeri possono fumare vicino all’aereo.', false]
+    ],
+    jobs: [
+      ['Preparare un volo alla partenza', ['Controlla piano di volo e meteo', 'Fai i controlli esterni e di cabina con la checklist', 'Imbarca passeggeri e completa i controlli di sicurezza', 'Ricevi l’autorizzazione e decolla', 'Segui la rotta in contatto con la torre']]
+    ] },
+  { id: 'treno-gru-droni', label: 'Treni, gru e droni', icon: '🚆', color: '#334155',
+    occupations: ['Macchinista ferroviario', 'Gruista', 'Pilota di droni'],
+    tools: [
+      ['Freno di emergenza', 'Fermare il treno in caso di pericolo sulla linea'],
+      ['Radiocomando della gru', 'Muovere i carichi sospesi restando a distanza di sicurezza'],
+      ['Anemometro', 'Misurare il vento prima di sollevare carichi con la gru'],
+      ['Controller del drone', 'Pilotare il drone e controllarne quota e posizione'],
+      ['Segnali ferroviari', 'Sapere quando il treno può avanzare o deve fermarsi'],
+      ['Imbracature di sollevamento', 'Agganciare i carichi alla gru in modo equilibrato']
+    ],
+    quiz: [
+      ['Se il vento supera i limiti previsti, il gruista…', ['Ferma i sollevamenti e mette in sicurezza la gru', 'Solleva lo stesso ma più piano', 'Solleva solo carichi leggeri a occhio', 'Chiede aiuto al vento'], 0],
+      ['Un segnale ferroviario rosso significa…', ['Stop: non si avanza', 'Si può passare piano', 'È solo un avviso', 'La stazione è vicina'], 0],
+      ['Prima di far volare un drone si controlla…', ['Zona consentita, meteo e batteria', 'Solo la fotocamera', 'Solo il colore del drone', 'Il numero di foto'], 0],
+      ['Sotto un carico sospeso…', ['Non si passa e non si sosta mai', 'Si passa in fretta', 'Si passa solo col casco', 'Si può sostare se il carico è leggero'], 0],
+      ['Il macchinista prima della partenza verifica…', ['Freni, segnali e documenti di viaggio', 'Solo i biglietti', 'Solo il carburante', 'La cambusa'], 0]
+    ],
+    safety: [
+      ['Nessuno deve trovarsi sotto un carico sospeso, in nessun caso.', true],
+      ['Con vento forte la gru può lavorare se il carico è ben imbracato.', false],
+      ['Il drone non si fa volare sopra le persone né vicino agli aeroporti.', true],
+      ['Sui binari si può camminare se il treno sembra lontano.', false],
+      ['L’imbracatura del carico si controlla prima di ogni sollevamento.', true],
+      ['Se il radiocomando della gru si scarica, si continua a gesti improvvisati.', false]
+    ],
+    jobs: [
+      ['Sollevare un carico con la gru', ['Controlla vento, area e piano di sollevamento', 'Scegli e verifica le imbracature', 'Aggancia il carico in equilibrio', 'Solleva lentamente seguendo i segnali dell’aiutante', 'Deposita il carico e libera le imbracature']]
+    ] },
+  // ---------------------------------------------------------- Salute e cura
+  { id: 'medico', label: 'Medicina e chirurgia', icon: '🩺', color: '#0f766e',
+    occupations: ['Dottore', 'Chirurgo', 'Anestesista', 'Radiologo'],
+    tools: [
+      ['Stetoscopio', 'Ascoltare cuore, polmoni e addome del paziente'],
+      ['Sfigmomanometro', 'Misurare la pressione arteriosa'],
+      ['Bisturi', 'Incidere con precisione durante gli interventi chirurgici'],
+      ['Monitor dei parametri', 'Controllare battito, ossigeno e pressione durante l’anestesia'],
+      ['Lastre e immagini diagnostiche', 'Vedere dentro il corpo per trovare fratture e problemi'],
+      ['Camice e guanti sterili', 'Proteggere paziente e operatore dalle infezioni']
+    ],
+    quiz: [
+      ['La pressione si misura in…', ['Millimetri di mercurio (mmHg)', 'Chili', 'Litri', 'Gradi soltanto'], 0],
+      ['Prima di un intervento, il paziente deve…', ['Essere informato e firmare il consenso', 'Mangiare abbondante', 'Non sapere nulla', 'Portare i documenti dell’auto'], 0],
+      ['L’anestesista durante l’intervento…', ['Controlla respiro, battito e profondità del sonno', 'Opera al posto del chirurgo', 'Accoglie i parenti', 'Prepara i pasti'], 0],
+      ['Una radiografia serve a vedere bene…', ['Ossa e alcuni organi interni', 'Solo la pelle', 'Il colore degli occhi', 'I pensieri'], 0],
+      ['Lavarsi le mani prima di visitare un paziente…', ['Riduce il rischio di infezioni', 'È solo una formalità', 'Serve solo in chirurgia', 'Si fa una volta al giorno'], 0]
+    ],
+    safety: [
+      ['Guanti e igiene delle mani proteggono pazienti e operatori dalle infezioni.', true],
+      ['Un ago usato si può richiudere col cappuccio usando due mani.', false],
+      ['Prima di somministrare un farmaco si controllano paziente, farmaco e dose.', true],
+      ['I dati sanitari dei pazienti si possono raccontare in giro se sono interessanti.', false],
+      ['In sala operatoria entrano solo persone autorizzate e con abbigliamento sterile.', true],
+      ['Se si è molto stanchi si può operare lo stesso, basta il caffè.', false]
+    ],
+    jobs: [
+      ['Una visita medica completa', ['Accogli il paziente e ascolta i sintomi', 'Visita e misura i parametri vitali', 'Valuta esami e immagini se servono', 'Spiega la diagnosi e la cura in modo chiaro', 'Scrivi la documentazione e fissa il controllo']]
+    ] },
+  { id: 'infermiere', label: 'Assistenza infermieristica e cura', icon: '💉', color: '#0891b2',
+    occupations: ['Infermiere', 'Operatore sociosanitario', 'Paramedico', 'Badante'],
+    tools: [
+      ['Termometro', 'Misurare la temperatura corporea del paziente'],
+      ['Saturimetro', 'Misurare l’ossigeno nel sangue dal dito'],
+      ['Carrello delle terapie', 'Preparare e portare i farmaci ai pazienti in sicurezza'],
+      ['Sollevatore per pazienti', 'Spostare persone non autosufficienti senza farsi male'],
+      ['Cerotti e garze sterili', 'Medicare ferite e proteggere la pelle'],
+      ['Guanti monouso', 'Proteggersi e proteggere i pazienti durante l’assistenza']
+    ],
+    quiz: [
+      ['Il saturimetro misura…', ['L’ossigeno nel sangue', 'La pressione', 'La glicemia', 'La temperatura'], 0],
+      ['Prima di dare un farmaco al paziente si verifica…', ['Nome del paziente, farmaco, dose e orario', 'Solo il colore della compressa', 'Solo la fame del paziente', 'Niente, si va a memoria'], 0],
+      ['La febbre si considera alta sopra…', ['38 gradi circa', '35 gradi', '40 gradi sempre', 'Non esiste un valore'], 0],
+      ['Un paziente allettato va cambiato di posizione per…', ['Prevenire le piaghe da decubito', 'Fargli fare ginnastica', 'Controllare il materasso', 'Tradizione'], 0],
+      ['In ambulanza, la prima cosa da valutare è…', ['Vie aeree, respiro e circolazione', 'Il nome del paziente', 'I documenti', 'Il colore dell’ambulanza'], 0]
+    ],
+    safety: [
+      ['Le mani si igienizzano prima e dopo ogni assistenza al paziente.', true],
+      ['Gli aghi usati si buttano nella spazzatura normale.', false],
+      ['Per spostare un paziente pesante si usano ausili o si chiede aiuto.', true],
+      ['Un farmaco scaduto si può dare se è scaduto da poco.', false],
+      ['I guanti monouso si cambiano tra un paziente e l’altro.', true],
+      ['Se un paziente cade, lo si rialza subito da soli senza valutare come sta.', false]
+    ],
+    jobs: [
+      ['Il giro delle terapie in reparto', ['Prepara il carrello con le terapie prescritte', 'Verifica per ogni paziente farmaco e dose', 'Somministra e osserva la reazione', 'Registra tutto nella cartella', 'Segnala al medico eventuali problemi']]
+    ] },
+  { id: 'dentista', label: 'Dentista e igiene orale', icon: '🦷', color: '#0284c7',
+    occupations: ['Dentista'],
+    tools: [
+      ['Trapano odontoiatrico', 'Rimuovere la carie e preparare il dente all’otturazione'],
+      ['Specchietto dentale', 'Vedere le facce nascoste dei denti'],
+      ['Aspiratore chirurgico', 'Tenere asciutto e pulito il campo di lavoro in bocca'],
+      ['Sonda dentale', 'Controllare carie e stato delle gengive'],
+      ['Lampada polimerizzante', 'Indurire i materiali delle otturazioni con la luce'],
+      ['Radiografie dentali', 'Vedere radici e ossa sotto le gengive']
+    ],
+    quiz: [
+      ['La carie è causata soprattutto da…', ['Batteri che attaccano lo smalto con gli zuccheri', 'Troppa acqua', 'Il freddo', 'Lo spazzolino duro'], 0],
+      ['I denti definitivi in un adulto sono…', ['32', '20', '28 sempre', '40'], 0],
+      ['La pulizia dei denti professionale rimuove…', ['Placca e tartaro', 'Lo smalto', 'Le otturazioni', 'Le gengive'], 0],
+      ['Il filo interdentale serve a…', ['Pulire tra dente e dente dove lo spazzolino non arriva', 'Misurare i denti', 'Tenere fermi i denti', 'Sbiancare'], 0],
+      ['Dopo un’estrazione è meglio…', ['Non sciacquare forte nelle prime ore e seguire le indicazioni', 'Mangiare subito cibi duri', 'Fumare per disinfettare', 'Toccare la ferita con le dita'], 0]
+    ],
+    safety: [
+      ['Strumenti sterili e guanti nuovi per ogni paziente, senza eccezioni.', true],
+      ['Lo stesso paio di guanti va bene per tutta la giornata.', false],
+      ['Gli schermi e gli occhiali proteggono da spruzzi e frammenti.', true],
+      ['Le radiografie si fanno a raffica anche senza necessità.', false],
+      ['Gli aghi e i taglienti usati vanno negli appositi contenitori rigidi.', true],
+      ['La mascherina serve solo se il paziente tossisce.', false]
+    ],
+    jobs: [
+      ['Un’otturazione completa', ['Accogli il paziente e fai l’anestesia se serve', 'Isola il dente e rimuovi la carie', 'Prepara la cavità e applica il materiale', 'Polimerizza e modella l’otturazione', 'Controlla la chiusura e dai le indicazioni al paziente']]
+    ] },
+  { id: 'farmacia', label: 'Farmacia e laboratorio', icon: '💊', color: '#059669',
+    occupations: ['Farmacista', 'Tecnico di laboratorio'],
+    tools: [
+      ['Bilancia di precisione', 'Pesare le sostanze per le preparazioni galeniche'],
+      ['Microscopio', 'Osservare cellule e campioni nelle analisi'],
+      ['Provetta e centrifuga', 'Separare i componenti dei campioni di sangue'],
+      ['Ricettario e gestionale', 'Controllare prescrizioni e dispensare i farmaci giusti'],
+      ['Mortaio e pestello', 'Preparare creme e polveri in farmacia'],
+      ['Termometro da frigo', 'Controllare che i farmaci termolabili restino alla giusta temperatura']
+    ],
+    quiz: [
+      ['Un farmaco con ricetta si può dare senza ricetta se il cliente insiste?', ['No, serve sempre la prescrizione prevista', 'Sì, se è urgente a giudizio del cliente', 'Sì, la prima volta', 'Sì, se è un conoscente'], 0],
+      ['La data di scadenza di un farmaco indica…', ['Il limite entro cui va usato', 'Il giorno di produzione', 'Un consiglio senza importanza', 'La scadenza della scatola soltanto'], 0],
+      ['La centrifuga in laboratorio serve a…', ['Separare i componenti di un campione', 'Riscaldare i campioni', 'Sterilizzare i vetri', 'Pesare i campioni'], 0],
+      ['I farmaci termolabili si conservano…', ['In frigorifero alla temperatura indicata', 'Vicino alla finestra', 'In magazzino caldo', 'Dove capita'], 0],
+      ['Prima di consegnare un farmaco si controlla…', ['Nome, dosaggio e paziente giusto', 'Solo il prezzo', 'Solo la scatola colorata', 'Niente, si fa in fretta'], 0]
+    ],
+    safety: [
+      ['Ogni campione in laboratorio si tratta come potenzialmente infetto.', true],
+      ['In laboratorio si può mangiare al banco tra un’analisi e l’altra.', false],
+      ['Guanti e camice proteggono da sostanze chimiche e campioni biologici.', true],
+      ['Un reagente senza etichetta si annusa per capire cos’è.', false],
+      ['Gli errori di dispensazione si segnalano subito, mai nascosti.', true],
+      ['I farmaci scaduti si possono regalare a chi ne ha bisogno.', false]
+    ],
+    jobs: [
+      ['Preparare una crema galenica in farmacia', ['Leggi la ricetta e verifica dosi e sostanze', 'Pesa gli ingredienti con la bilancia di precisione', 'Mescola nel mortaio fino a crema omogenea', 'Confeziona ed etichetta con nome e scadenza', 'Consegna al cliente con le indicazioni d’uso']]
+    ] },
+  { id: 'benessere-mente', label: 'Cura della persona, mente e riabilitazione', icon: '🧠', color: '#db2777',
+    occupations: ['Ostetrica', 'Fisioterapista', 'Psicologo', 'Nutrizionista', 'Optometrista', 'Logopedista', 'Educatore', 'Assistente sociale'],
+    tools: [
+      ['Lettino da fisioterapia', 'Fare esercizi e trattamenti riabilitativi in sicurezza'],
+      ['Tabella ottometrica', 'Misurare la vista e controllare gli occhi'],
+      ['Bilancia e metro', 'Valutare peso e misure per i piani alimentari'],
+      ['Schede e giochi educativi', 'Aiutare bambini e adulti a esercitare linguaggio e abilità'],
+      ['Tappetino ed elastici', 'Guidare gli esercizi di riabilitazione e movimento'],
+      ['Cartella e ascolto', 'Raccogliere la storia della persona e costruire il percorso di aiuto']
+    ],
+    quiz: [
+      ['La fisioterapia dopo un infortunio serve a…', ['Recuperare movimento e forza in modo graduale', 'Stare fermi per sempre', 'Evitare ogni esercizio', 'Sostituire il medico'], 0],
+      ['Un piano alimentare serio tiene conto di…', ['Salute, abitudini e gusti della persona', 'Solo delle calorie', 'Solo della moda del momento', 'Solo del peso in un giorno'], 0],
+      ['L’ostetrica accompagna soprattutto…', ['Gravidanza, parto e prime cure di mamma e bambino', 'Interventi agli occhi', 'Analisi del sangue', 'Fisioterapia sportiva'], 0],
+      ['La logopedia aiuta chi ha difficoltà di…', ['Linguaggio e comunicazione', 'Vista', 'Udito soltanto', 'Digestione'], 0],
+      ['Il segreto professionale per psicologi e assistenti sociali…', ['Protegge ciò che la persona racconta', 'È un optional', 'Vale solo per i famosi', 'Si può rompere per curiosità'], 0]
+    ],
+    safety: [
+      ['Le informazioni personali degli assistiti restano riservate.', true],
+      ['Un esercizio riabilitativo che fa male si continua comunque fino alla fine.', false],
+      ['L’igiene di mani e strumenti vale anche fuori dagli ospedali.', true],
+      ['Per aiutare una persona in crisi si può promettere qualsiasi cosa.', false],
+      ['Gli ausili e i lettini si controllano prima dell’uso.', true],
+      ['I consigli sulla salute si possono dare a chiunque sui social senza conoscere il caso.', false]
+    ],
+    jobs: [
+      ['Una seduta di riabilitazione', ['Accogli la persona e valuta come sta oggi', 'Riscalda e prepara la zona da trattare', 'Guida gli esercizi con le correzioni', 'Controlla dolore e progressi', 'Assegna gli esercizi per casa e fissa il prossimo incontro']]
+    ] },
+  { id: 'veterinario', label: 'Veterinaria e animali', icon: '🐾', color: '#65a30d',
+    occupations: ['Veterinario'],
+    tools: [
+      ['Stetoscopio veterinario', 'Ascoltare cuore e polmoni degli animali'],
+      ['Microchip e lettore', 'Identificare gli animali e ritrovare i proprietari'],
+      ['Gabbie di degenza', 'Tenere gli animali ricoverati al sicuro e sotto controllo'],
+      ['Bilancia per animali', 'Pesare gli animali per dosare cure e farmaci'],
+      ['Otoscopio', 'Guardare dentro le orecchie degli animali'],
+      ['Guanti e mascherina', 'Proteggersi durante visite e interventi']
+    ],
+    quiz: [
+      ['Il microchip negli animali serve a…', ['Identificarli e ritrovare il proprietario', 'Localizzarli col GPS in tempo reale', 'Misurare la febbre', 'Non serve a nulla'], 0],
+      ['La vaccinazione antirabbica per i cani…', ['È importante e in molti casi obbligatoria per viaggiare', 'È vietata', 'Si fa una volta nella vita a caso', 'Serve solo ai gatti'], 0],
+      ['Un cane che non mangia da giorni e sembra abbattuto…', ['Va visitato dal veterinario', 'Si lascia stare, passa da solo', 'Gli si dà un farmaco a caso', 'Si porta solo a passeggio'], 0],
+      ['I farmaci per animali…', ['Hanno dosi calcolate su specie e peso', 'Sono uguali a quelli umani', 'Si danno a occhio', 'Non scadono mai'], 0],
+      ['La sterilizzazione degli animali aiuta a…', ['Controllare le nascite e prevenire alcune malattie', 'Farli correre più forte', 'Cambiare il colore del pelo', 'Farli vivere senza cibo'], 0]
+    ],
+    safety: [
+      ['Un animale spaventato o dolorante può mordere: si avvicina con calma e con le giuste contenzioni.', true],
+      ['Gli animali malati si tengono tutti insieme, tanto si curano uguale.', false],
+      ['Dopo ogni visita si puliscono e disinfettano superfici e strumenti.', true],
+      ['I farmaci veterinari si possono usare anche sulle persone in caso di bisogno.', false],
+      ['Le mani si lavano tra un animale e l’altro.', true],
+      ['Un animale aggressivo si visita senza protezioni per fare prima.', false]
+    ],
+    jobs: [
+      ['Una visita veterinaria completa', ['Accogli animale e proprietario e ascolta il problema', 'Visita l’animale e misura peso e temperatura', 'Fai gli esami necessari', 'Spiega diagnosi e cura al proprietario', 'Registra la visita e fissa il controllo']]
+    ] },
+  // ---------------------------------------------------------- Cibo e ospitalità
+  { id: 'cucina', label: 'Cucina e pizzeria', icon: '👨‍🍳', color: '#c2410c',
+    occupations: ['Cuoco', 'Pizzaiolo'],
+    tools: [
+      ['Pala da pizzaiolo', 'Infornare e girare la pizza nel forno'],
+      ['Coltello da chef', 'Tagliare e preparare gli ingredienti con precisione'],
+      ['Forno a legna', 'Cuocere la pizza ad alta temperatura in poco tempo'],
+      ['Impastatrice', 'Lavorare gli impasti per pane e pizza'],
+      ['Termometro da cucina', 'Controllare la temperatura di cottura dei cibi'],
+      ['Mandolina', 'Tagliare le verdure a fette sottili e regolari']
+    ],
+    quiz: [
+      ['La pizza nel forno a legna cuoce in…', ['Circa 60-90 secondi ad altissima temperatura', 'Un’ora a bassa temperatura', 'Dieci minuti in padella', 'Non si cuoce, si scalda'], 0],
+      ['La lievitazione dell’impasto serve a…', ['Far crescere l’impasto e renderlo digeribile e soffice', 'Colorare la pizza', 'Togliere il glutine', 'Raffreddare l’impasto'], 0],
+      ['La catena del freddo per gli alimenti…', ['Non va mai interrotta, dal fornitore al piatto', 'Si può interrompere per poche ore', 'Vale solo per il pesce', 'È un consiglio facoltativo'], 0],
+      ['Un coltello si affila con…', ['L’acciaino o la pietra per affilare', 'Il bordo del piatto', 'La forchetta', 'Il tagliere'], 0],
+      ['Il cliente allergico va servito…', ['Con piatti sicuri e utensili puliti, dichiarando gli ingredienti', 'Come tutti gli altri', 'Solo con insalate', 'Mai, si rimanda a casa'], 0]
+    ],
+    safety: [
+      ['Mani lavate e capelli raccolti prima di toccare gli alimenti.', true],
+      ['Lo stesso tagliere per carne cruda e verdure da mangiare crude va bene.', false],
+      ['I coltelli si portano con la lama rivolta in basso e si avvisa chi sta intorno.', true],
+      ['Un alimento caduto sul pavimento si rimette nel piatto se sembra pulito.', false],
+      ['Olio bollente e acqua non si mescolano: gli schizzi ustionano.', true],
+      ['Gli alimenti scaduti si possono servire se l’odore sembra buono.', false]
+    ],
+    jobs: [
+      ['Preparare le pizze per il servizio serale', ['Prepara e fai lievitare l’impasto', 'Prepara i condimenti e la linea di lavoro', 'Accendi il forno e portalo in temperatura', 'Stendi, condisci e inforna le pizze', 'Controlla la cottura e servi subito']],
+      ['Aprire la cucina per il servizio', ['Controlla frighi, scadenze e pulizia', 'Ricevi e sistema la merce dei fornitori', 'Prepara basi, sughi e ingredienti (mise en place)', 'Accendi forni e piastre', 'Apri il servizio con le postazioni pronte']]
+    ] },
+  { id: 'forno-dolci', label: 'Forno, pasticceria e gelateria', icon: '🧁', color: '#be185d',
+    occupations: ['Panettiere', 'Pasticciere', 'Gelataio'],
+    tools: [
+      ['Impastatrice a spirale', 'Impastare grandi quantità di farina per pane e dolci'],
+      ['Forno da panettiere', 'Cuocere pane e prodotti da forno in modo uniforme'],
+      ['Sac à poche', 'Decorare torte e riempire dolci con le creme'],
+      ['Mantecatore', 'Trasformare la miscela in gelato cremoso'],
+      ['Bilancia da pasticceria', 'Dosare gli ingredienti con precisione, grammo per grammo'],
+      ['Raschia e tagliapasta', 'Dividere e lavorare gli impasti sul banco']
+    ],
+    quiz: [
+      ['Il lievito madre è…', ['Un impasto vivo di farina e acqua con fermenti naturali', 'Una polvere chimica', 'Un tipo di zucchero', 'Un forno speciale'], 0],
+      ['Il gelato si manteca…', ['Mescolando e raffreddando insieme la miscela', 'Solo congelandola ferma', 'Cuocendolo in forno', 'Con la panna montata soltanto'], 0],
+      ['In pasticceria gli ingredienti si pesano perché…', ['Le ricette dolci richiedono dosi precise', 'È più veloce a occhio', 'Si risparmia farina', 'Lo dice la tradizione soltanto'], 0],
+      ['La pasta sfoglia diventa a strati grazie a…', ['Pieghe ripetute con il burro tra uno strato e l’altro', 'Una lunga lievitazione', 'Il forno freddo', 'Lo zucchero a velo'], 0],
+      ['Il pane si sforna quando…', ['La crosta è dorata e suona vuoto sotto', 'È ancora pallido', 'Il forno è freddo', 'La superficie è umida'], 0]
+    ],
+    safety: [
+      ['Farina e polveri in aria: in laboratorio si lavora con ordine e si pulisce spesso.', true],
+      ['I vassoi appena sfornati si prendono a mani nude se si fa in fretta.', false],
+      ['I presine e i guanti da forno proteggono dalle ustioni: si usano sempre.', true],
+      ['Assaggiare le creme con le dita è il modo giusto per controllare.', false],
+      ['Gli allergeni (uova, latte, frutta a guscio) vanno separati e dichiarati.', true],
+      ['Il gelato si può ricongelare dopo che si è sciolto.', false]
+    ],
+    jobs: [
+      ['La produzione del pane del mattino', ['Impasta farina, acqua, lievito e sale', 'Lascia lievitare l’impasto', 'Forma le pagnotte e falle riposare', 'Inforna nel forno già caldo', 'Sforna e sistema il pane per la vendita']]
+    ] },
+  { id: 'bar-sala', label: 'Bar e sala', icon: '☕', color: '#854d0e',
+    occupations: ['Barista', 'Barman', 'Cameriere', 'Sommelier', 'Sommelier dell’olio'],
+    tools: [
+      ['Macchina espresso', 'Estrarre il caffè alla giusta pressione e temperatura'],
+      ['Macinadosatore', 'Macinare i chicchi al momento con la giusta finezza'],
+      ['Shaker', 'Miscelare e raffreddare i cocktail con il ghiaccio'],
+      ['Cavatappi da sommelier', 'Aprire le bottiglie di vino in modo pulito e professionale'],
+      ['Vassoio antiscivolo', 'Portare bicchieri e piatti tra i tavoli in sicurezza'],
+      ['Leva e bricco del latte', 'Montare il latte per cappuccini e caffè macchiati']
+    ],
+    quiz: [
+      ['Un espresso ben estratto dura circa…', ['25-30 secondi di erogazione', '5 secondi', '2 minuti', 'Non ha importanza'], 0],
+      ['Il sommelier si occupa soprattutto di…', ['Vini e abbinamenti col cibo', 'Dolci al cucchiaio', 'Pulizia dei tavoli', 'Caffè'], 0],
+      ['Il vino rosso in genere si serve…', ['A temperatura ambiente fresca, circa 16-18 gradi', 'Ghiacciato a 2 gradi', 'Caldo', 'Con ghiaccio nel bicchiere'], 0],
+      ['Il cameriere serve i piatti…', ['Dal lato destro del cliente, annunciando il piatto', 'Da dietro le spalle in silenzio', 'Lanciandoli sul tavolo', 'Solo quando il cliente chiama'], 0],
+      ['L’olio extravergine si riconosce anche da…', ['Profumo fruttato e gusto leggermente piccante', 'Colore sempre verde scuro', 'Prezzo più alto', 'Bottiglia più grande'], 0]
+    ],
+    safety: [
+      ['I bicchieri rotti si raccolgono con scopa e paletta, mai a mani nude.', true],
+      ['Il vassoio carico si porta guardando i bicchieri, non dove si va.', false],
+      ['Vapore e acqua bollente della macchina espresso possono ustionare: attenzione a mani e viso.', true],
+      ['Un pavimento bagnato si lascia così, tanto i clienti stanno attenti.', false],
+      ['Gli alcolici non si servono a chi è già visibilmente ubriaco.', true],
+      ['Le bottiglie si stappano puntando il tappo verso i clienti per spettacolo.', false]
+    ],
+    jobs: [
+      ['Aprire il bar al mattino', ['Accendi macchina espresso e scaldatazze', 'Controlla scorte di caffè, latte e cornetti', 'Prepara banco, vetrina e cassa', 'Fai la prima estrazione di prova', 'Apri le porte e accogli i primi clienti']]
+    ] },
+  { id: 'banco-fresco', label: 'Macelleria, pescheria e caseificio', icon: '🥩', color: '#991b1b',
+    occupations: ['Macellaio', 'Pescivendolo', 'Casaro'],
+    tools: [
+      ['Coltello da macellaio', 'Sezionare e rifilare le carni in modo preciso'],
+      ['Bilancia da banco', 'Pesare i prodotti freschi per i clienti'],
+      ['Sega per ossi', 'Tagliare le ossa e i pezzi grandi di carne'],
+      ['Caldaia del latte', 'Riscaldare il latte per fare i formaggi'],
+      ['Fuscelle', 'Dare la forma alle caciotte e far spurgare il siero'],
+      ['Squamatora', 'Togliere le squame dai pesci prima della vendita']
+    ],
+    quiz: [
+      ['La carne fresca si conserva…', ['In frigo tra 0 e 4 gradi', 'A temperatura ambiente', 'In freezer sempre', 'Vicino al forno'], 0],
+      ['Il pesce fresco si riconosce da…', ['Occhio vivo, branchie rosse e odore di mare', 'Occhio opaco e odore forte', 'Pelle secca', 'Colore grigio'], 0],
+      ['Il casaro trasforma il latte in formaggio grazie a…', ['Caglio e fermenti che fanno coagulare il latte', 'Semplice bollitura', 'Congelamento', 'Zucchero'], 0],
+      ['Carne e pesce crudi vanno tenuti…', ['Separati, per evitare contaminazioni', 'Nello stesso contenitore', 'Sullo stesso tagliere sempre', 'Fuori dal frigo'], 0],
+      ['La stagionatura del formaggio avviene…', ['In locali freschi e controllati, per settimane o mesi', 'Al sole in un giorno', 'In acqua salata bollente', 'Nel congelatore'], 0]
+    ],
+    safety: [
+      ['Coltelli affilati e guanti antitaglio dove previsti: le lame non si lasciano in giro.', true],
+      ['La carne caduta sul pavimento si lava e si vende lo stesso.', false],
+      ['La catena del freddo non si interrompe mai, dal banco al cliente.', true],
+      ['Per tagliare si spinge la lama verso di sé, così si controlla meglio.', false],
+      ['Mani e superfici si lavano spesso, specie passando da un prodotto all’altro.', true],
+      ['Il pesce si può lasciare sul banco senza ghiaccio per tutta la giornata.', false]
+    ],
+    jobs: [
+      ['Preparare il banco del pesce al mattino', ['Controlla e sistema il ghiaccio nel banco', 'Verifica freschezza e qualità del pesce arrivato', 'Pulisci e squama il pesce da esporre', 'Disponi il pesce sul ghiaccio con i cartellini', 'Apri la vendita con banco e bilancia pronti']]
+    ] },
+  { id: 'ospitalita', label: 'Ospitalità e turismo', icon: '🛎️', color: '#6d28d9',
+    occupations: ['Receptionist', 'Guida turistica', 'Albergatore', 'Addetto alle pulizie'],
+    tools: [
+      ['Gestionale delle prenotazioni', 'Registrare arrivi, partenze e camere libere'],
+      ['Chiave magnetica', 'Dare accesso alla camera solo all’ospite giusto'],
+      ['Microfono e bandierina', 'Farsi seguire e sentire dai gruppi in visita'],
+      ['Carrello delle pulizie', 'Portare prodotti e biancheria per sistemare le camere'],
+      ['Mappa della città', 'Indicare ai turisti luoghi e percorsi'],
+      ['Centralino', 'Rispondere ai clienti e smistare le richieste']
+    ],
+    quiz: [
+      ['Il check-in è il momento in cui…', ['L’ospite arriva, si registra e riceve la camera', 'L’ospite lascia l’hotel', 'Si rifanno i letti', 'Si chiude la cassa'], 0],
+      ['I dati dei documenti degli ospiti…', ['Vanno trattati con riservatezza e secondo la legge', 'Si possono condividere con altri ospiti', 'Non servono mai', 'Si buttano subito'], 0],
+      ['Una guida turistica brava…', ['Racconta luoghi e storie adattandosi al gruppo', 'Parla solo a memoria senza guardare il gruppo', 'Cammina sempre davanti velocissima', 'Non risponde alle domande'], 0],
+      ['Una camera si consegna all’ospite…', ['Pulita, controllata e completa di tutto', 'Appena è libera, com’è', 'Solo dopo le 18', 'Con le finestre chiuse ermeticamente'], 0],
+      ['Se un ospite segnala un problema in camera…', ['Si ascolta, ci si scusa e si attiva subito la soluzione', 'Si dice che non è colpa nostra', 'Si aspetta il giorno dopo', 'Si ignora'], 0]
+    ],
+    safety: [
+      ['I prodotti per le pulizie non si mescolano mai tra loro: possono creare gas pericolosi.', true],
+      ['Il cartello «pavimento bagnato» è solo decorativo.', false],
+      ['I dati e le chiavi delle camere non si lasciano mai incustoditi.', true],
+      ['Per pulire in alto ci si arrampica sui mobili della camera.', false],
+      ['Oggetti di valore dimenticati si consegnano subito alla reception, senza trattenerli.', true],
+      ['In caso di allarme incendio si usa l’ascensore per uscire prima.', false]
+    ],
+    jobs: [
+      ['Il turno di reception del mattino', ['Controlla arrivi, partenze e note del turno precedente', 'Prepara chiavi e documenti per i nuovi ospiti', 'Accogli gli ospiti e fai i check-in', 'Smista richieste e segnalazioni alle squadre', 'Aggiorna il gestionale e passa le consegne']]
+    ] },
+  { id: 'birra-caffe', label: 'Birra, caffè e street food', icon: '🍺', color: '#a16207',
+    occupations: ['Birraio', 'Torrefattore', 'Street food vendor'],
+    tools: [
+      ['Tino di fermentazione', 'Far fermentare il mosto che diventa birra'],
+      ['Tostatrice', 'Tostare i chicchi di caffè verde fino al punto giusto'],
+      ['Piastra e friggitrice da food truck', 'Cuocere panini e fritti per la vendita in strada'],
+      ['Spillatore', 'Servire la birra con la schiuma giusta'],
+      ['Densimetro', 'Misurare gli zuccheri del mosto durante la produzione'],
+      ['Assaggio (cupping)', 'Valutare profumo e gusto di caffè e birra prima della vendita']
+    ],
+    quiz: [
+      ['Gli ingredienti base della birra sono…', ['Acqua, malto, luppolo e lievito', 'Solo acqua e zucchero', 'Latte e cacao', 'Uva e alcool'], 0],
+      ['La tostatura del caffè…', ['Sviluppa aromi e colore dei chicchi', 'Serve solo a conservarli', 'Si fa a freddo', 'Toglie la caffeina sempre'], 0],
+      ['Chi vende cibo in strada deve rispettare…', ['Le norme igieniche HACCP come qualsiasi cucina', 'Solo le regole del comune per il posteggio', 'Nessuna norma, è in strada', 'Le regole solo d’estate'], 0],
+      ['La schiuma della birra…', ['Protegge la birra e ne fa parte del gusto', 'È un difetto da eliminare', 'Si toglie sempre col cucchiaio', 'Indica che è andata a male'], 0],
+      ['Il caffè verde si conserva bene…', ['In luogo fresco e asciutto, lontano da odori', 'In frigo aperto', 'Al sole', 'In acqua'], 0]
+    ],
+    safety: [
+      ['Olio di frittura e superfici bollenti: guanti, ordine e niente acqua nell’olio.', true],
+      ['Gli alimenti cotti e crudi possono stare insieme se il turno è quasi finito.', false],
+      ['Le bombole del gas del food truck si controllano e si chiudono a fine servizio.', true],
+      ['La temperatura dei frighi si controlla «a occhio», senza termometro.', false],
+      ['Chi ha ferite alle mani usa cerotti e guanti prima di toccare il cibo.', true],
+      ['I soldi e il cibo si toccano con le stesse mani senza lavarsele.', false]
+    ],
+    jobs: [
+      ['Aprire il food truck per la giornata', ['Posiziona il mezzo e collega acqua e gas in sicurezza', 'Controlla frighi, scadenze e scorte', 'Prepara ingredienti e postazione di cottura', 'Accendi piastre e friggitrice', 'Apri la vendita con menu e cassa pronti']]
+    ] },
+  // ---------------------------------------------------------- Terra e natura
+  { id: 'coltivazioni', label: 'Campagna e coltivazioni', icon: '🚜', color: '#4d7c0f',
+    occupations: ['Contadino', 'Agricoltore', 'Trattorista', 'Raccoglitore', 'Orticoltore', 'Addetto serre', 'Mugnaio'],
+    tools: [
+      ['Trattore', 'Lavorare i campi: arare, seminare e trainare gli attrezzi'],
+      ['Aratro', 'Rivoltare la terra prima della semina'],
+      ['Zappa e vanga', 'Lavorare la terra a mano in orti e piccoli appezzamenti'],
+      ['Impianto di irrigazione', 'Portare l’acqua alle colture nei tempi giusti'],
+      ['Forbici da raccolta', 'Raccogliere frutta e verdura senza rovinarle'],
+      ['Macine del mulino', 'Trasformare il grano in farina']
+    ],
+    quiz: [
+      ['L’aratura serve a…', ['Preparare e arieggiare il terreno per la semina', 'Raccogliere i frutti', 'Potare le piante', 'Asciugare il fieno'], 0],
+      ['La rotazione delle colture aiuta a…', ['Non impoverire il terreno e limitare le malattie', 'Usare più concime', 'Seminare sempre lo stesso', 'Risparmiare semi soltanto'], 0],
+      ['In serra si controllano soprattutto…', ['Temperatura, umidità e ventilazione', 'Solo il colore delle piante', 'Il prezzo di vendita', 'La musica'], 0],
+      ['Il grano maturo si riconosce da…', ['Spighe dorate e chicchi duri', 'Foglie verdi e alte', 'Fiori bianchi', 'Odore di pioggia'], 0],
+      ['La raccolta della frutta si fa…', ['Al giusto grado di maturazione e con delicatezza', 'Tutta insieme a caso', 'Solo di notte', 'Scuotendo forte le piante sempre'], 0]
+    ],
+    safety: [
+      ['Le parti in movimento del trattore (presa di forza) non si toccano mai a motore acceso.', true],
+      ['Per salire sul trattore si usa il cassone se è più comodo.', false],
+      ['I prodotti per le piante si usano con guanti e mascherina, leggendo l’etichetta.', true],
+      ['Sotto il sole forte si lavora senza pause né acqua, per finire prima.', false],
+      ['Prima di collegare un attrezzo al trattore si spegne il motore.', true],
+      ['I sacchi pesanti si sollevano piegando la schiena, è più naturale.', false]
+    ],
+    jobs: [
+      ['Seminare un campo', ['Prepara il terreno con aratura e livellamento', 'Scegli il seme e regola la seminatrice', 'Semina seguendo le file tracciate', 'Controlla profondità e copertura dei semi', 'Segna data e coltura nel quaderno di campagna']]
+    ] },
+  { id: 'allevamento', label: 'Allevamento e pastorizia', icon: '🐄', color: '#78716c',
+    occupations: ['Allevatore', 'Pastore'],
+    tools: [
+      ['Mungitrice', 'Mungere le vacche in modo igienico e regolare'],
+      ['Recinzioni e cancelli', 'Tenere gli animali al sicuro nei loro spazi'],
+      ['Forcone e carriola', 'Portare fieno e pulire le stalle'],
+      ['Cane da pastore', 'Guidare e radunare il gregge al pascolo'],
+      ['Marchio e registro di stalla', 'Identificare gli animali e tenere la loro storia sanitaria'],
+      ['Abbeveratoi', 'Dare acqua pulita e sempre disponibile agli animali']
+    ],
+    quiz: [
+      ['Il latte appena munto va…', ['Raffreddato subito e conservato al freddo', 'Tenuto al sole', 'Mescolato a quello vecchio', 'Bollito dopo una settimana'], 0],
+      ['La transumanza è…', ['Lo spostamento stagionale delle greggi tra pascoli', 'Una malattia delle pecore', 'La tosatura estiva', 'La vendita del latte'], 0],
+      ['Gli animali si identificano per…', ['Tracciare salute, cure e spostamenti di ciascuno', 'Dargli un nome simpatico', 'Contarli a occhio', 'Tradizione soltanto'], 0],
+      ['Una stalla pulita e asciutta…', ['Riduce malattie e stress degli animali', 'È solo questione di bellezza', 'Non serve, tanto sono animali', 'Fa produrre meno latte'], 0],
+      ['Il fieno di qualità si riconosce da…', ['Profumo buono, niente muffe e colore vivo', 'Colore grigio e polvere', 'Odore acido', 'Presenza di terra'], 0]
+    ],
+    safety: [
+      ['Con animali grandi e spaventati si lavora con calma e vie di fuga sempre libere.', true],
+      ['Dietro a un cavallo o una vacca si passa in silenzio e vicinissimi, tanto non scalcia.', false],
+      ['Le mani si lavano dopo aver lavorato con gli animali.', true],
+      ['Un animale malato si lascia nel gruppo, si cura da solo.', false],
+      ['Le recinzioni elettriche si segnalano e si maneggiano con attenzione.', true],
+      ['I farmaci degli animali si conservano insieme a quelli di casa.', false]
+    ],
+    jobs: [
+      ['La mungitura del mattino', ['Prepara stalla e mungitrice pulita', 'Raduna e fai entrare le vacche in ordine', 'Pulisci le mammelle e mungi', 'Controlla il latte e raffreddalo subito', 'Pulisci la mungitrice e registra la produzione']]
+    ] },
+  { id: 'verde', label: 'Verde, giardini e boschi', icon: '🌳', color: '#15803d',
+    occupations: ['Giardiniere', 'Vivaista', 'Potatore', 'Guardiaparco', 'Forestale', 'Selvicoltore'],
+    tools: [
+      ['Forbici da potatura', 'Tagliare rami e siepi con tagli netti'],
+      ['Motosega', 'Tagliare tronchi e rami grandi nel bosco e in giardino'],
+      ['Tagliaerba', 'Tenere prati e aiuole alla giusta altezza'],
+      ['Soffiatore', 'Radunare foglie e residui dai vialetti'],
+      ['Imbracatura da potatura', 'Lavorare sugli alberi alti restando in sicurezza'],
+      ['Innaffiatoio e tubi', 'Dare acqua a piante e nuove piantumazioni']
+    ],
+    quiz: [
+      ['La potatura si fa soprattutto per…', ['Dare forma, togliere il secco e far crescere bene la pianta', 'Far soffrire la pianta', 'Riempire la giornata', 'Tagliare a caso i rami bassi'], 0],
+      ['Un taglio di potatura corretto…', ['È netto e vicino al collare del ramo, senza strappi', 'Lascia monconi lunghi', 'Si fa con la sega sporca di terra', 'Si fa sempre in fioritura piena'], 0],
+      ['Le piante in vivaio si tengono…', ['In vaso con acqua e luce giuste per la specie', 'Al buio totale', 'Senza acqua per rinforzarle', 'Tutte uguali in un unico vaso'], 0],
+      ['Il guardiaparco si occupa di…', ['Proteggere natura, sentieri e animali del parco', 'Solo tagliare l’erba', 'Vendere biglietti', 'Cacciare gli animali'], 0],
+      ['Dopo la pioggia forte, il prato…', ['Non si taglia finché è bagnato e pesante', 'Si taglia subito più basso', 'Si concima a caso', 'Si copre con teli'], 0]
+    ],
+    safety: [
+      ['Con la motosega: protezioni complete, catena controllata e nessuno nel raggio di caduta.', true],
+      ['Sugli alberi si può lavorare senza imbracatura se l’albero sembra basso.', false],
+      ['I rami tagliati si calano con le corde, non si lanciano a caso.', true],
+      ['I prodotti contro i parassiti si spruzzano col vento verso di sé.', false],
+      ['Prima di tagliare un albero si valuta la direzione di caduta e si libera la zona.', true],
+      ['Le forbici da potatura si portano in tasca aperte, pronte all’uso.', false]
+    ],
+    jobs: [
+      ['Potare un albero da frutto', ['Osserva la pianta e decidi i tagli', 'Togli il secco e i rami che si incrociano', 'Accorcia i rami con tagli netti al punto giusto', 'Raccogli e smaltisci i rami tagliati', 'Controlla la forma finale e pulisci la zona']]
+    ] },
+  { id: 'vite-api', label: 'Vite, olivo, api e agronomia', icon: '🍇', color: '#65a30d',
+    occupations: ['Viticoltore', 'Olivicoltore', 'Apicoltore', 'Agronomo'],
+    tools: [
+      ['Forbici da vigneto', 'Potare le viti e raccogliere l’uva'],
+      ['Abbacchiatore', 'Far cadere le olive dai rami durante la raccolta'],
+      ['Affumicatore', 'Calmare le api con il fumo durante le visite alle arnie'],
+      ['Telaio dell’arnia', 'Ospitare i favi dove le api fanno miele e cova'],
+      ['Torchio e vasche', 'Premere uva e olive e raccogliere mosto e olio'],
+      ['Rifrattometro', 'Misurare gli zuccheri in uva e mosto per decidere la raccolta']
+    ],
+    quiz: [
+      ['La vendemmia si decide in base a…', ['Maturazione e zuccheri dell’uva', 'Solo al calendario fisso', 'Al colore delle foglie', 'Alla luna soltanto'], 0],
+      ['L’olio nuovo si ottiene…', ['Dalla frangitura e spremitura delle olive raccolte al giusto punto', 'Dalla bollitura delle olive', 'Dalle foglie dell’olivo', 'Dai semi soltanto'], 0],
+      ['L’affumicatore in apicoltura serve a…', ['Calmare le api durante l’ispezione dell’arnia', 'Cuocere il miele', 'Asciugare i telai', 'Allontanare i ladri'], 0],
+      ['L’agronomo aiuta le aziende agricole a…', ['Scegliere colture, cure e tecniche con basi scientifiche', 'Vendere trattori', 'Solo a compilare moduli', 'Potare al posto loro'], 0],
+      ['Un vino nasce dalla fermentazione di…', ['Mosto d’uva, trasformato dai lieviti', 'Acqua e zucchero soltanto', 'Succo cotto al sole', 'Grappa diluita'], 0]
+    ],
+    safety: [
+      ['In apiario si entra con tuta e velo, con movimenti calmi e senza profumi forti.', true],
+      ['Se uno sciame si alza si corre e si agita le braccia per difendersi.', false],
+      ['Le scale tra i filari e sugli olivi vanno piantate stabili prima di salire.', true],
+      ['I trattamenti alle viti si fanno senza protezioni se c’è fretta.', false],
+      ['Chi è allergico alle punture di api deve dirlo e avere con sé i farmaci prescritti.', true],
+      ['Il mosto in fermentazione produce gas: nelle cantine si entra senza pensare all’aria.', false]
+    ],
+    jobs: [
+      ['La vendemmia', ['Controlla maturazione e zuccheri dell’uva', 'Prepara cassette, forbici e squadra', 'Raccogli i grappoli sani e integri', 'Porta l’uva in cantina senza schiacciarla', 'Pigia e avvia la fermentazione']]
+    ] },
+  // ---------------------------------------------------------- Commercio e servizi
+  { id: 'negozio', label: 'Negozio e vendita al dettaglio', icon: '🛒', color: '#7c2d12',
+    occupations: ['Benzinaio', 'Commesso', 'Commerciante', 'Cassiere', 'Magazziniere retail', 'Edicolante', 'Libraio', 'Fiorista'],
+    tools: [
+      ['Registratore di cassa', 'Incassare e registrare le vendite dei clienti'],
+      ['Erogatore di carburante', 'Fare rifornimento ai veicoli in sicurezza'],
+      ['Bilancia e prezzatrice', 'Pesare e prezzare i prodotti sfusi'],
+      ['Espositore e vetrina', 'Presentare i prodotti in modo ordinato e invitante'],
+      ['Terminale POS', 'Accettare pagamenti con carta e telefono'],
+      ['Tagliafiori e secchi d’acqua', 'Tenere i fiori freschi e pronti per mazzi e composizioni']
+    ],
+    quiz: [
+      ['Lo scontrino fiscale va…', ['Consegnato sempre al cliente', 'Dato solo se richiesto con insistenza', 'Tenuto in cassa', 'Stampato una volta al giorno'], 0],
+      ['Alla stazione di servizio, durante il rifornimento…', ['Motore spento e niente fiamme libere', 'Si può fumare lontano dalla pompa', 'Il motore può restare acceso', 'Si usa il telefono sulla pompa'], 0],
+      ['Un cliente che cerca un libro fuori catalogo…', ['Si può ordinare e avvisare quando arriva', 'Si manda via senza alternative', 'Gli si vende un altro a caso', 'Si finge che non esista'], 0],
+      ['I fiori recisi durano di più…', ['Con acqua pulita e taglio fresco del gambo', 'Senza acqua', 'Al sole diretto', 'In una busta chiusa'], 0],
+      ['A fine giornata la cassa si chiude…', ['Controllando incassi e registrando il totale', 'Lasciando tutto al giorno dopo', 'Senza contare', 'Solo quando manca denaro'], 0]
+    ],
+    safety: [
+      ['In caso di sversamento di carburante si ferma tutto e si mette in sicurezza la zona.', true],
+      ['Le casse pesanti in negozio si sollevano di schiena per fare prima.', false],
+      ['Le scale per gli scaffali alti si usano solo se stabili e in buono stato.', true],
+      ['I soldi dell’incasso si portano in giro per il negozio senza custodia.', false],
+      ['Taglierini e forbici si ripongono chiusi dopo l’uso.', true],
+      ['Se un cliente si sente male in negozio si aspetta che passi da solo.', false]
+    ],
+    jobs: [
+      ['Aprire il negozio al mattino', ['Controlla vetrina, luci e pulizia', 'Sistema la merce sugli scaffali e verifica i prezzi', 'Prepara cassa e fondo iniziale', 'Alza la serranda e accogli i clienti', 'Aggiorna le giacenze della merce in arrivo']]
+    ] },
+  { id: 'bellezza', label: 'Parrucchiere, barbiere ed estetica', icon: '💇', color: '#a21caf',
+    occupations: ['Parrucchiere', 'Barbiere', 'Estetista'],
+    tools: [
+      ['Forbici da parrucchiere', 'Tagliare i capelli con precisione'],
+      ['Rasoio', 'Rifinire barba e contorni del viso'],
+      ['Phon e spazzole', 'Asciugare e mettere in piega i capelli'],
+      ['Tinta e ciotola', 'Preparare e applicare il colore ai capelli'],
+      ['Lettino estetico', 'Fare trattamenti viso e corpo in modo comodo e igienico'],
+      ['Lima e strumenti per unghie', 'Curare unghie e cuticole in manicure e pedicure']
+    ],
+    quiz: [
+      ['Le forbici e i rasoi tra un cliente e l’altro…', ['Si puliscono e disinfettano', 'Si usano così come sono', 'Si sciacquano una volta al giorno', 'Si prestano ai colleghi'], 0],
+      ['Prima di una tinta completa si fa…', ['La prova su una ciocca e la prova allergica se prevista', 'Subito tutta la testa', 'Nessuna prova mai', 'La permanente insieme'], 0],
+      ['Il taglio si concorda col cliente…', ['Ascoltando desideri e consigliando in base a viso e capelli', 'Decidendo tutto da soli', 'Copiando la foto di un altro', 'Tagliando prima e spiegando dopo'], 0],
+      ['La barba col rasoio si rifinisce meglio…', ['Con pelle preparata, calda e ammorbidita', 'A secco in fretta', 'Senza guardare lo specchio', 'Con la lametta usata'], 0],
+      ['Gli asciugamani e gli strumenti in estetica…', ['Devono essere puliti o monouso per ogni cliente', 'Si cambiano a fine settimana', 'Si condividono senza problemi', 'Non contano per l’igiene'], 0]
+    ],
+    safety: [
+      ['Prodotti chimici per tinte e permanenti: guanti e attenzione agli occhi.', true],
+      ['Un rasoio usato si può riutilizzare su un altro cliente se sembra pulito.', false],
+      ['Le apparecchiature elettriche non si usano con le mani bagnate vicino ai lavandini.', true],
+      ['I capelli tagliati sul pavimento si raccolgono a fine giornata, tanto non scivolano.', false],
+      ['Prima di un trattamento si chiede sempre di allergie e problemi della pelle.', true],
+      ['Le lame usate si buttano nel cestino normale avvolte in un fazzoletto.', false]
+    ],
+    jobs: [
+      ['Un taglio e piega completo', ['Accogli la cliente e ascolta cosa desidera', 'Lava i capelli e prepara la postazione', 'Taglia seguendo la forma concordata', 'Asciuga e metti in piega', 'Mostra il risultato e dai i consigli per casa']]
+    ] },
+  { id: 'sartoria', label: 'Sartoria e calzoleria', icon: '🧵', color: '#9d174d',
+    occupations: ['Sarto', 'Calzolaio'],
+    tools: [
+      ['Macchina da cucire', 'Cucire tessuti e assemblare i capi'],
+      ['Metro da sarto', 'Prendere le misure del corpo per i capi su misura'],
+      ['Ago e ditale', 'Fare cuciture e rifiniture a mano'],
+      ['Trincetto da calzolaio', 'Tagliare cuoio e suole per le scarpe'],
+      ['Forme per scarpe', 'Tenere la forma delle scarpe durante le riparazioni'],
+      ['Ferro da stiro professionale', 'Stirare e dare forma a capi e cuciture']
+    ],
+    quiz: [
+      ['Per un abito su misura servono…', ['Misure precise prese sul cliente', 'Solo l’altezza', 'La taglia del negozio', 'Una foto soltanto'], 0],
+      ['Il risvolto ai pantaloni si fa dopo…', ['Aver provato la lunghezza con le scarpe giuste', 'Averli stirati', 'Aver tolto le etichette', 'La prima lavata a casa'], 0],
+      ['Una suola consumata si può…', ['Risolare la scarpa se la tomaia è in buono stato', 'Solo buttare sempre', 'Incollare con colla qualsiasi', 'Nascondere con vernice'], 0],
+      ['Il cartamodello è…', ['Il modello in carta da cui si tagliano i pezzi del capo', 'Il conto del cliente', 'Un tipo di tessuto', 'La lista delle misure'], 0],
+      ['Prima di tagliare un tessuto pregiato…', ['Si controlla il diritto del filo e si fa una prova', 'Si taglia subito', 'Si bagna sempre', 'Si stira a vapore bollente'], 0]
+    ],
+    safety: [
+      ['Aghi e spilli si contano e si ripongono nel puntaspilli, mai in bocca o sui vestiti.', true],
+      ['La macchina da cucire si pulisce con le dita vicino all’ago mentre è accesa.', false],
+      ['Colle e solventi per il cuoio si usano in ambienti ventilati.', true],
+      ['Le forbici da tessuto si portano aperte in mano camminando.', false],
+      ['Prima di usare il ferro professionale si controlla cavo e temperatura.', true],
+      ['Un ago spezzato si cerca con calma… o si lascia nel capo finito.', false]
+    ],
+    jobs: [
+      ['Confezionare un paio di pantaloni su misura', ['Prendi le misure del cliente', 'Taglia il tessuto dal cartamodello', 'Assembla e fai la prima prova', 'Correggi e rifinisci su misura', 'Stira e consegna il capo finito']]
+    ] },
+  { id: 'servizi-ufficio', label: 'Servizi, ufficio e informatica', icon: '💼', color: '#1e3a8a',
+    occupations: ['Agente immobiliare', 'Assicuratore', 'Consulente', 'Addetto call center', 'Tecnico informatico', 'Programmatore', 'Designer'],
+    tools: [
+      ['Computer e software gestionali', 'Lavorare su documenti, dati e programmi dei clienti'],
+      ['Cuffia con microfono', 'Parlare coi clienti al telefono tenendo le mani libere'],
+      ['Metro laser', 'Misurare gli ambienti degli immobili in vendita'],
+      ['Backup e antivirus', 'Proteggere dati e computer da perdite e attacchi'],
+      ['Tavoletta grafica', 'Disegnare e progettare grafiche al computer'],
+      ['Documenti e contratti', 'Formalizzare accordi in modo chiaro e corretto']
+    ],
+    quiz: [
+      ['Una password sicura deve essere…', ['Lunga, unica e non condivisa', 'Il nome del cane', 'Uguale per tutti i siti', 'Scritta sul monitor'], 0],
+      ['L’agente immobiliare prima di vendere una casa verifica…', ['Documenti, conformità e stato dell’immobile', 'Solo il colore delle pareti', 'Solo il prezzo desiderato', 'Niente, si fida'], 0],
+      ['Un’assicurazione serve a…', ['Coprire i danni di un rischio in cambio di un premio', 'Far guadagnare senza rischi', 'Evitare ogni controllo', 'Pagare le multe'], 0],
+      ['Al call center, con un cliente arrabbiato…', ['Si ascolta, si resta calmi e si cerca la soluzione', 'Si riattacca subito', 'Si alza la voce più di lui', 'Si passa la colpa a un collega'], 0],
+      ['Il backup dei dati serve a…', ['Recuperare i file se il computer si rompe o viene attaccato', 'Rendere il computer più veloce', 'Nascondere i file', 'Risparmiare la corrente'], 0]
+    ],
+    safety: [
+      ['I dati personali dei clienti si trattano con riservatezza e solo per il lavoro.', true],
+      ['La password dei clienti si può chiedere per telefono e annotarla sul taccuino.', false],
+      ['Schiena dritta, schermo all’altezza degli occhi e pause regolari: anche l’ufficio ha la sua ergonomia.', true],
+      ['Un’email sospetta con allegato urgente si apre subito per vedere cos’è.', false],
+      ['I cavi di computer e spine non devono creare grovigli dove si inciampa.', true],
+      ['I documenti con dati sensibili si possono lasciare sulla scrivania incustodita.', false]
+    ],
+    jobs: [
+      ['Vendere un immobile, dall’incarico alla firma', ['Visita l’immobile e raccogli i documenti', 'Valuta il prezzo e prepara l’annuncio con foto', 'Organizza le visite con gli interessati', 'Raccogli e negozia le proposte', 'Segui la pratica fino alla firma dal notaio']]
+    ] },
+  // ---------------------------------------------------------- Sicurezza e istituzioni
+  { id: 'sicurezza-soccorso', label: 'Sicurezza, divise e soccorso', icon: '🚨', color: '#b91c1c',
+    occupations: ['Militare', 'Poliziotto', 'Carabiniere', 'Guardia giurata', 'Doganiere', 'Agente penitenziario', 'Vigile del fuoco', 'Soccorritore', 'Operatore protezione civile'],
+    tools: [
+      ['Radio ricetrasmittente', 'Comunicare con la centrale e le altre pattuglie'],
+      ['Autorespiratore', 'Respirare in ambienti pieni di fumo durante gli incendi'],
+      ['Manichetta antincendio', 'Portare l’acqua sul fuoco per spegnerlo'],
+      ['Barella e zaino di soccorso', 'Immobilizzare e trasportare i feriti in sicurezza'],
+      ['Torcia e giubbotto alta visibilità', 'Essere visti e vedere nelle emergenze notturne'],
+      ['Metal detector', 'Controllare persone e bagagli ai varchi di sicurezza']
+    ],
+    quiz: [
+      ['Il numero unico di emergenza in Europa è…', ['112', '113 soltanto', '118 soltanto', '911'], 0],
+      ['Davanti a un incendio in una stanza, la prima cosa è…', ['Dare l’allarme e mettere le persone in sicurezza', 'Aprire tutte le finestre', 'Entrare a prendere le cose', 'Aspettare che si spenga'], 0],
+      ['L’autorespiratore del vigile del fuoco serve a…', ['Respirare aria pulita in mezzo al fumo', 'Spegnere il fuoco', 'Vedere al buio', 'Comunicare via radio'], 0],
+      ['In dogana si controllano…', ['Merci e documenti per far rispettare regole e divieti', 'Solo le valigie rosse', 'Solo chi sembra sospetto a occhio', 'I biglietti del treno'], 0],
+      ['Un soccorritore che arriva su un incidente deve prima…', ['Mettere in sicurezza la scena e valutare i feriti', 'Spostare subito tutti i feriti', 'Fotografare la scena', 'Chiamare i parenti'], 0]
+    ],
+    safety: [
+      ['Nelle emergenze si lavora in squadra e si seguono le procedure, mai da eroi solitari.', true],
+      ['In un ambiente con fumo si entra senza protezioni se l’incendio sembra piccolo.', false],
+      ['I dispositivi di protezione si controllano prima di ogni turno.', true],
+      ['Un ferito con sospetta lesione alla colonna si sposta trascinandolo per le braccia.', false],
+      ['Dopo un intervento difficile se ne parla in squadra: anche la testa va curata.', true],
+      ['Le informazioni sulle persone fermate o soccorse si possono raccontare sui social.', false]
+    ],
+    jobs: [
+      ['Intervento per un incendio in un’abitazione', ['Ricevi la chiamata e parti con la squadra', 'Arrivi, valuti la scena e metti in sicurezza la zona', 'Verifichi che non ci sia nessuno dentro', 'Spegni l’incendio con le manichette', 'Bonifichi e controlli che non restino focolai']]
+    ] },
+  { id: 'scuola-media', label: 'Scuola, cultura e informazione', icon: '📚', color: '#0d9488',
+    occupations: ['Maestro', 'Professore', 'Ricercatore', 'Bibliotecario', 'Archivista', 'Traduttore', 'Interprete', 'Giornalista', 'Fotografo', 'Videomaker', 'Ispettore del lavoro'],
+    tools: [
+      ['Lavagna e libri', 'Insegnare e far esercitare gli studenti'],
+      ['Catalogo della biblioteca', 'Trovare e prestare libri e documenti'],
+      ['Registratore e taccuino', 'Raccogliere interviste e informazioni per gli articoli'],
+      ['Fotocamera', 'Raccontare fatti e storie con le immagini'],
+      ['Dizionari e glossari', 'Tradurre testi rispettando senso e contesto'],
+      ['Schedari e archivi digitali', 'Conservare documenti in modo ordinato e ritrovabile']
+    ],
+    quiz: [
+      ['Una notizia prima di essere pubblicata va…', ['Verificata con fonti affidabili', 'Pubblicata subito per arrivare primi', 'Copiata dai social', 'Inventata se manca'], 0],
+      ['Tradurre un testo significa…', ['Riportare senso e tono in un’altra lingua, non parola per parola', 'Sostituire ogni parola col dizionario', 'Rendere tutto più corto', 'Cambiare il significato'], 0],
+      ['In archivio i documenti si conservano…', ['Ordinati, protetti e catalogati per ritrovarli', 'In scatole a caso', 'Solo in digitale senza copie', 'Dove capita'], 0],
+      ['L’ispettore del lavoro controlla…', ['Sicurezza e regolarità dei rapporti di lavoro', 'I compiti degli studenti', 'Le foto dei giornali', 'I libri in biblioteca'], 0],
+      ['Una buona foto giornalistica…', ['Racconta il fatto senza trucchi ingannevoli', 'Si modifica per renderla più drammatica', 'Si scatta senza consenso sempre', 'Vale più se è sfocata'], 0]
+    ],
+    safety: [
+      ['I dati e le immagini degli studenti minorenni si trattano con massima riservatezza.', true],
+      ['Per un’intervista si può registrare di nascosto senza mai dirlo.', false],
+      ['In biblioteca e a scuola le vie di uscita vanno tenute libere e conosciute.', true],
+      ['Un documento d’archivio fragile si maneggia senza guanti e in fretta.', false],
+      ['Sul lavoro da inviato si valutano i rischi prima di avvicinarsi a scene pericolose.', true],
+      ['Le fonti confidenziali si possono rivelare se l’articolo vende di più.', false]
+    ],
+    jobs: [
+      ['Preparare e tenere una lezione', ['Studia l’argomento e prepara materiali ed esempi', 'Organizza la lezione in parti chiare', 'Spiega e coinvolgi gli studenti con domande', 'Fai esercitare e correggi insieme', 'Verifica cosa hanno capito e assegna il lavoro per casa']]
+    ] },
+  // ---------------------------------------------------------- Arte, sport e cultura
+  { id: 'spettacolo', label: 'Musica e spettacolo', icon: '🎭', color: '#c026d3',
+    occupations: ['Musicista', 'Cantante', 'Attore', 'Ballerino', 'Regista', 'Animatore', 'Artista di strada'],
+    tools: [
+      ['Strumento musicale', 'Suonare e accompagnare brani e spettacoli'],
+      ['Microfono e mixer', 'Amplificare e bilanciare voci e strumenti'],
+      ['Copione', 'Studiare battute e movimenti di scena'],
+      ['Scarpe da danza', 'Ballare proteggendo piedi e articolazioni'],
+      ['Costumi e trucco di scena', 'Trasformarsi nei personaggi dello spettacolo'],
+      ['Spartito', 'Leggere e seguire la musica scritta']
+    ],
+    quiz: [
+      ['Prima di un concerto, i musicisti fanno…', ['Il sound check: prova di suoni e volumi', 'Subito la foto di gruppo', 'La scaletta dei bis soltanto', 'Niente, si va a orecchio'], 0],
+      ['Il regista di uno spettacolo…', ['Coordina attori, scene e tempi della rappresentazione', 'Suona tutti gli strumenti', 'Vende i biglietti', 'Trucca gli attori'], 0],
+      ['Riscaldamento e stretching per un ballerino servono a…', ['Preparare muscoli e articolazioni ed evitare infortuni', 'Perdere tempo', 'Solo a sembrare professionali', 'Raffreddare il corpo'], 0],
+      ['Uno spartito indica…', ['Note, ritmo e indicazioni per eseguire il brano', 'Solo il titolo della canzone', 'I prezzi dei concerti', 'I nomi dei musicisti'], 0],
+      ['L’animatore in un villaggio o a una festa deve…', ['Coinvolgere le persone con giochi e attività in sicurezza', 'Gridare più forte di tutti', 'Ignorare i timidi', 'Fare solo ciò che piace a lui'], 0]
+    ],
+    safety: [
+      ['Cavi e pedane sul palco si fissano e si segnalano per non inciampare.', true],
+      ['Con i volumi altissimi le orecchie si abituano, le protezioni non servono.', false],
+      ['Le prove di sollevamenti e prese in danza si fanno con assistenza e gradualità.', true],
+      ['Un cavo elettrico danneggiato sul palco si usa finché funziona.', false],
+      ['Trucchi e cosmetici di scena si condividono tra attori senza problemi.', false],
+      ['Prima degli spettacoli si controllano uscite di emergenza e vie di fuga del pubblico.', true]
+    ],
+    jobs: [
+      ['Preparare uno spettacolo dal vivo', ['Studia copione o scaletta e il tuo ruolo', 'Prova con gli altri artisti', 'Fai prova tecnica di suoni, luci e costumi', 'Riscaldati e concentrati prima di entrare', 'Vai in scena e dai il meglio al pubblico']]
+    ] },
+  { id: 'arti-visive', label: 'Arti visive e contenuti', icon: '🎨', color: '#e11d48',
+    occupations: ['Pittore', 'Scultore', 'Scrittore', 'Poeta', 'Tatuatore', 'Illustratore', 'Grafico', 'Content creator'],
+    tools: [
+      ['Pennelli e colori', 'Dipingere su tela e altre superfici'],
+      ['Scalpello e mazzuolo', 'Scolpire legno e pietra togliendo materiale'],
+      ['Macchinetta per tatuaggi', 'Disegnare sulla pelle con aghi sterili e inchiostri'],
+      ['Tavoletta grafica e software', 'Disegnare e impaginare al computer'],
+      ['Cavalletto', 'Tenere la tela stabile mentre si dipinge'],
+      ['Fotocamera e luci', 'Creare foto e video per i contenuti online']
+    ],
+    quiz: [
+      ['I colori primari nella pittura sono…', ['Rosso, blu e giallo', 'Verde, viola e arancione', 'Bianco e nero', 'Solo il rosso e il blu'], 0],
+      ['Un tatuaggio si fa sempre con…', ['Aghi sterili monouso e materiali sigillati', 'Aghi riutilizzati se lavati', 'Inchiostro qualsiasi', 'Senza consenso scritto'], 0],
+      ['La bozza di un libro o di un disegno serve a…', ['Provare e correggere prima della versione finale', 'Perdere tempo', 'Solo a riempire pagine', 'Nascondere gli errori'], 0],
+      ['Un grafico che prepara un logo deve pensare a…', ['Chiarezza, leggibilità e uso su ogni dimensione', 'Solo ai colori di moda', 'A copiarne uno famoso', 'A riempire tutto lo spazio'], 0],
+      ['Per pubblicare contenuti online bisogna rispettare…', ['Diritti d’autore e privacy delle persone', 'Solo l’algoritmo', 'Nessuna regola', 'Solo le regole degli sponsor'], 0]
+    ],
+    safety: [
+      ['Nel tatuaggio: aghi monouso, guanti e superfici disinfettate, sempre.', true],
+      ['Le polveri di pietra e legno in scultura si respirano senza mascherina.', false],
+      ['Solventi e vernici si usano con ventilazione e lontano da fiamme.', true],
+      ['Un ago da tatuaggio usato si può riaffilare e riusare sul prossimo cliente.', false],
+      ['Le posture lunghe al computer richiedono pause e postazione corretta.', true],
+      ['I dati e le foto dei clienti si possono pubblicare senza chiedere, fanno pubblicità.', false]
+    ],
+    jobs: [
+      ['Realizzare un dipinto su commissione', ['Ascolta il cliente e fai gli schizzi preparatori', 'Prepara tela, colori e postazione', 'Imposta il disegno e le prime campiture', 'Rifinisci dettagli, luci e ombre', 'Lascia asciugare, proteggi e consegna l’opera']]
+    ] },
+  { id: 'sport', label: 'Sport e attività fisica', icon: '🏅', color: '#16a34a',
+    occupations: ['Allenatore', 'Atleta', 'Arbitro', 'Istruttore di nuoto', 'Guida alpina'],
+    tools: [
+      ['Cronometro', 'Misurare tempi e progressi degli atleti'],
+      ['Fischietto', 'Fermare il gioco e segnalare le decisioni dell’arbitro'],
+      ['Salvagente e asta di salvataggio', 'Intervenire in piscina in caso di pericolo'],
+      ['Corda e moschettoni', 'Assicurare le persone durante le arrampicate e le escursioni'],
+      ['Scheda di allenamento', 'Programmare esercizi, carichi e recuperi'],
+      ['Zaino e kit di primo soccorso', 'Affrontare le uscite in montagna preparati']
+    ],
+    quiz: [
+      ['Il riscaldamento prima dello sport serve a…', ['Preparare muscoli e cuore e ridurre gli infortuni', 'Stancarsi prima', 'Solo a occupare tempo', 'A sembrare professionisti'], 0],
+      ['L’arbitro deve essere…', ['Imparziale e attento per tutta la gara', 'Amico della squadra di casa', 'Veloce a chiudere un occhio', 'Protagonista assoluto'], 0],
+      ['In piscina, un bambino va sorvegliato…', ['Sempre, anche se sa nuotare', 'Solo se non sa nuotare', 'Solo in acqua alta', 'A turno dai genitori degli altri'], 0],
+      ['In montagna il meteo…', ['Si controlla prima di partire e può far cambiare i piani', 'Non conta se c’è il sole al mattino', 'Si guarda solo in vetta', 'È uguale tutto l’anno'], 0],
+      ['Il recupero tra gli allenamenti…', ['Fa parte dell’allenamento: muscoli e testa si ricaricano', 'È tempo perso', 'Serve solo ai principianti', 'Si sostituisce con più allenamento'], 0]
+    ],
+    safety: [
+      ['In acqua e in montagna non si lascia mai nessuno da solo in difficoltà.', true],
+      ['Un dolore forte durante l’esercizio si «stringe i denti» e si continua sempre.', false],
+      ['Attrezzature e impianti si controllano prima dell’uso.', true],
+      ['Per fare prima, in arrampicata la corda di sicurezza è optional.', false],
+      ['Idratazione e protezione dal sole fanno parte della sicurezza sportiva.', true],
+      ['Un atleta infortunato torna in gara appena dice «sto bene», senza valutazione.', false]
+    ],
+    jobs: [
+      ['Una sessione di allenamento completa', ['Prepara campo, attrezzi e scheda del giorno', 'Guida il riscaldamento del gruppo', 'Spiega e mostra gli esercizi', 'Correggi la tecnica e dosi i carichi', 'Defaticamento, stretching e riepilogo dei progressi']]
+    ] },
+  // ---------------------------------------------------------- Casa, energia e ambiente
+  { id: 'impianti', label: 'Impianti, energia e manutenzione casa', icon: '🔆', color: '#ca8a04',
+    occupations: ['Installatore fotovoltaico', 'Tecnico caldaie', 'Frigorista', 'Spazzacamino', 'Tecnico eolico', 'Manutentore ascensori'],
+    tools: [
+      ['Pannelli fotovoltaici', 'Trasformare la luce del sole in energia elettrica'],
+      ['Analizzatore di combustione', 'Controllare fumi ed efficienza delle caldaie'],
+      ['Manometri e cercafughe', 'Controllare pressioni e perdite negli impianti frigoriferi'],
+      ['Spazzola e aspiratore per camini', 'Pulire canne fumarie da fuliggine e incrostazioni'],
+      ['Imbracatura anticaduta', 'Lavorare sui tetti e sulle turbine restando agganciati'],
+      ['Chiavi di manovra ascensori', 'Intervenire sugli ascensori in sicurezza e sbloccare le cabine']
+    ],
+    quiz: [
+      ['Un pannello fotovoltaico produce di più…', ['Con sole diretto e giusta inclinazione', 'Di notte', 'All’ombra', 'Sotto la pioggia'], 0],
+      ['Il controllo periodico della caldaia serve a…', ['Sicurezza, efficienza e meno consumi', 'Solo a pagare un bollino', 'A farla durare meno', 'A cambiare caldaia ogni anno'], 0],
+      ['Il monossido di carbonio è pericoloso perché…', ['È inodore e velenoso', 'Ha un forte odore di uova', 'Si vede come fumo nero', 'Fa solo tossire'], 0],
+      ['Una canna fumaria sporca può causare…', ['Incendi di fuliggine e cattivo tiraggio', 'Migliore riscaldamento', 'Risparmio di legna', 'Nessun problema'], 0],
+      ['In un ascensore bloccato, le persone devono…', ['Restare calme e attendere i soccorsi autorizzati', 'Forzare le porte da sole', 'Saltare per sbloccarlo', 'Uscire dal tetto della cabina'], 0]
+    ],
+    safety: [
+      ['Sui tetti si lavora agganciati a linee vita o con protezioni anticaduta.', true],
+      ['Un impianto elettrico fotovoltaico è spento e sicuro appena si stacca l’interruttore di casa.', false],
+      ['Le caldaie si provano con locali ventilati e controllo dei fumi.', true],
+      ['Per liberare un ascensore bloccato si può intervenire senza formazione, basta la chiave.', false],
+      ['I gas refrigeranti si maneggiano con guanti e occhiali: congelano la pelle.', true],
+      ['La fuliggine rimossa dal camino si può lasciare aperta in casa del cliente.', false]
+    ],
+    jobs: [
+      ['Installare un impianto fotovoltaico sul tetto', ['Sopralluogo e verifica del tetto e dei consumi', 'Monta le staffe e metti in sicurezza il cantiere sul tetto', 'Posa i pannelli e collega le stringhe', 'Installa inverter e quadri elettrici', 'Collauda l’impianto e spiega il monitoraggio al cliente']]
+    ] },
+  { id: 'ambiente-scienza', label: 'Ambiente e scienze', icon: '🌍', color: '#0e7490',
+    occupations: ['Operatore ecologico', 'Addetto riciclo', 'Operatore depurazione', 'Chimico', 'Biologo', 'Meteorologo'],
+    tools: [
+      ['Contenitori per la differenziata', 'Separare i rifiuti per poterli riciclare'],
+      ['Kit di analisi delle acque', 'Misurare la qualità di acque e scarichi'],
+      ['Microscopio e provette', 'Studiare campioni di laboratorio'],
+      ['Stazione meteo', 'Misurare pioggia, vento, temperatura e pressione'],
+      ['Guanti e mascherine da laboratorio', 'Proteggersi da sostanze e campioni'],
+      ['Bilancia e pressa per riciclo', 'Pesare e compattare i materiali recuperati']
+    ],
+    quiz: [
+      ['La raccolta differenziata serve a…', ['Recuperare materiali e ridurre i rifiuti in discarica', 'Riempire più camion', 'Solo a colorare i cassonetti', 'A far pagare di più'], 0],
+      ['Un depuratore tratta le acque per…', ['Pulirle prima di restituirle all’ambiente', 'Renderle potabili sempre', 'Colorarle', 'Riscaldarle'], 0],
+      ['Il meteorologo prevede il tempo grazie a…', ['Dati di satelliti, stazioni e modelli matematici', 'Detti popolari soltanto', 'Oroscopi', 'Intuito'], 0],
+      ['In laboratorio chimico, ogni contenitore deve avere…', ['Etichetta con nome e pericoli della sostanza', 'Solo un colore', 'Il nome di chi l’ha comprato', 'Niente, si riconosce dall’odore'], 0],
+      ['Il biologo studia…', ['Gli esseri viventi e i loro ambienti', 'Solo le rocce', 'Le previsioni del tempo', 'I metalli'], 0]
+    ],
+    safety: [
+      ['I rifiuti speciali e pericolosi seguono percorsi dedicati, mai la differenziata normale.', true],
+      ['Una sostanza sconosciuta si assaggia per capire cos’è.', false],
+      ['In laboratorio occhi protetti e niente cibo o bevande ai banchi.', true],
+      ['Per sollevare i sacchi dei rifiuti si usa la schiena piegata, è più rapido.', false],
+      ['Chi lavora sulle strade si rende visibile con alta visibilità e segnaletica.', true],
+      ['Le siringhe trovate tra i rifiuti si raccolgono a mani nude con attenzione.', false]
+    ],
+    jobs: [
+      ['Un giro di raccolta differenziata', ['Controlla mezzo, percorso e dotazioni', 'Raccogli i contenitori strada per strada', 'Segnala errori di conferimento e rifiuti abbandonati', 'Scarica all’impianto giusto per tipo di rifiuto', 'Pulisci il mezzo e registra il giro']]
+    ] },
+  { id: 'progettazione', label: 'Progettazione tecnica', icon: '📐', color: '#475569',
+    occupations: ['Geometra', 'Architetto', 'Ingegnere civile', 'Ingegnere meccanico', 'Ingegnere elettrico'],
+    tools: [
+      ['Stazione totale', 'Misurare distanze e angoli nei rilievi del terreno'],
+      ['Software CAD', 'Disegnare progetti tecnici precisi al computer'],
+      ['Tavolo da disegno e squadre', 'Impostare disegni e dettagli di progetto'],
+      ['Livella laser', 'Tracciare quote e allineamenti nei cantieri'],
+      ['Calcoli strutturali', 'Verificare che ponti e edifici reggano i carichi'],
+      ['Plastici e rendering', 'Mostrare al cliente come verrà il progetto finito']
+    ],
+    quiz: [
+      ['Il rilievo topografico serve a…', ['Misurare e rappresentare terreno ed edifici esistenti', 'Scegliere i colori delle pareti', 'Piantare gli alberi', 'Vendere l’immobile'], 0],
+      ['Una scala 1:100 su un disegno significa…', ['1 centimetro sul disegno vale 1 metro reale', 'Il disegno è 100 volte più grande', 'Servono 100 copie', 'Il progetto è al 100% finito'], 0],
+      ['L’ingegnere strutturale calcola…', ['Carichi e resistenze di travi, pilastri e fondazioni', 'I colori degli interni', 'Il prezzo degli affitti', 'Le piastrelle del bagno'], 0],
+      ['Prima di costruire serve…', ['Progetto approvato e permessi previsti dalla legge', 'Solo l’accordo col vicino', 'Una foto del terreno', 'Niente, si inizia'], 0],
+      ['Il geometra si occupa spesso di…', ['Rilievi, pratiche catastali e cantieri', 'Solo di arredamento', 'Solo di giardini', 'Analisi del sangue'], 0]
+    ],
+    safety: [
+      ['In cantiere anche i tecnici portano casco e scarpe di sicurezza.', true],
+      ['Un calcolo strutturale «a occhio» è accettabile per fare prima.', false],
+      ['Le misure in quota si prendono con protezioni e strumenti sicuri.', true],
+      ['Se un rilievo non torna, si correggono i numeri a piacere.', false],
+      ['La sicurezza di un progetto viene prima di tempi e costi.', true],
+      ['I disegni vecchi si possono riusare senza verificare nulla sul posto.', false]
+    ],
+    jobs: [
+      ['Dal rilievo al progetto di una casa', ['Fai il sopralluogo e il rilievo dell’area', 'Disegna lo stato di fatto', 'Progetta la soluzione col cliente', 'Prepara disegni tecnici e pratiche', 'Segui il cantiere fino alla consegna']]
+    ] },
+  { id: 'finiture', label: 'Finiture per la casa', icon: '🪟', color: '#0369a1',
+    occupations: ['Serramentista', 'Imbianchino', 'Piastrellista'],
+    tools: [
+      ['Tagliapiastrelle', 'Tagliare le piastrelle a misura durante la posa'],
+      ['Spatola dentata', 'Stendere la colla per piastrelle in modo uniforme'],
+      ['Rullo e pennelli', 'Dipingere pareti e soffitti in modo uniforme'],
+      ['Profilati e guarnizioni', 'Montare finestre e porte che chiudono bene'],
+      ['Silicone e pistola', 'Sigillare giunti di finestre, bagni e cucine'],
+      ['Carta vetrata e stucco', 'Preparare e lisciare le pareti prima della pittura']
+    ],
+    quiz: [
+      ['Prima di posare le piastrelle, il fondo deve essere…', ['Pulito, piano e asciutto', 'Bagnato e polveroso', 'Già dipinto', 'Irregolare, tanto copre la colla'], 0],
+      ['Le fughe tra piastrelle servono a…', ['Assorbire piccoli movimenti e rifinire la posa', 'Nascondere gli errori', 'Far entrare l’acqua', 'Solo decorazione'], 0],
+      ['Una finestra che isola bene riduce…', ['Dispersioni di caldo e freddo e rumori', 'La luce soltanto', 'Il valore della casa', 'Le tasse'], 0],
+      ['Prima di imbiancare si stuccano e carteggiano le pareti per…', ['Avere una superficie liscia e uniforme', 'Usare più pittura', 'Nascondere la muffa sotto', 'Fare prima'], 0],
+      ['La muffa su una parete va…', ['Trattata alla causa (umidità) e rimossa con prodotti adatti', 'Coperta con una mano di pittura', 'Ignorata', 'Asciugata col phon e dimenticata'], 0]
+    ],
+    safety: [
+      ['Polveri di taglio e carteggiatura: mascherina e occhiali proteggono.', true],
+      ['Le scale e i trabattelli si usano anche se traballano un po’.', false],
+      ['Solventi e vernici si tengono lontani da fiamme e in locali ventilati.', true],
+      ['I frammenti di piastrella si raccolgono a mani nude.', false],
+      ['Prima di forare una parete si verifica dove passano tubi e cavi.', true],
+      ['Il silicone si può applicare con le dita intinte nel detersivo dei piatti del cliente senza chiedere.', false]
+    ],
+    jobs: [
+      ['Posare il pavimento di un bagno', ['Prepara il fondo: pulito, piano e asciutto', 'Imposta la partenza e le linee di posa', 'Stendi la colla e posa le piastrelle con i distanziatori', 'Taglia i pezzi di bordo a misura', 'Stuccale fughe e sigilla gli angoli col silicone']]
+    ] },
+  // ---------------------------------------------------------- Altri lavori e nuove professioni
+  { id: 'digitale', label: 'Digitale e nuovi media', icon: '📱', color: '#4f46e5',
+    occupations: ['Data analyst', 'Specialista intelligenza artificiale', 'Cybersecurity specialist', 'Community manager', 'E-commerce manager', 'Influencer', 'Streamer', 'Podcaster'],
+    tools: [
+      ['Fogli di calcolo e dashboard', 'Analizzare i dati e mostrarli in grafici chiari'],
+      ['Pannello di sicurezza informatica', 'Controllare accessi e minacce ai sistemi'],
+      ['Piattaforma e-commerce', 'Gestire prodotti, ordini e spedizioni del negozio online'],
+      ['Microfono e software di registrazione', 'Registrare podcast e dirette con audio pulito'],
+      ['Calendario editoriale', 'Pianificare i contenuti da pubblicare sui social'],
+      ['Telecamera e luci da studio', 'Girare video e dirette con buona qualità']
+    ],
+    quiz: [
+      ['I dati personali degli utenti vanno trattati…', ['Secondo la privacy: solo per gli scopi dichiarati', 'Vendendoli a chi offre di più', 'Pubblicandoli per trasparenza', 'Senza regole online'], 0],
+      ['Un attacco di phishing cerca di…', ['Rubare credenziali con messaggi falsi che sembrano veri', 'Migliorare la sicurezza', 'Velocizzare il computer', 'Aggiornare i programmi'], 0],
+      ['Un negozio online chiaro deve mostrare…', ['Prezzi totali, spedizione e diritto di recesso', 'Solo il prezzo senza spese', 'Prezzi diversi alla cassa', 'Niente informazioni'], 0],
+      ['L’intelligenza artificiale può sbagliare: per questo…', ['I suoi risultati vanno controllati, specie su cose importanti', 'Ha sempre ragione', 'Non va mai usata', 'Sostituisce ogni verifica'], 0],
+      ['Una community sana si costruisce con…', ['Regole chiare, moderazione e rispetto tra le persone', 'Insulti liberi per fare traffico', 'Solo contenuti sponsorizzati', 'Bloccando chiunque chieda'], 0]
+    ],
+    safety: [
+      ['Password diverse per ogni servizio e verifica in due passaggi dove possibile.', true],
+      ['Le credenziali dei clienti si possono condividere nel gruppo di lavoro in chat.', false],
+      ['Pause e postura corretta: anche chi lavora sullo schermo deve curare schiena e occhi.', true],
+      ['Un contenuto che umilia una persona si può pubblicare se porta visualizzazioni.', false],
+      ['Prima di pubblicare foto di altri serve il loro consenso.', true],
+      ['Gli aggiornamenti di sicurezza si rimandano sempre: tanto il sistema funziona.', false]
+    ],
+    jobs: [
+      ['Lanciare un prodotto in un negozio online', ['Prepara foto, descrizione e prezzo del prodotto', 'Carica il prodotto sulla piattaforma', 'Imposta spedizioni e pagamenti', 'Promuovi il lancio sui canali del negozio', 'Controlla ordini e recensioni e rispondi ai clienti']]
+    ] },
+  { id: 'professioni', label: 'Professioni e consulenza', icon: '⚖️', color: '#713f12',
+    occupations: ['Imprenditore', 'Libero professionista', 'Consulente finanziario', 'Avvocato', 'Commercialista'],
+    tools: [
+      ['Codici e testi di legge', 'Trovare le norme giuste per ogni caso'],
+      ['Bilancio e libri contabili', 'Tenere in ordine conti, tasse e scadenze'],
+      ['Agenda e fascicoli', 'Organizzare pratiche, udienze e appuntamenti'],
+      ['Fogli di calcolo finanziari', 'Confrontare costi, ricavi e piani di risparmio'],
+      ['Firma digitale', 'Firmare documenti ufficiali a distanza in modo valido'],
+      ['Registro delle imprese', 'Verificare dati e situazione delle aziende']
+    ],
+    quiz: [
+      ['La partita IVA serve a…', ['Identificare fiscalmente chi svolge un’attività', 'Pagare meno in generale', 'Evitare ogni controllo', 'Solo alle grandi aziende'], 0],
+      ['Un avvocato è tenuto al segreto professionale…', ['Sempre, sulle informazioni dei clienti', 'Solo se il cliente lo chiede', 'Solo in tribunale', 'Mai'], 0],
+      ['Il bilancio di un’azienda mostra…', ['Costi, ricavi e situazione economica', 'Solo i guadagni', 'Le ferie dei dipendenti', 'I prezzi dei concorrenti'], 0],
+      ['Un consulente finanziario serio prima di consigliare chiede…', ['Obiettivi, situazione e rischi che la persona può sostenere', 'Solo quanti soldi ha', 'Di fidarsi e basta', 'Di decidere in un minuto'], 0],
+      ['Una scadenza fiscale dimenticata può comportare…', ['Sanzioni e interessi da pagare', 'Nessuna conseguenza', 'Un premio', 'La chiusura automatica dell’azienda sempre'], 0]
+    ],
+    safety: [
+      ['Documenti e dati dei clienti si conservano protetti e riservati.', true],
+      ['Un consiglio «sicuro» per guadagnare in fretta è sempre affidabile.', false],
+      ['Le scadenze si tengono sotto controllo con agenda e promemoria.', true],
+      ['Per un cliente si può firmare al posto suo se si ha fretta.', false],
+      ['Conflitti di interesse e dubbi si dichiarano con trasparenza.', true],
+      ['Le password degli home banking dei clienti si possono conservare in ufficio.', false]
+    ],
+    jobs: [
+      ['Aprire una nuova attività', ['Studia l’idea e fai i conti di costi e ricavi', 'Scegli la forma giuridica col commercialista', 'Apri partita IVA e posizioni fiscali', 'Organizza sede, strumenti e fornitori', 'Avvia l’attività e tieni i conti sotto controllo']]
+    ] },
+  { id: 'cura-casa', label: 'Casa, cura e benessere', icon: '🏠', color: '#be123c',
+    occupations: ['Studente lavoratore', 'Casalinga o casalingo', 'Pensionato attivo', 'Volontario', 'Caregiver familiare', 'Personal trainer', 'Coach'],
+    tools: [
+      ['Agenda e promemoria', 'Organizzare giornate tra studio, lavoro e famiglia'],
+      ['Elettrodomestici di casa', 'Gestire pulizie, bucato e cucina di ogni giorno'],
+      ['Kit di primo soccorso domestico', 'Intervenire su piccoli tagli e incidenti in casa'],
+      ['Tappetino e pesi leggeri', 'Allenare le persone in modo sicuro e graduale'],
+      ['Bilancio familiare', 'Tenere sotto controllo entrate e spese della casa'],
+      ['Ascolto e pazienza', 'Stare vicino a chi si assiste, ogni giorno']
+    ],
+    quiz: [
+      ['Un caregiver che assiste un familiare deve anche…', ['Prendersi pause e chiedere aiuto: chi aiuta deve reggere nel tempo', 'Fare tutto da solo sempre', 'Saltare i propri controlli medici', 'Non dormire mai'], 0],
+      ['Il personal trainer prima di allenare una persona valuta…', ['Salute, obiettivi e livello di partenza', 'Solo il peso', 'Solo l’età', 'Niente, si parte forte'], 0],
+      ['I prodotti per la pulizia della casa…', ['Non si mescolano mai tra loro (candeggina e acidi sono pericolosissimi)', 'Si possono provare a caso', 'Più se ne mescolano, meglio puliscono', 'Si travasano in bottiglie senza etichetta'], 0],
+      ['Il volontariato funziona bene quando…', ['È organizzato, affidabile e rispettoso delle persone aiutate', 'Ognuno fa come vuole', 'Si improvvisa tutto', 'Si pubblicano foto di chi si aiuta senza consenso'], 0],
+      ['Studiare e lavorare insieme richiede…', ['Organizzazione e priorità chiare', 'Di non dormire', 'Di saltare le lezioni', 'Solo fortuna'], 0]
+    ],
+    safety: [
+      ['Candeggina e altri prodotti non si mescolano: possono liberare gas velenosi.', true],
+      ['Le medicine di casa si possono condividere tra familiari se il sintomo è simile.', false],
+      ['Scale e sgabelli per le pulizie alte si usano solo se stabili.', true],
+      ['Un anziano che cade si rialza tirandolo per un braccio, in fretta.', false],
+      ['Chi assiste deve curare anche la propria salute e il proprio riposo.', true],
+      ['Gli esercizi fisici si possono copiare dai video senza valutare la persona.', false]
+    ],
+    jobs: [
+      ['Organizzare la giornata di assistenza a un familiare', ['Prepara farmaci e agenda delle visite del giorno', 'Aiuta nelle attività del mattino e nella colazione', 'Accompagna a visite o commissioni', 'Prepara i pasti secondo le indicazioni mediche', 'Segna come è andata la giornata e cosa serve domani']]
+    ] }
+];
+
+// Famiglia di ripiego per mestieri non ancora mappati (la copertura
+// dei 204 mestieri ufficiali è totale e verificata dai test: il
+// ripiego serve solo se in futuro si aggiunge un mestiere nuovo).
+const FALLBACK_FAMILY = TRADE_GAME_FAMILIES.find(f => f.id === 'artigiano');
+
+const familyByOccupation = new Map();
+for (const family of TRADE_GAME_FAMILIES) {
+  for (const occupation of family.occupations) {
+    familyByOccupation.set(normalizeName(occupation), family);
+  }
+}
+
+// La famiglia di contenuti di un mestiere (nome dall'elenco
+// ufficiale): corrispondenza esatta sul nome normalizzato.
+function tradeGameFamily(occupationName) {
+  return familyByOccupation.get(normalizeName(occupationName)) || FALLBACK_FAMILY;
+}
+
+// Costruisce le banche dei 4 giochi per-mestiere nel formato dei
+// motori di src/novita.js:
+// - attrezzoBank: createChoiceGame — «a cosa serve» → attrezzo giusto
+//   tra 4 (l'attrezzo giusto + 3 distrattori della stessa famiglia);
+// - quizBank: createChoiceGame — domande del mestiere;
+// - sicurezzaBank: createTrueFalseGame — frasi del mestiere;
+// - fasiEntry: createOrderGame — un lavoro del mestiere, 5 fasi.
+function tradeGameProfile(occupationName, rng = Math.random) {
+  const family = tradeGameFamily(occupationName);
+  const tools = family.tools.map(([tool, use]) => ({ tool, use }));
+  const attrezzoBank = tools.map(entry => {
+    const distractors = shuffleWith(rng, tools.filter(t => t.tool !== entry.tool)).slice(0, 3).map(t => t.tool);
+    return { task: entry.use, answer: entry.tool, options: shuffleWith(rng, [entry.tool, ...distractors]) };
+  });
+  const quizBank = family.quiz.map(([question, options, answerIndex]) => ({ question, options: [...options], answerIndex }));
+  const sicurezzaBank = family.safety.map(([statement, truth]) => ({ statement, truth }));
+  const job = family.jobs[Math.floor(rng() * family.jobs.length)];
+  return {
+    occupation: String(occupationName ?? ''),
+    family,
+    attrezzoBank,
+    quizBank,
+    sicurezzaBank,
+    fasiEntry: { job: job[0], phases: [...job[1]] }
+  };
+}
+
+// Quanti mestieri coprono le famiglie (per la schermata e i test).
+function tradeGameCoverage() {
+  return {
+    families: TRADE_GAME_FAMILIES.length,
+    occupations: familyByOccupation.size,
+    gamesPerTrade: 4
+  };
+}
+
+
+;
 // SEZIONE «NOVITÀ» — i 30 servizi approvati da Ivan il 2026-12-26
 // (piano di sviluppo, Parti 1-bis → 1-sexies), costruiti sull'archivio
 // dati unico (src/store.js): con l'adapter locale funzionano sul
@@ -4298,15 +6771,284 @@ function medalTier(years) {
   return { years: 10, label: '🥉 10 anni di mestiere' };
 }
 
+// ------------------------------------------------------------------
+// MINI-GIOCHI DEI MESTIERI (completamento 2026-12-28, decisione di
+// Ivan: «I giochi devono essere tanti, non solo due»). Sei giochi
+// veri e giocabili, ospitati nel pannello «Sfida tra Nazioni» della
+// sezione Novità: ogni partita finita registra i punti nella
+// collezione gameResults e alimenta la classifica «Lavoratore del
+// mese» come le altre attività (risposte, recensioni, SOS...).
+// Motori di gioco puri e collaudabili: niente DOM qui dentro, le
+// schermate in app.js li guidano. Il punteggio di ogni gioco ha un
+// tetto (GAME_DEFS.maxPoints) e il validatore dell'archivio
+// (GAME_RESULT_LIMITS in src/store.js) fa da seconda rete.
+// ------------------------------------------------------------------
+const GAME_DEFS = [
+  { id: 'indovina-mestiere', name: 'Indovina il mestiere', desc: 'Leggi la giornata di un lavoratore e indovina che mestiere fa: 5 manche, 1 punto per risposta giusta.', maxPoints: 5 },
+  { id: 'quiz-lampo', name: 'Quiz lampo', desc: '8 domande sui mestieri, 10 secondi per rispondere a ciascuna: allo scadere si passa avanti da sola.', maxPoints: 8 },
+  { id: 'memoria-attrezzi', name: 'Memoria degli attrezzi', desc: 'Gira le carte e abbina ogni attrezzo al mestiere che lo usa: 6 coppie da trovare.', maxPoints: 6 },
+  { id: 'vero-o-falso', name: 'Vero o falso — Sicurezza', desc: '6 frasi sulla sicurezza sul lavoro: sono vere o false? La sicurezza non è un gioco, ma impararla sì.', maxPoints: 6 },
+  { id: 'ordine-fasi', name: 'Metti in ordine le fasi', desc: 'Un lavoro vero scomposto in 5 fasi mescolate: rimettile nell’ordine giusto, un tocco alla volta.', maxPoints: 5 },
+  { id: 'attrezzo-giusto', name: 'Trova l’attrezzo giusto', desc: 'Per ogni lavoro da fare, scegli l’attrezzo giusto tra 4: 5 manche, 1 punto per scelta giusta.', maxPoints: 5 },
+  // Giochi PER MESTIERE (espansione 2026-12-28): contenuti della
+  // famiglia del mestiere scelto (src/giochi-mestieri.js), stessi
+  // motori e stessi tetti dei giochi generali. La schermata li
+  // mostra nella sezione «Giochi per mestiere», non tra le schede
+  // generali (perTrade).
+  { id: 'mestiere-attrezzo', name: 'L’attrezzo del mestiere', desc: 'Gli attrezzi del mestiere scelto: per ogni lavoro, scegli l’attrezzo giusto tra 4. 5 manche, 1 punto per scelta giusta.', maxPoints: 5, perTrade: true },
+  { id: 'mestiere-quiz', name: 'Quiz del mestiere', desc: '5 domande vere sul mestiere scelto: attrezzi, regole e trucchi del lavoro. 1 punto per risposta giusta.', maxPoints: 5, perTrade: true },
+  { id: 'mestiere-sicurezza', name: 'Vero o falso — Sicurezza del mestiere', desc: '6 frasi sulla sicurezza nel mestiere scelto: sono vere o false? 1 punto per risposta giusta.', maxPoints: 6, perTrade: true },
+  { id: 'mestiere-fasi', name: 'Le fasi del lavoro', desc: 'Un lavoro vero del mestiere scelto, scomposto in 5 fasi mescolate: rimettile in ordine, un tocco alla volta.', maxPoints: 5, perTrade: true }
+];
+
+function gameDef(gameId) {
+  return GAME_DEFS.find(g => g.id === gameId) || null;
+}
+
+// Punti da registrare per una partita: il punteggio grezzo, mai
+// sopra il tetto del gioco e mai sotto zero.
+function gameResultPoints(gameId, score) {
+  const def = gameDef(gameId);
+  const value = Math.floor(Number(score) || 0);
+  if (!def) return 0;
+  return Math.max(0, Math.min(def.maxPoints, value));
+}
+
+function shuffleWith(rng, arr) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// --- Banca «Indovina il mestiere»: descrizione di una giornata, 4
+// mestieri possibili, quello giusto è answer (presente nelle opzioni).
+const QUIZ_MESTIERI_BANK = [
+  { clue: 'Sveglia alle 4, forno già caldo: impasta, inforna e sforna pagnotte croccanti prima che il paese si svegli.', answer: 'Panettiere', options: ['Panettiere', 'Cuoco', 'Pasticciere', 'Mugnaio'] },
+  { clue: 'Casco in testa, imbracatura e una facciata da sistemare a venti metri da terra, mattoni e malta tutto il giorno.', answer: 'Muratore', options: ['Muratore', 'Carpentiere', 'Imbianchino', 'Geometra'] },
+  { clue: 'Ascolta il motore con lo stetoscopio, smonta, cambia i pezzi usurati e rimette in moto le auto dei clienti.', answer: 'Meccanico', options: ['Meccanico', 'Elettricista', 'Fabbro', 'Gommista'] },
+  { clue: 'Salpa prima dell’alba, getta le reti e torna in porto con le cassette piene da vendere all’asta.', answer: 'Pescatore', options: ['Pescatore', 'Marinaio', 'Pescivendolo', 'Capitano di nave'] },
+  { clue: 'Misura, taglia e cuce: dal cartamodello al vestito finito, ago e macchina da cucire non si fermano mai.', answer: 'Sarto', options: ['Sarto', 'Tappezziere', 'Calzolaio', 'Stilista'] },
+  { clue: 'Guida per ore di notte con il camion carico, consegna la merce al magazzino e riparte prima dell’alba.', answer: 'Camionista', options: ['Camionista', 'Corriere', 'Magazziniere', 'Autista'] },
+  { clue: 'Prende le misure della stanza, taglia le assi e monta armadi su misura che devono entrare al millimetro.', answer: 'Falegname', options: ['Falegname', 'Carpentiere', 'Fabbro', 'Vetraio'] },
+  { clue: 'Turno di notte in corsia: misura la pressione, prepara le terapie e assiste i pazienti fino al mattino.', answer: 'Infermiere', options: ['Infermiere', 'Dottore', 'Farmacista', 'Operatore sociosanitario'] },
+  { clue: 'Scintille e maschera sul viso: unisce tubi e lamiere con saldature che devono tenere per anni.', answer: 'Saldatore', options: ['Saldatore', 'Metalmeccanico', 'Tornitore', 'Fresatore'] },
+  { clue: 'Potatura in inverno, trattamenti in primavera e vendemmia a settembre: le sue mani conoscono ogni filare.', answer: 'Viticoltore', options: ['Viticoltore', 'Contadino', 'Giardiniere', 'Agronomo'] }
+];
+
+// --- Banca «Quiz lampo»: domande brevi e dirette sui mestieri.
+const QUIZ_LAMPO_BANK = [
+  { question: 'Chi lavora al tornio per sagomare pezzi di metallo?', options: ['Tornitore', 'Tappezziere', 'Casaro', 'Barman'], answerIndex: 0 },
+  { question: 'Quale attrezzo usa il muratore per stendere la malta?', options: ['Cazzuola', 'Livella laser', 'Sega circolare', 'Pinza'] , answerIndex: 0 },
+  { question: 'Chi consegna la posta e i pacchi porta a porta?', options: ['Corriere', 'Edicolante', 'Libraio', 'Cassiere'], answerIndex: 0 },
+  { question: 'Il sommelier è esperto di…', options: ['Vini', 'Formaggi', 'Dolci', 'Caffè'], answerIndex: 0 },
+  { question: 'Chi si occupa delle api e del miele?', options: ['Apicoltore', 'Allevatore', 'Pastore', 'Forestale'], answerIndex: 0 },
+  { question: 'Quale mestiere ripara scarpe e borse di cuoio?', options: ['Calzolaio', 'Sarto', 'Orafo', 'Vetraio'], answerIndex: 0 },
+  { question: 'Chi guida il trattore nei campi?', options: ['Trattorista', 'Gruista', 'Macchinista ferroviario', 'Carrellista'], answerIndex: 0 },
+  { question: 'Il casaro produce…', options: ['Formaggi', 'Vino', 'Pane', 'Olio'], answerIndex: 0 },
+  { question: 'Chi spegne gli incendi e soccorre le persone?', options: ['Vigile del fuoco', 'Guardia giurata', 'Doganiere', 'Soccorritore stradale'], answerIndex: 0 },
+  { question: 'Quale strumento misura se un muro è dritto?', options: ['Livella', 'Metro a nastro', 'Trapano', 'Martello'], answerIndex: 0 }
+];
+
+// --- Banca «Vero o falso — Sicurezza sul lavoro».
+const SICUREZZA_BANK = [
+  { statement: 'Sul cantiere il casco va portato anche solo per attraversare l’area di lavoro.', truth: true },
+  { statement: 'Se un cavo elettrico è danneggiato si può continuare a usarlo finché funziona.', truth: false },
+  { statement: 'Prima di saldare bisogna allontanare i materiali infiammabili dalla zona.', truth: true },
+  { statement: 'I guanti non servono quando si usa il trapano per pochi secondi.', truth: false },
+  { statement: 'Chi lavora in quota deve usare l’imbracatura agganciata a un punto sicuro.', truth: true },
+  { statement: 'Fotografare documenti e schermi dei clienti e condividerli è sempre permesso.', truth: false },
+  { statement: 'La pausa e il riposo fanno parte della sicurezza, non sono tempo perso.', truth: true },
+  { statement: 'Se una macchina fa un rumore strano, la cosa giusta è segnalarlo e fermarla.', truth: true },
+  { statement: 'Con le mani bagnate si possono toccare prese e interruttori senza problemi.', truth: false },
+  { statement: 'I cartelli di pericolo in cantiere si possono ignorare se si conosce bene il posto.', truth: false }
+];
+
+// --- Banca attrezzi e mestieri (Memoria) e compiti (Attrezzo giusto).
+const ATTREZZI_BANK = [
+  { tool: 'Cazzuola', trade: 'Muratore' },
+  { tool: 'Chiave inglese', trade: 'Meccanico' },
+  { tool: 'Forbici e pettine', trade: 'Parrucchiere' },
+  { tool: 'Stetoscopio', trade: 'Dottore' },
+  { tool: 'Matterello', trade: 'Panettiere' },
+  { tool: 'Saldatrice', trade: 'Saldatore' },
+  { tool: 'Pennello e rullo', trade: 'Imbianchino' },
+  { tool: 'Forbici da potatura', trade: 'Giardiniere' },
+  { tool: 'Bilancia da banco', trade: 'Commerciante' },
+  { tool: 'Cacciavite', trade: 'Elettricista' }
+];
+
+const ATTREZZO_QUIZ_BANK = [
+  { task: 'Devi stringere un bullone esagonale ben saldo.', answer: 'Chiave inglese', options: ['Chiave inglese', 'Pinza per carta', 'Cacciavite a taglio', 'Spatola'] },
+  { task: 'Devi stendere la malta tra due mattoni.', answer: 'Cazzuola', options: ['Cazzuola', 'Livella', 'Filo a piombo', 'Secchio'] },
+  { task: 'Devi tagliare un tubo di rame a misura.', answer: 'Tagliatubi', options: ['Tagliatubi', 'Martello', 'Lima', 'Tenaglia'] },
+  { task: 'Devi controllare se una presa ha corrente.', answer: 'Tester', options: ['Tester', 'Nastro isolante', 'Fascette', 'Guanti'] },
+  { task: 'Devi livellare il terreno di un’aiuola.', answer: 'Rastrello', options: ['Rastrello', 'Zappa', 'Forcone', 'Annaffiatoio'] },
+  { task: 'Devi gonfiare la ruota di una bicicletta.', answer: 'Pompa', options: ['Pompa', 'Chiave a brugola', 'Leva gomme', 'Olio lubrificante'] },
+  { task: 'Devi impastare farina e acqua per il pane.', answer: 'Impastatrice', options: ['Impastatrice', 'Frusta', 'Setaccio', 'Teglia'] },
+  { task: 'Devi appendere un quadro dritto al muro.', answer: 'Livella', options: ['Livella', 'Metro pieghevole', 'Matita', 'Chiodo'] }
+];
+
+// --- Banca «Metti in ordine le fasi»: lavori veri, 5 fasi in ordine.
+const FASI_BANK = [
+  { job: 'Cambiare una ruota bucata', phases: ['Ferma l’auto in piano e tira il freno a mano', 'Allenta i bulloni della ruota', 'Solleva l’auto con il cric', 'Togli la ruota bucata e monta quella di scorta', 'Stringi i bulloni e abbassa l’auto'] },
+  { job: 'Fare il pane in forno', phases: ['Impasta farina, acqua, lievito e sale', 'Lascia lievitare l’impasto coperto', 'Dai la forma alle pagnotte', 'Inforna nel forno già caldo', 'Sforna e lascia raffreddare sulla griglia'] },
+  { job: 'Dipingere una stanza', phases: ['Sposta i mobili e copri i pavimenti', 'Sistema crepe e carteggia le pareti', 'Passa la mano di fondo', 'Dai due mani di pittura', 'Togli nastri e protezioni e pulisci'] },
+  { job: 'Una consegna del magazziniere', phases: ['Riceve l’ordine di consegna', 'Preleva la merce dagli scaffali', 'Controlla quantità e documenti', 'Carica il mezzo in modo sicuro', 'Consegna e fa firmare la bolla'] },
+  { job: 'Taglio di capelli dal parrucchiere', phases: ['Accoglie il cliente e ascolta cosa desidera', 'Lava i capelli', 'Taglia secondo la forma scelta', 'Asciuga e mette in piega', 'Mostra il risultato allo specchio'] }
+];
+
+// Motore generico a domande con opzioni (Indovina il mestiere,
+// Attrezzo giusto): estrae `rounds` domande dalla banca, mescola
+// ordine delle domande e delle opzioni. answer(i) risponde alla
+// domanda corrente e avanza; a fine partita finished=true.
+function createChoiceGame(bank, { rounds = 5, rng = Math.random } = {}) {
+  const picked = shuffleWith(rng, bank).slice(0, Math.min(rounds, bank.length));
+  const items = picked.map(entry => {
+    const answerText = entry.answer !== undefined ? entry.answer : entry.options[entry.answerIndex];
+    const options = shuffleWith(rng, entry.options);
+    return { prompt: entry.clue || entry.task || entry.question, options, answerIndex: options.indexOf(answerText) };
+  });
+  let index = 0;
+  let score = 0;
+  return {
+    total: items.length,
+    get index() { return index; },
+    get score() { return score; },
+    get finished() { return index >= items.length; },
+    current() { return index < items.length ? items[index] : null; },
+    answer(optionIndex) {
+      const item = this.current();
+      if (!item) return { correct: false, finished: true, score };
+      const correct = optionIndex === item.answerIndex;
+      if (correct) score += 1;
+      index += 1;
+      return { correct, finished: this.finished, score };
+    }
+  };
+}
+
+// Quiz lampo: come il motore a opzioni, ma ogni domanda ha un tempo
+// massimo (perQuestionSeconds, solo informativo per la schermata) e
+// timeout() segna la domanda corrente come sbagliata e avanza.
+const QUIZ_LAMPO_SECONDS = 10;
+function createTimedQuiz(bank, { rounds = 8, rng = Math.random } = {}) {
+  const game = createChoiceGame(bank, { rounds, rng });
+  return {
+    perQuestionSeconds: QUIZ_LAMPO_SECONDS,
+    get total() { return game.total; },
+    get index() { return game.index; },
+    get score() { return game.score; },
+    get finished() { return game.finished; },
+    current() { return game.current(); },
+    answer(optionIndex) { return game.answer(optionIndex); },
+    timeout() {
+      if (game.finished) return { correct: false, finished: true, score: game.score };
+      return game.answer(-1);
+    }
+  };
+}
+
+// Vero o falso: estrae `rounds` frasi e chiede vero/falso.
+function createTrueFalseGame(bank, { rounds = 6, rng = Math.random } = {}) {
+  const items = shuffleWith(rng, bank).slice(0, Math.min(rounds, bank.length));
+  let index = 0;
+  let score = 0;
+  return {
+    total: items.length,
+    get index() { return index; },
+    get score() { return score; },
+    get finished() { return index >= items.length; },
+    current() { return index < items.length ? items[index] : null; },
+    answer(saysTrue) {
+      const item = this.current();
+      if (!item) return { correct: false, finished: true, score };
+      const correct = Boolean(saysTrue) === item.truth;
+      if (correct) score += 1;
+      index += 1;
+      return { correct, finished: this.finished, score };
+    }
+  };
+}
+
+// Memoria degli attrezzi: `pairs` coppie attrezzo↔mestiere diventano
+// carte coperte (due per coppia). flip(i) gira una carta: con due
+// carte scoperte della stessa coppia restano scoperte (trovata),
+// altrimenti si ricoprono alla mossa successiva. Il punteggio è il
+// numero di coppie trovate.
+function createMemoryGame(bank, { pairs = 6, rng = Math.random } = {}) {
+  const chosen = shuffleWith(rng, bank).slice(0, Math.min(pairs, bank.length));
+  const deck = shuffleWith(rng, chosen.flatMap((pair, pairId) => [
+    { pairId, kind: 'tool', label: pair.tool },
+    { pairId, kind: 'trade', label: pair.trade }
+  ]));
+  const matched = new Set();
+  let open = [];
+  let found = 0;
+  let moves = 0;
+  return {
+    total: chosen.length,
+    deck,
+    get found() { return found; },
+    get moves() { return moves; },
+    get finished() { return found >= chosen.length; },
+    get score() { return found; },
+    isOpen(i) { return open.includes(i) || matched.has(i); },
+    isMatched(i) { return matched.has(i); },
+    flip(i) {
+      if (i < 0 || i >= deck.length || matched.has(i) || open.includes(i)) return { flipped: false, found, finished: this.finished };
+      if (open.length === 2) open = [];
+      open.push(i);
+      if (open.length === 2) {
+        moves += 1;
+        const [a, b] = open;
+        if (deck[a].pairId === deck[b].pairId) {
+          matched.add(a); matched.add(b);
+          found += 1;
+          open = [];
+        }
+      }
+      return { flipped: true, found, finished: this.finished };
+    }
+  };
+}
+
+// Metti in ordine le fasi: un lavoro a fasi in ordine giusto; la
+// partita mostra le fasi mescolate e il giocatore le sceglie una a
+// una nell’ordine che crede giusto. Punteggio: fasi finite nella
+// posizione esatta.
+function createOrderGame(entry, { rng = Math.random } = {}) {
+  const correctOrder = [...entry.phases];
+  const shuffled = shuffleWith(rng, correctOrder);
+  const picked = [];
+  return {
+    job: entry.job,
+    total: correctOrder.length,
+    shuffled,
+    get picked() { return [...picked]; },
+    get finished() { return picked.length >= correctOrder.length; },
+    get score() { return picked.reduce((sum, phase, i) => sum + (phase === correctOrder[i] ? 1 : 0), 0); },
+    pick(phase) {
+      if (this.finished || !shuffled.includes(phase) || picked.includes(phase)) return { picked: false, finished: this.finished, score: this.score };
+      picked.push(phase);
+      return { picked: true, finished: this.finished, score: this.score };
+    }
+  };
+}
+
 // Classifica «Lavoratore del mese»: punti per l'aiuto dato agli altri.
 // Risposta utile a una domanda: 5 punti. Recensione ricevuta: i punti
 // sono le stelle (media qualità). Aiuto a un SOS: 6 punti. Prima e
 // Dopo pubblicato: 3 punti. Partecipazione a una sfida: 2 punti.
+// Mini-giochi dei Mestieri: i punti registrati a fine partita
+// (gameResults), già limitati dal tetto di ciascun gioco.
 function computeWorkerLeaderboard(data = {}) {
   const points = new Map();
   const add = (id, name, occupation, value) => {
     if (!id) return;
-    const row = points.get(id) || { id, name: name || '', occupation: occupation || '', points: 0, answers: 0, reviews: 0, sosHelps: 0, beforeAfter: 0, challenges: 0 };
+    const row = points.get(id) || { id, name: name || '', occupation: occupation || '', points: 0, answers: 0, reviews: 0, sosHelps: 0, beforeAfter: 0, challenges: 0, games: 0 };
     row.points += value;
     if (!row.name && name) row.name = name;
     if (!row.occupation && occupation) row.occupation = occupation;
@@ -4342,6 +7084,11 @@ function computeWorkerLeaderboard(data = {}) {
       const row = points.get(participantId);
       if (row) row.challenges += 1;
     }
+  }
+  for (const result of data.gameResults || []) {
+    add(result.userId, result.userName, result.occupation, gameResultPoints(result.game, result.points));
+    const row = points.get(result.userId);
+    if (row) row.games += 1;
   }
   return [...points.values()].sort((a, b) => b.points - a.points);
 }
@@ -4481,10 +7228,33 @@ function createNovitaService(store) {
     },
 
     async workerLeaderboard() {
-      const [questions, reviews, sosRequests, beforeAfter, challenges] = await Promise.all([
-        store.list('questions'), store.list('reviews'), store.list('sosRequests'), store.list('beforeAfter'), store.list('challenges')
+      const [questions, reviews, sosRequests, beforeAfter, challenges, gameResults] = await Promise.all([
+        store.list('questions'), store.list('reviews'), store.list('sosRequests'), store.list('beforeAfter'), store.list('challenges'), store.list('gameResults')
       ]);
-      return computeWorkerLeaderboard({ questions, reviews, sosRequests, beforeAfter, challenges });
+      return computeWorkerLeaderboard({ questions, reviews, sosRequests, beforeAfter, challenges, gameResults });
+    },
+
+    // Registra il risultato di una partita ai mini-giochi: i punti
+    // li calcola qui il servizio dal punteggio grezzo (tetto del
+    // gioco), così la schermata non può gonfiarli.
+    async recordGameResult(input) {
+      const def = gameDef(input?.game);
+      if (!def) return { ok: false, errors: ['Gioco non riconosciuto.'] };
+      const score = Math.max(0, Math.floor(Number(input?.score) || 0));
+      const points = gameResultPoints(def.id, score);
+      return store.insert('gameResults', {
+        userId: String(input?.userId || ''),
+        userName: String(input?.userName || ''),
+        occupation: String(input?.occupation || ''),
+        game: def.id,
+        score,
+        points
+      });
+    },
+
+    async gameResultsFor(userId) {
+      const all = await store.list('gameResults');
+      return userId ? all.filter(r => String(r.userId) === String(userId)) : all;
     },
 
     async nationLeaderboard() {
@@ -7863,6 +10633,7 @@ const UI_STRINGS = {
 
 
 
+
 const STORAGE_KEY = 'mani-nel-mondo-v1';
 const defaultState = { moments: [], reactedIds: [], comments: {}, reports: [], blockedIds: [], profile: {} };
 let state = loadState();
@@ -7922,6 +10693,7 @@ let mediaService = createMediaService(localDataStore, { storageAdapter: mediaSto
 let storyService = createStoryService(localDataStore, { storageAdapter: mediaStorageAdapter });
 let liveService = createLiveService(localDataStore, createAgoraStreamingProvider());
 let novitaService = createNovitaService(localDataStore);
+let giftService = createGiftService(localDataStore);
 
 // Innesto cloud (Firebase): progetto «mani-nel-mondo» con Auth e
 // Firestore attivi e configurazione vera in firebase-config.js.
@@ -7994,6 +10766,7 @@ async function bootBackend() {
     storyService = backend.storyService;
     liveService = backend.liveService;
     novitaService = createNovitaService(backend.dataStore);
+    giftService = createGiftService(backend.dataStore);
     // Ripristino sessione: quando Firebase segnala il login (anche
     // quello recuperato al riavvio dell'app), la schermata si
     // aggiorna da sola invece di restare ferma sull'accesso.
@@ -8280,6 +11053,25 @@ function renderProfile() {
   $('#blocked-count').textContent = state.blockedIds.length;
 }
 
+// Registro dei regali ricevuti nel profilo del creator e saldo del
+// portafoglio monete (servizio regali in src/live.js).
+async function renderProfileGifts() {
+  const box = $('#profile-gifts');
+  if (!box) return;
+  const me = currentAccountId();
+  const balanceEl = $('#profile-coin-balance');
+  if (balanceEl) balanceEl.textContent = `${await giftService.ensureWallet(me)} monete`;
+  const totals = await giftService.giftTotalsReceived(me);
+  const received = await giftService.listGiftsReceived(me);
+  box.innerHTML = totals.length
+    ? `<ul class="gift-registry">${totals.map(row => {
+        const def = GIFT_CATALOG.find(g => g.id === row.giftId);
+        return `<li>${def ? def.icon : '🎁'} <strong>${escapeHtml(row.name)}</strong> × ${row.count} — ${row.coins} monete ricevute</li>`;
+      }).join('')}</ul>
+       <p class="muted">Ultimi regali: ${received.slice(0, 5).map(g => `${escapeHtml(g.giftName || 'Regalo')} da ${escapeHtml(g.fromName || 'uno spettatore')}`).join(' · ')}</p>`
+    : '<p class="muted">Ancora nessun regalo ricevuto: i regali arrivano durante le tue dirette, dagli spettatori.</p>';
+}
+
 // Vetrina della pagina iniziale: in testa l'OLOGRAMMA orbitale —
 // il logo completo (mondo grande, mani sotto visibili) sospeso al
 // centro, con l'anello a 360° dei video piccolini degli spot che
@@ -8486,6 +11278,46 @@ const liveCaptionState = {
   cache: new Map()
 };
 
+// Filtri video e reazioni della diretta (completamento 2026-12-28):
+// il filtro scelto (preset in src/live.js) si applica al riquadro
+// video su questo schermo; le reazioni sono cuori animati con
+// conteggio di sessione, solo animazione e conteggio locale.
+const liveFilterState = { id: 'nessuno' };
+const liveReactionsState = { liveId: null, count: 0 };
+
+function applyLiveVideoFilter(panel, mine) {
+  const preset = liveVideoFilter(liveFilterState.id);
+  const stage = panel.querySelector('#live-video-stage');
+  if (stage) stage.style.filter = preset.css || '';
+  liveService.setVideoFilter(preset.css || '');
+  const overlay = panel.querySelector('#live-stage-overlay');
+  if (overlay) {
+    const symbols = preset.overlay === 'cuori' ? '❤️' : preset.overlay === 'festa' ? '🎉' : '';
+    overlay.innerHTML = symbols
+      ? Array.from({ length: 12 }, (_, i) => `<span class="live-overlay-symbol" style="left:${(i * 83) % 96}%;animation-delay:${(i % 6) * 0.7}s">${symbols}</span>`).join('')
+      : '';
+  }
+  panel.querySelectorAll('[data-live-filter]').forEach(chip => {
+    chip.classList.toggle('selected', chip.dataset.liveFilter === liveFilterState.id);
+  });
+}
+
+function spawnLiveHearts(panel, count) {
+  const layer = panel.querySelector('#live-hearts-layer');
+  if (!layer) return;
+  for (const heart of heartBurst(count)) {
+    const el = document.createElement('span');
+    el.className = 'live-heart';
+    el.textContent = '❤️';
+    el.style.left = `${heart.left}%`;
+    el.style.fontSize = `${heart.size}px`;
+    el.style.animationDelay = `${heart.delay}ms`;
+    el.style.animationDuration = `${heart.duration}ms`;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), heart.delay + heart.duration + 100);
+  }
+}
+
 function stopLiveCaptionPolling() {
   if (liveCaptionState.timer) { clearInterval(liveCaptionState.timer); liveCaptionState.timer = null; }
 }
@@ -8600,6 +11432,34 @@ async function renderLive() {
       <p><span class="live-badge">${mine.streamMode === 'agora' ? t('live.badge') : t('live.badgeSim')}</span></p>
       <h3>${escapeHtml(mine.title)}</h3>
       <p class="muted">${escapeHtml(mine.hostName)} · ${escapeHtml(mine.occupation)} · ${escapeHtml(mine.country)} · ${t('live.startedAt', { time: new Date(mine.startedAt).toLocaleTimeString(uiLang === 'it' ? 'it-IT' : uiLang) })}</p>
+      <div class="live-stage-wrap">
+        <div id="live-video-stage" class="live-video-stage"></div>
+        <div id="live-stage-overlay" class="live-stage-overlay" aria-hidden="true"></div>
+        <div id="live-hearts-layer" class="live-hearts-layer" aria-hidden="true"></div>
+      </div>
+      <div class="live-filters" role="group" aria-label="Filtri video della diretta">
+        <strong>Filtri video:</strong>
+        ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip" data-live-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
+        <p class="muted">Il filtro si applica subito al video su questo schermo (anteprima di chi trasmette e riproduzione di chi guarda da questo dispositivo).</p>
+      </div>
+      <div class="live-reactions">
+        <button class="secondary" type="button" id="live-like">❤️ Mi piace</button>
+        <span id="live-like-count">${liveReactionsState.liveId === mine.id ? liveReactionsState.count : 0} ❤️</span>
+        <span class="muted">Tocca più volte: ogni tocco è una raffica di cuori.</span>
+      </div>
+      <div class="live-gifts">
+        <strong>🎁 Regali ${isHost ? 'ricevuti' : `per ${escapeHtml(mine.hostName)}`}</strong>
+        <p class="muted">Le tue monete: <span id="live-coin-balance">…</span></p>
+        ${isHost
+          ? '<p class="muted">I regali degli spettatori arrivano qui durante la diretta e restano nel registro dei regali del tuo profilo, con le monete accreditate sul tuo portafoglio.</p>'
+          : `<div class="gift-grid">${GIFT_CATALOG.map(g => `<button class="gift-btn" type="button" data-gift-send="${g.id}"><span class="gift-icon">${g.icon}</span><span>${escapeHtml(g.name)}</span><small>${g.coins} monete</small></button>`).join('')}</div>`}
+        <div id="live-gift-feed"></div>
+        <details class="coin-packs">
+          <summary>Compra monete con Google Play</summary>
+          <div class="actions">${COIN_PACKS.map(p => `<button class="secondary" type="button" data-coin-pack="${p.productId}">${p.coins} monete · ${p.priceLabel}</button>`).join('')}</div>
+          <p class="muted">Gli acquisti passano da Google Play Billing: scheda di pagamento, prezzo finale e ricevuta sono quelli di Google Play.</p>
+        </details>
+      </div>
       <div class="comments">
         <strong>${t('live.comments')}</strong>
         ${comments.map(c => `<p class="comment"><strong>${escapeHtml(c.authorName || 'Collega')}:</strong> ${escapeHtml(c.text)}</p>`).join('') || `<p class="muted">${t('live.noComments')}</p>`}
@@ -8626,6 +11486,50 @@ async function renderLive() {
     if (!result.ok) { toast(result.errors.join(' ')); return; }
     renderLive();
   });
+  // Riquadro video: anteprima della telecamera del conduttore (il
+  // provider Agora la aggancia qui) e filtro corrente applicato.
+  const stageEl = panel.querySelector('#live-video-stage');
+  if (stageEl && isHost) liveService.playLocalPreview(stageEl);
+  applyLiveVideoFilter(panel, mine);
+  panel.querySelectorAll('[data-live-filter]').forEach(chip => chip.addEventListener('click', () => {
+    liveFilterState.id = chip.dataset.liveFilter;
+    applyLiveVideoFilter(panel, mine);
+  }));
+  // Reazioni: ogni tocco alza il conteggio e lancia una raffica.
+  if (liveReactionsState.liveId !== mine.id) { liveReactionsState.liveId = mine.id; liveReactionsState.count = 0; const c = panel.querySelector('#live-like-count'); if (c) c.textContent = '0 ❤️'; }
+  panel.querySelector('#live-like').addEventListener('click', () => {
+    liveReactionsState.count += 1;
+    const countEl = panel.querySelector('#live-like-count');
+    if (countEl) countEl.textContent = `${liveReactionsState.count} ❤️`;
+    spawnLiveHearts(panel, 6);
+  });
+  // Regali e monete: saldo, invio regali, registro della diretta.
+  const refreshGiftUi = async () => {
+    const balanceEl = panel.querySelector('#live-coin-balance');
+    if (balanceEl) balanceEl.textContent = `${await giftService.ensureWallet(me)} monete`;
+    const feedEl = panel.querySelector('#live-gift-feed');
+    if (feedEl) {
+      const gifts = (await giftService.listGiftsForLive(mine.id)).slice(0, 6);
+      feedEl.innerHTML = gifts.length
+        ? gifts.map(g => `<p class="comment">🎁 <strong>${escapeHtml(g.fromName || 'Uno spettatore')}</strong> ha regalato ${escapeHtml(g.giftName || 'un regalo')} (${g.coins} monete)</p>`).join('')
+        : '<p class="muted">Ancora nessun regalo in questa diretta.</p>';
+    }
+  };
+  refreshGiftUi().catch(() => {});
+  panel.querySelectorAll('[data-gift-send]').forEach(btn => btn.addEventListener('click', async () => {
+    const result = await giftService.sendGift({ liveId: mine.id, fromId: me, fromName: currentDisplayName(), toId: mine.hostId, toName: mine.hostName, giftId: btn.dataset.giftSend });
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast(`Regalo inviato: ${result.item.giftName} (${result.item.coins} monete).`);
+    spawnLiveHearts(panel, 10);
+    refreshGiftUi().catch(() => {});
+  }));
+  panel.querySelectorAll('[data-coin-pack]').forEach(btn => btn.addEventListener('click', async () => {
+    const purchase = await giftService.purchaseCoins(btn.dataset.coinPack);
+    if (!purchase.ok) { toast(purchase.errors.join(' ')); return; }
+    const credited = await giftService.creditPurchasedPack(me, purchase.pack.productId, purchase.purchaseToken);
+    toast(credited.ok ? `Monete accreditate: saldo ${credited.balance}.` : credited.errors.join(' '));
+    refreshGiftUi().catch(() => {});
+  }));
   panel.querySelector('#live-end').addEventListener('click', async () => {
     stopHostCaptions();
     stopLiveCaptionPolling();
@@ -8665,7 +11569,7 @@ async function renderAll() {
   // con iscrizione»): si aggiorna solo l'area account, che invita ad
   // accedere o a registrarsi.
   const steps = isAuthenticated()
-    ? [renderStats, renderStories, renderVetrina, renderFeed, renderCatalog, renderProfile, renderAccount, renderNotifications, renderLive, renderNovita]
+    ? [renderStats, renderStories, renderVetrina, renderFeed, renderCatalog, renderProfile, renderProfileGifts, renderAccount, renderNotifications, renderLive, renderNovita]
     : [renderAccount];
   for (const step of steps) {
     try { await step(); } catch (error) { console.warn('Aggiornamento schermata non riuscito:', error); }
@@ -8854,6 +11758,7 @@ async function renderNovitaCrud(feature, panel) {
     items = items.filter(item => (item[feature.filterField] === true) === (feature.filterValue === true));
   }
   panel.innerHTML = `
+    ${feature.key === 'sfida-nazioni' ? '<div data-novita-games><p class="muted">Mini-giochi in caricamento…</p></div>' : ''}
     <form class="form novita-form" data-novita-form="${feature.key}">
       ${feature.fields.map(novitaFieldHtml).join('')}
       <p class="error" data-novita-error role="alert"></p>
@@ -8863,6 +11768,11 @@ async function renderNovitaCrud(feature, panel) {
       ${items.map(item => novitaItemHtml(feature, item, me)).join('') || '<p class="muted">Ancora niente qui: sii il primo a pubblicare.</p>'}
     </div>
     ${feature.extraPanel === 'classifica-nazioni' ? '<div data-novita-nations><p class="muted">Classifica delle Nazioni in caricamento…</p></div>' : ''}`;
+
+  if (feature.key === 'sfida-nazioni') {
+    const gamesSlot = panel.querySelector('[data-novita-games]');
+    if (gamesSlot) renderNovitaGames(gamesSlot);
+  }
 
   if (feature.extraPanel === 'classifica-nazioni') {
     const nations = await novitaService.nationLeaderboard();
@@ -8951,18 +11861,344 @@ async function renderNovitaMappa(feature, panel) {
     <label class="search">Cerca per mestiere, città o Paese
       <input id="novita-mappa-search" type="search" placeholder="Esempio: saldatore, Siracusa, Francia">
     </label>
+    <div class="novita-world" id="novita-mappa-map">
+      <svg class="novita-world-svg" viewBox="${WORLD_MAP_VIEWBOX}" role="img" aria-label="Mappa del mondo con i segnaposto dei lavoratori">
+        ${WORLD_MAP_LAND.map(land => `<path class="novita-world-land" data-land="${land.name}" d="${land.d}"></path>`).join('')}
+        <g id="novita-mappa-markers"></g>
+      </svg>
+      <p class="muted novita-world-note" id="novita-mappa-map-note"></p>
+    </div>
     <div id="novita-mappa-list"></div>`;
   const listEl = panel.querySelector('#novita-mappa-list');
   const searchEl = panel.querySelector('#novita-mappa-search');
+  const markersEl = panel.querySelector('#novita-mappa-markers');
+  const mapNoteEl = panel.querySelector('#novita-mappa-map-note');
   const draw = () => {
     const q = (searchEl.value || '').toLowerCase();
     const found = people.filter(p => !q || [p.name, p.occupation, p.country, p.city].join(' ').toLowerCase().includes(q));
+    // Segnaposto sulla mappa vera: seguono la stessa ricerca
+    // dell'elenco (gruppi per città/Paese, con conteggio e nomi).
+    const markers = worldMapMarkers(found);
+    markersEl.innerHTML = markers.map(m => `
+      <g class="novita-map-marker">
+        <circle cx="${m.x}" cy="${m.y}" r="${m.count > 1 ? 13 : 10}"></circle>
+        <text x="${m.x}" y="${m.y + 4}" text-anchor="middle">${m.count}</text>
+        <title>${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}</title>
+      </g>`).join('');
+    mapNoteEl.textContent = markers.length
+      ? `${found.length} lavoratori in ${markers.length} zone del mondo: tocca un segnaposto per vedere chi c’è.`
+      : 'Nessun lavoratore da mostrare sulla mappa per questa ricerca.';
     listEl.innerHTML = found.length
       ? found.map(p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}</div>`).join('')
       : '<p class="muted">Nessun lavoratore trovato: prova con un altro mestiere o un’altra zona.</p>';
   };
   searchEl.addEventListener('input', draw);
   draw();
+}
+
+// ------------------------------------------------------------------
+// MINI-GIOCHI DEI MESTIERI — schermate (motori in src/novita.js).
+// Ospitati in cima al pannello «Sfida tra Nazioni»: sei giochi veri,
+// ognuno con la sua area di gioco; a fine partita i punti vengono
+// registrati una sola volta (recordGameResult) e finiscono nella
+// classifica «Lavoratore del mese» come le altre attività.
+// Lo stato della partita vive fuori dal DOM: se il pannello si
+// ridisegna, l'area di gioco si ricostruisce dal motore.
+// ------------------------------------------------------------------
+const novitaGameState = { gameId: null, engine: null, saved: false, timer: null, secondsLeft: 0, trade: null, profile: null };
+
+// Icone dei 6 giochi generali e dei 4 giochi per mestiere (schede
+// colorate della sezione giochi, requisito di qualità di Ivan:
+// niente schermate di solo testo).
+const GAME_ICONS = {
+  'indovina-mestiere': '🕵️', 'quiz-lampo': '⚡', 'memoria-attrezzi': '🃏',
+  'vero-o-falso': '🛡️', 'ordine-fasi': '🧩', 'attrezzo-giusto': '🧰',
+  'mestiere-attrezzo': '🧰', 'mestiere-quiz': '❓', 'mestiere-sicurezza': '🛡️', 'mestiere-fasi': '🧩'
+};
+
+// Icone per le carte attrezzo della Memoria: riconosciute dal nome
+// dell'attrezzo, con ripiego generico.
+const TOOL_ICONS = [
+  ['saldatr', '🔥'], ['stetoscopio', '🩺'], ['matterello', '🍞'], ['chiave', '🔧'],
+  ['forbic', '✂️'], ['pennell', '🖌️'], ['bilancia', '⚖️'], ['cacciavite', '🪛'],
+  ['cazzuola', '🧱'], ['rastrello', '🌿'], ['martello', '🔨'], ['sega', '🪚']
+];
+function toolIcon(label) {
+  const lower = String(label || '').toLowerCase();
+  const hit = TOOL_ICONS.find(([key]) => lower.includes(key));
+  return hit ? hit[1] : '🧰';
+}
+
+// Medaglia della schermata finale in base alla quota di punteggio.
+function gameMedal(engine) {
+  if (!engine || !engine.total) return '🎮';
+  const ratio = engine.score / engine.total;
+  if (ratio >= 0.99) return '🥇';
+  if (ratio >= 0.7) return '🥈';
+  if (ratio >= 0.4) return '🥉';
+  return '🎮';
+}
+
+// Schermata finale condivisa: medaglia, punteggio in evidenza,
+// barra completa e spazio per la nota di registrazione punti.
+function gameResultHtml(def, engine) {
+  return `
+    <div class="game-result">
+      <div class="game-result-medal">${gameMedal(engine)}</div>
+      <p class="game-result-score">${engine.score} / ${engine.total}</p>
+      <p class="game-result-label">punti a <strong>${escapeHtml(def.name)}</strong></p>
+      <div class="game-progress"><span style="width:${engine.total ? Math.round((engine.score / engine.total) * 100) : 0}%"></span></div>
+      <p data-game-result></p>
+      <div class="actions"><button class="primary" type="button" data-game-restart>Rigioca</button></div>
+    </div>`;
+}
+
+function stopGameTimer() {
+  if (novitaGameState.timer) { clearInterval(novitaGameState.timer); novitaGameState.timer = null; }
+}
+
+async function finishNovitaGame(area, def) {
+  if (novitaGameState.saved) return;
+  novitaGameState.saved = true;
+  stopGameTimer();
+  const me = novitaMe();
+  const engine = novitaGameState.engine;
+  const result = await novitaService.recordGameResult({ userId: me.id, userName: me.name, occupation: me.occupation, game: def.id, score: engine.score });
+  const note = area.querySelector('[data-game-result]');
+  if (note) {
+    note.innerHTML = result.ok
+      ? `<strong>Partita finita: ${engine.score} punti registrati</strong> nella classifica «Lavoratore del mese».`
+      : `<strong>Partita finita: ${engine.score} punti.</strong> Registrazione non riuscita: ${escapeHtml(result.errors.join(' '))}`;
+  }
+}
+
+function gameCardHtml(def, extra = '') {
+  return `
+      <div class="card game-card">
+        <p class="game-card-head"><span class="game-card-icon" aria-hidden="true">${GAME_ICONS[def.id] || '🎮'}</span> <strong>${escapeHtml(def.name)}</strong></p>
+        <p class="muted">${escapeHtml(def.desc)}</p>
+        <p class="muted">In palio fino a ${def.maxPoints} punti.</p>
+        <div class="actions"><button class="primary" type="button" data-game-start="${def.id}">Gioca</button></div>
+        <div class="game-area" id="game-area-${def.id}"></div>
+        ${extra}
+      </div>`;
+}
+
+function renderNovitaGames(slot) {
+  const me = novitaMe();
+  if (!novitaGameState.trade) {
+    novitaGameState.trade = OCCUPATIONS.some(o => o.name === me.occupation) ? me.occupation : OCCUPATIONS[0].name;
+  }
+  const family = tradeGameFamily(novitaGameState.trade);
+  const generalDefs = GAME_DEFS.filter(def => !def.perTrade);
+  const tradeDefs = GAME_DEFS.filter(def => def.perTrade);
+  slot.innerHTML = `
+    <h4>🎮 Mini-giochi dei Mestieri</h4>
+    <p class="muted">Sei giochi veloci dei mestieri: ogni partita dà punti per la classifica «Lavoratore del mese».</p>
+    ${generalDefs.map(def => gameCardHtml(def)).join('')}
+    <h4>🏆 Giochi per mestiere</h4>
+    <p class="muted">Scegli un mestiere: giochi con i suoi attrezzi, le sue domande, la sua sicurezza e le sue fasi di lavoro. Ci sono giochi per tutti i ${OCCUPATIONS.length} mestieri dell’elenco.</p>
+    <label class="game-trade-picker"><span>Mestiere</span>
+      <select data-trade-select>
+        ${OCCUPATIONS.map(o => `<option value="${escapeHtml(o.name)}"${o.name === novitaGameState.trade ? ' selected' : ''}>${escapeHtml(o.name)}</option>`).join('')}
+      </select>
+    </label>
+    <div class="card game-card game-trade-card" style="--trade-color:${family.color}">
+      <p class="game-card-head"><span class="game-card-icon" aria-hidden="true">${family.icon}</span> <strong>${escapeHtml(family.label)}</strong></p>
+      <p class="muted">Stai giocando con i contenuti del mestiere: <strong>${escapeHtml(novitaGameState.trade)}</strong>.</p>
+    </div>
+    ${tradeDefs.map(def => gameCardHtml(def)).join('')}`;
+  slot.querySelectorAll('[data-game-start]').forEach(btn => btn.addEventListener('click', () => startNovitaGame(btn.dataset.gameStart, slot)));
+  const select = slot.querySelector('[data-trade-select]');
+  if (select) select.addEventListener('change', () => {
+    novitaGameState.trade = select.value;
+    if (novitaGameState.gameId && gameDef(novitaGameState.gameId)?.perTrade) {
+      stopGameTimer();
+      novitaGameState.gameId = null;
+      novitaGameState.engine = null;
+      novitaGameState.profile = null;
+      novitaGameState.saved = false;
+    }
+    renderNovitaGames(slot);
+  });
+  if (novitaGameState.gameId) {
+    const area = slot.querySelector(`#game-area-${novitaGameState.gameId}`);
+    if (area) paintNovitaGame(area);
+  }
+}
+
+function startNovitaGame(gameId, slot) {
+  stopGameTimer();
+  const rng = Math.random;
+  let engine = null;
+  if (gameId === 'indovina-mestiere') engine = createChoiceGame(QUIZ_MESTIERI_BANK, { rounds: 5, rng });
+  else if (gameId === 'quiz-lampo') engine = createTimedQuiz(QUIZ_LAMPO_BANK, { rounds: 8, rng });
+  else if (gameId === 'memoria-attrezzi') engine = createMemoryGame(ATTREZZI_BANK, { pairs: 6, rng });
+  else if (gameId === 'vero-o-falso') engine = createTrueFalseGame(SICUREZZA_BANK, { rounds: 6, rng });
+  else if (gameId === 'ordine-fasi') engine = createOrderGame(FASI_BANK[Math.floor(rng() * FASI_BANK.length)], { rng });
+  else if (gameId === 'attrezzo-giusto') engine = createChoiceGame(ATTREZZO_QUIZ_BANK, { rounds: 5, rng });
+  else if (gameDef(gameId)?.perTrade) {
+    // Giochi per mestiere: banche costruite dalla famiglia del
+    // mestiere scelto nella tendina (o del proprio mestiere).
+    const profile = tradeGameProfile(novitaGameState.trade || novitaMe().occupation, rng);
+    novitaGameState.profile = profile;
+    if (gameId === 'mestiere-attrezzo') engine = createChoiceGame(profile.attrezzoBank, { rounds: 5, rng });
+    else if (gameId === 'mestiere-quiz') engine = createChoiceGame(profile.quizBank, { rounds: 5, rng });
+    else if (gameId === 'mestiere-sicurezza') engine = createTrueFalseGame(profile.sicurezzaBank, { rounds: 6, rng });
+    else if (gameId === 'mestiere-fasi') engine = createOrderGame(profile.fasiEntry, { rng });
+  }
+  if (!engine) return;
+  novitaGameState.gameId = gameId;
+  novitaGameState.engine = engine;
+  novitaGameState.saved = false;
+  slot.querySelectorAll('.game-area').forEach(el => { if (el.id !== `game-area-${gameId}`) el.innerHTML = ''; });
+  const area = slot.querySelector(`#game-area-${gameId}`);
+  if (area) paintNovitaGame(area);
+}
+
+function paintNovitaGame(area) {
+  const def = gameDef(novitaGameState.gameId);
+  const engine = novitaGameState.engine;
+  if (!def || !engine || !area) return;
+  if (novitaGameState.gameId === 'memoria-attrezzi') return paintMemoryGame(area, def, engine);
+  if (novitaGameState.gameId === 'ordine-fasi' || novitaGameState.gameId === 'mestiere-fasi') return paintOrderGame(area, def, engine);
+  if (novitaGameState.gameId === 'vero-o-falso' || novitaGameState.gameId === 'mestiere-sicurezza') return paintTrueFalseGame(area, def, engine);
+  return paintChoiceGame(area, def, engine);
+}
+
+function gameHeadHtml(def, engine, extra = '') {
+  const tradeNote = def.perTrade && novitaGameState.trade ? ` · ${escapeHtml(novitaGameState.trade)}` : '';
+  const done = Math.min(engine.index, engine.total);
+  return `
+    <p class="game-status"><strong>${escapeHtml(def.name)}</strong>${tradeNote} · Domanda ${Math.min(engine.index + 1, engine.total)} di ${engine.total} · <span class="game-score-chip">Punti: ${engine.score}</span>${extra}</p>
+    <div class="game-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${engine.total}" aria-valuenow="${done}"><span style="width:${engine.total ? Math.round((done / engine.total) * 100) : 0}%"></span></div>`;
+}
+
+function paintChoiceGame(area, def, engine) {
+  const isLampo = novitaGameState.gameId === 'quiz-lampo';
+  if (engine.finished) {
+    area.innerHTML = gameResultHtml(def, engine);
+    area.querySelector('[data-game-restart]').addEventListener('click', () => startNovitaGame(def.id, area.closest('[data-novita-games]')));
+    finishNovitaGame(area, def);
+    return;
+  }
+  const item = engine.current();
+  area.innerHTML = `
+    ${gameHeadHtml(def, engine, isLampo ? ` · ⏱ <span data-game-seconds>${novitaGameState.secondsLeft || engine.perQuestionSeconds}</span> secondi` : '')}
+    <p class="game-prompt">${escapeHtml(item.prompt || item.question || '')}</p>
+    <div class="game-options">
+      ${item.options.map((option, i) => `<button class="secondary" type="button" data-game-option="${i}">${escapeHtml(option)}</button>`).join('')}
+    </div>
+    <p class="muted" data-game-feedback></p>`;
+  area.querySelectorAll('[data-game-option]').forEach(btn => btn.addEventListener('click', () => {
+    const res = engine.answer(Number(btn.dataset.gameOption));
+    btn.classList.add(res.correct ? 'game-answer-right' : 'game-answer-wrong');
+    if (!res.correct) {
+      const right = area.querySelector(`[data-game-option="${item.answerIndex}"]`);
+      if (right) right.classList.add('game-answer-right');
+    }
+    area.querySelectorAll('[data-game-option]').forEach(b => { b.disabled = true; });
+    const feedback = area.querySelector('[data-game-feedback]');
+    if (feedback) {
+      feedback.textContent = res.correct ? 'Giusto! ✅' : `Sbagliato: la risposta giusta era «${item.options[item.answerIndex]}».`;
+      feedback.classList.add(res.correct ? 'game-feedback-right' : 'game-feedback-wrong');
+    }
+    stopGameTimer();
+    setTimeout(() => paintNovitaGame(area), 900);
+  }));
+  if (isLampo) {
+    stopGameTimer();
+    novitaGameState.secondsLeft = engine.perQuestionSeconds;
+    const secondsEl = area.querySelector('[data-game-seconds]');
+    novitaGameState.timer = setInterval(() => {
+      novitaGameState.secondsLeft -= 1;
+      if (secondsEl) secondsEl.textContent = Math.max(0, novitaGameState.secondsLeft);
+      if (novitaGameState.secondsLeft <= 0) {
+        stopGameTimer();
+        engine.timeout();
+        paintNovitaGame(area);
+      }
+    }, 1000);
+  }
+}
+
+function paintTrueFalseGame(area, def, engine) {
+  if (engine.finished) {
+    area.innerHTML = gameResultHtml(def, engine);
+    area.querySelector('[data-game-restart]').addEventListener('click', () => startNovitaGame(def.id, area.closest('[data-novita-games]')));
+    finishNovitaGame(area, def);
+    return;
+  }
+  const item = engine.current();
+  area.innerHTML = `
+    ${gameHeadHtml(def, engine)}
+    <p class="game-prompt">«${escapeHtml(item.statement)}»</p>
+    <div class="game-options">
+      <button class="secondary" type="button" data-game-tf="1">✅ Vero</button>
+      <button class="secondary" type="button" data-game-tf="0">❌ Falso</button>
+    </div>
+    <p class="muted" data-game-feedback></p>`;
+  area.querySelectorAll('[data-game-tf]').forEach(btn => btn.addEventListener('click', () => {
+    const res = engine.answer(btn.dataset.gameTf === '1');
+    btn.classList.add(res.correct ? 'game-answer-right' : 'game-answer-wrong');
+    area.querySelectorAll('[data-game-tf]').forEach(b => { b.disabled = true; });
+    const feedback = area.querySelector('[data-game-feedback]');
+    if (feedback) {
+      feedback.textContent = res.correct ? 'Giusto! ✅' : `Sbagliato: era ${item.truth ? 'VERO' : 'FALSO'}.`;
+      feedback.classList.add(res.correct ? 'game-feedback-right' : 'game-feedback-wrong');
+    }
+    setTimeout(() => paintNovitaGame(area), 900);
+  }));
+}
+
+function paintMemoryGame(area, def, engine) {
+  if (engine.finished) {
+    area.innerHTML = `<p class="game-memory-done">🎉 Tutte le coppie trovate in ${engine.moves} mosse!</p>` + gameResultHtml(def, engine);
+    area.querySelector('[data-game-restart]').addEventListener('click', () => startNovitaGame(def.id, area.closest('[data-novita-games]')));
+    finishNovitaGame(area, def);
+    return;
+  }
+  area.innerHTML = `
+    <p class="game-status"><strong>${escapeHtml(def.name)}</strong> · Coppie trovate: ${engine.found} di ${engine.total} · Mosse: ${engine.moves}</p>
+    <div class="game-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${engine.total}" aria-valuenow="${engine.found}"><span style="width:${engine.total ? Math.round((engine.found / engine.total) * 100) : 0}%"></span></div>
+    <div class="game-memory">
+      ${engine.deck.map((card, i) => {
+        const openCard = engine.isOpen(i);
+        const matched = engine.isMatched(i);
+        const label = card.kind === 'tool' ? `${toolIcon(card.label)} ${card.label}` : `👷 ${card.label}`;
+        return `<button class="game-card-cell${matched ? ' matched' : ''}${openCard ? ' open' : ''}" type="button" data-game-flip="${i}" ${matched ? 'disabled' : ''}>${openCard || matched ? escapeHtml(label) : '🂠'}</button>`;
+      }).join('')}
+    </div>
+    <p class="muted">Tocca due carte: se attrezzo e mestiere si abbinano, restano scoperte.</p>`;
+  area.querySelectorAll('[data-game-flip]').forEach(btn => btn.addEventListener('click', () => {
+    engine.flip(Number(btn.dataset.gameFlip));
+    paintNovitaGame(area);
+  }));
+}
+
+function paintOrderGame(area, def, engine) {
+  if (engine.finished) {
+    area.innerHTML = `<p class="game-order-done">Ordine completato: <strong>${engine.score} fasi su ${engine.total}</strong> nella posizione esatta.</p>` + gameResultHtml(def, engine);
+    area.querySelector('[data-game-restart]').addEventListener('click', () => startNovitaGame(def.id, area.closest('[data-novita-games]')));
+    finishNovitaGame(area, def);
+    return;
+  }
+  const picked = engine.picked;
+  const tradeNote = def.perTrade && novitaGameState.trade ? ` · ${escapeHtml(novitaGameState.trade)}` : '';
+  area.innerHTML = `
+    <p class="game-status"><strong>${escapeHtml(def.name)}</strong>${tradeNote} · Lavoro: ${escapeHtml(engine.job)}</p>
+    <div class="game-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${engine.total}" aria-valuenow="${picked.length}"><span style="width:${Math.round((picked.length / engine.total) * 100)}%"></span></div>
+    <p class="muted">Tocca le fasi nell’ordine giusto:</p>
+    <ol class="game-order-picked">
+      ${picked.map(phase => `<li>${escapeHtml(phase)}</li>`).join('') || '<li class="muted">Nessuna fase scelta ancora.</li>'}
+    </ol>
+    <div class="game-options">
+      ${engine.shuffled.filter(phase => !picked.includes(phase)).map(phase => `<button class="secondary" type="button" data-game-phase="${escapeHtml(phase)}">${escapeHtml(phase)}</button>`).join('')}
+    </div>`;
+  area.querySelectorAll('[data-game-phase]').forEach(btn => btn.addEventListener('click', () => {
+    engine.pick(btn.dataset.gamePhase);
+    paintNovitaGame(area);
+  }));
 }
 
 async function renderNovitaMese(feature, panel) {
@@ -8974,7 +12210,7 @@ async function renderNovitaMese(feature, panel) {
         const person = byId.get(row.id);
         const name = row.name || person?.name || 'Lavoratore';
         const occupation = row.occupation || person?.occupation || '';
-        return `<li><strong>${i + 1}. ${escapeHtml(name)}</strong>${occupation ? ` · ${escapeHtml(occupation)}` : ''} — <strong>${row.points} punti</strong><br><span class="muted">${row.answers} risposte utili · ${row.reviews} recensioni · ${row.sosHelps} aiuti SOS · ${row.beforeAfter} Prima e Dopo · ${row.challenges} sfide</span></li>`;
+        return `<li><strong>${i + 1}. ${escapeHtml(name)}</strong>${occupation ? ` · ${escapeHtml(occupation)}` : ''} — <strong>${row.points} punti</strong><br><span class="muted">${row.answers} risposte utili · ${row.reviews} recensioni · ${row.sosHelps} aiuti SOS · ${row.beforeAfter} Prima e Dopo · ${row.challenges} sfide · ${row.games || 0} partite ai giochi</span></li>`;
       }).join('')}</ol>`
     : '<p class="muted">Ancora nessun punto: la classifica nasce dalle risposte utili, dalle recensioni, dagli aiuti SOS e dai lavori pubblicati.</p>';
 }
@@ -9418,6 +12654,17 @@ $('#report-submit').addEventListener('click', event => {
   state = reportContent(state, reportTarget, $('#report-reason').value);
   saveState(); renderProfile(); goBackInternal();
   toast('Segnalazione salvata localmente. Nel lancio reale dovrà arrivare alla moderazione.');
+});
+
+// Occhio mostra/nascondi password (accesso e registrazione): il pulsante
+// è type="button", quindi non invia mai il modulo; tocca solo il type
+// del campo password nel suo contenitore .pw-field.
+document.querySelectorAll('[data-pw-toggle]').forEach(button => {
+  button.addEventListener('click', () => {
+    const input = button.closest('.pw-field')?.querySelector('input');
+    togglePasswordVisibility(input, button);
+    input?.focus();
+  });
 });
 
 $('#go-register')?.addEventListener('click', () => navigateTo({ view: 'register', catalogMode, modal: null }));

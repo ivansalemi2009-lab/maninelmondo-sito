@@ -78,8 +78,8 @@
       <h2 id="login-title" data-i18n="login.title">Accedi</h2>
       <p class="muted" data-i18n="login.intro">Accedi con il tuo account Mani nel Mondo: profilo, momenti, storie e dirette sono sincronizzati nel cloud, lo stesso account su ogni dispositivo.</p>
       <form id="login-form" class="card form">
-        <label><span data-i18n="form.email">Email</span> <input name="email" type="email" autocomplete="email" required placeholder="nome@esempio.it" data-i18n-ph="form.emailPh"></label>
-        <label><span data-i18n="form.password">Password</span> <input name="password" type="password" autocomplete="current-password" required></label>
+        <label><span data-i18n="form.email">Email</span> <input name="email" type="email" autocomplete="username" required placeholder="nome@esempio.it" data-i18n-ph="form.emailPh"></label>
+        <label><span data-i18n="form.password">Password</span> <span class="pw-field"><input name="password" type="password" autocomplete="current-password" required><button type="button" class="pw-toggle" data-pw-toggle aria-label="Mostra password" aria-pressed="false">👁</button></span></label>
         <p id="login-error" class="error" role="alert"></p>
         <button class="primary" type="submit" data-i18n="login.submit">Accedi</button>
         <button class="secondary" type="button" id="go-register" data-i18n="login.toRegister">Non hai un account? Registrati</button>
@@ -91,11 +91,11 @@
       <p class="muted" data-i18n="register.intro">La password è gestita da Firebase Authentication: non viene mai salvata in chiaro e l’account è protetto lato server.</p>
       <form id="register-form" class="card form">
         <label><span data-i18n="form.name">Nome e cognome</span> <input name="name" autocomplete="name" maxlength="60" required placeholder="Esempio: Ivan Salemi" data-i18n-ph="register.namePh"></label>
-        <label><span data-i18n="form.email">Email</span> <input name="email" type="email" autocomplete="email" required placeholder="nome@esempio.it" data-i18n-ph="form.emailPh"></label>
+        <label><span data-i18n="form.email">Email</span> <input name="email" type="email" autocomplete="username" required placeholder="nome@esempio.it" data-i18n-ph="form.emailPh"></label>
         <label><span data-i18n="form.occupation">Mestiere</span> <input name="occupation" list="occupation-list" maxlength="80" required placeholder="Scegli o scrivi il tuo mestiere" data-i18n-ph="register.occupationPh"></label>
         <label><span data-i18n="form.country">Paese</span> <input name="country" list="country-list" required placeholder="Scegli il tuo Paese" data-i18n-ph="register.countryPh"></label>
-        <label><span data-i18n="form.password">Password</span> <input name="password" type="password" autocomplete="new-password" required minlength="8" placeholder="Almeno 8 caratteri" data-i18n-ph="register.passwordPh"></label>
-        <label><span data-i18n="form.passwordConfirm">Ripeti password</span> <input name="passwordConfirm" type="password" autocomplete="new-password" required></label>
+        <label><span data-i18n="form.password">Password</span> <span class="pw-field"><input name="password" type="password" autocomplete="new-password" required minlength="8" placeholder="Almeno 8 caratteri" data-i18n-ph="register.passwordPh"><button type="button" class="pw-toggle" data-pw-toggle aria-label="Mostra password" aria-pressed="false">👁</button></span></label>
+        <label><span data-i18n="form.passwordConfirm">Ripeti password</span> <span class="pw-field"><input name="passwordConfirm" type="password" autocomplete="new-password" required><button type="button" class="pw-toggle" data-pw-toggle aria-label="Mostra password" aria-pressed="false">👁</button></span></label>
         <p id="register-error" class="error" role="alert"></p>
         <button class="primary" type="submit" data-i18n="register.submit">Crea account</button>
         <button class="secondary" type="button" id="go-login" data-i18n="register.toLogin">Hai già un account? Accedi</button>
@@ -185,6 +185,12 @@
       <div class="card" id="notifications-card">
         <h3><span data-i18n="profile.notifications">Notifiche</span> <span id="notification-badge" class="badge" hidden></span></h3>
         <div id="notifications-list"></div>
+      </div>
+
+      <div class="card" id="profile-gifts-card">
+        <h3>🎁 Regali ricevuti</h3>
+        <p><strong>Portafoglio monete:</strong> <span id="profile-coin-balance">…</span></p>
+        <div id="profile-gifts"><p class="muted">Registro dei regali in caricamento…</p></div>
       </div>
 
       <form id="profile-form" class="card form">

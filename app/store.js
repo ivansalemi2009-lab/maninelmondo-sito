@@ -15,7 +15,11 @@ export const DATA_COLLECTIONS = ['profiles', 'jobPosts', 'marketItems', 'reviews
   // SOS, listino, colleghi, maestri, notte, sfide, radio, lezioni,
   // storie di famiglia, fiera, prima/dopo, trucchi, badge, segnala-
   // zioni di passaparola e voti della foto del turno.
-  'questions', 'groups', 'shiftSwaps', 'sosRequests', 'priceItems', 'colleagueSearches', 'mentorOffers', 'nightPosts', 'challenges', 'radioPosts', 'lessons', 'familyStories', 'fairEvents', 'beforeAfter', 'tricks', 'badges', 'referrals', 'photoVotes'];
+  'questions', 'groups', 'shiftSwaps', 'sosRequests', 'priceItems', 'colleagueSearches', 'mentorOffers', 'nightPosts', 'challenges', 'radioPosts', 'lessons', 'familyStories', 'fairEvents', 'beforeAfter', 'tricks', 'badges', 'referrals', 'photoVotes',
+  // Completamento 2026-12-28: risultati dei mini-giochi dei Mestieri
+  // (punti classifica), regali virtuali delle dirette e registro
+  // monete del portafoglio interno.
+  'gameResults', 'gifts', 'coinLedger'];
 
 function dataRandomHex(bytes) {
   const size = bytes || 6;
@@ -291,8 +295,60 @@ export function validatePhotoVote(input) {
   return errors;
 }
 
+// Giochi dei Mestieri (sezione Sfide): i giochi ammessi e il tetto di
+// punteggio per partita. I punti veri li calcola il servizio Novità
+// (src/novita.js, GAME_DEFS): qui il validatore fa da seconda rete,
+// così un punteggio gonfiato non entra nell'archivio.
+export const GAME_RESULT_LIMITS = { 'indovina-mestiere': 5, 'quiz-lampo': 8, 'memoria-attrezzi': 6, 'vero-o-falso': 6, 'ordine-fasi': 5, 'attrezzo-giusto': 5, 'mestiere-attrezzo': 5, 'mestiere-quiz': 5, 'mestiere-sicurezza': 6, 'mestiere-fasi': 5 };
+
+export function validateGameResult(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'userId', 'Manca chi ha giocato.', errors);
+  novitaRequired(data, 'userName', 'Manca il nome di chi ha giocato.', errors);
+  const limit = GAME_RESULT_LIMITS[String(data.game || '')];
+  if (!limit) errors.push('Gioco non riconosciuto.');
+  const score = Number(data.score);
+  if (!Number.isInteger(score) || score < 0 || (limit && score > limit)) errors.push('Punteggio della partita non valido.');
+  const points = Number(data.points);
+  if (!Number.isInteger(points) || points < 0 || (limit && points > limit)) errors.push('Punti della partita non validi.');
+  return errors;
+}
+
+// Regali virtuali nelle dirette: il catalogo dei regali (id e costo
+// in monete) vive in src/live.js (GIFT_CATALOG); qui si valida la
+// forma del record: chi manda, chi riceve, quale diretta, quale
+// regalo e quante monete.
+export function validateGift(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'fromId', 'Manca chi manda il regalo.', errors);
+  novitaRequired(data, 'toId', 'Manca chi riceve il regalo.', errors);
+  novitaRequired(data, 'liveId', 'Manca la diretta del regalo.', errors);
+  novitaRequired(data, 'giftId', 'Manca il regalo scelto.', errors);
+  if (data.fromId && data.toId && String(data.fromId) === String(data.toId)) errors.push('Non puoi mandare un regalo a te stesso.');
+  const coins = Number(data.coins);
+  if (!Number.isInteger(coins) || coins <= 0 || coins > 100000) errors.push('Costo in monete del regalo non valido.');
+  return errors;
+}
+
+// Registro monete (portafoglio interno): ogni movimento è una riga
+// con delta positivo (accredito) o negativo (addebito); il saldo è
+// la somma delle righe dell'utente. Nessun movimento si cancella.
+export function validateCoinEntry(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'userId', 'Manca il proprietario delle monete.', errors);
+  const delta = Number(data.delta);
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1000000) errors.push('Movimento monete non valido.');
+  const reasons = ['bonus-benvenuto', 'acquisto', 'regalo-inviato', 'regalo-ricevuto'];
+  if (!reasons.includes(String(data.reason || ''))) errors.push('Motivo del movimento monete non valido.');
+  return errors;
+}
+
 const DATA_VALIDATORS = { jobPosts: validateJobPost, marketItems: validateMarketItem, reviews: validateReview, messages: validateMessage, follows: validateFollow, notifications: validateNotification, stories: validateStory,
-  questions: validateQuestion, groups: validateGroup, shiftSwaps: validateShiftSwap, sosRequests: validateSosRequest, priceItems: validatePriceItem, colleagueSearches: validateColleagueSearch, mentorOffers: validateMentorOffer, nightPosts: validateNightPost, challenges: validateChallenge, radioPosts: validateRadioPost, lessons: validateLesson, familyStories: validateFamilyStory, fairEvents: validateFairEvent, beforeAfter: validateBeforeAfter, tricks: validateTrick, badges: validateBadge, referrals: validateReferral, photoVotes: validatePhotoVote };
+  questions: validateQuestion, groups: validateGroup, shiftSwaps: validateShiftSwap, sosRequests: validateSosRequest, priceItems: validatePriceItem, colleagueSearches: validateColleagueSearch, mentorOffers: validateMentorOffer, nightPosts: validateNightPost, challenges: validateChallenge, radioPosts: validateRadioPost, lessons: validateLesson, familyStories: validateFamilyStory, fairEvents: validateFairEvent, beforeAfter: validateBeforeAfter, tricks: validateTrick, badges: validateBadge, referrals: validateReferral, photoVotes: validatePhotoVote,
+  gameResults: validateGameResult, gifts: validateGift, coinLedger: validateCoinEntry };
 
 export function sanitizeDataStore(value) {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};

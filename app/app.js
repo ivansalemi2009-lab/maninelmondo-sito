@@ -1,12 +1,13 @@
-import { COUNTRIES, EXAMPLE_PROFILES, OCCUPATIONS, SAFETY_RULES, TRADE_JOKES, VETRINA_CARRELLATA, VETRINA_VIDEOS } from './data.js';
-import { addComment, blockProfile, complimentiCount, createMoment, createNavigation, deleteComment, deleteMoment, normalize, popNavigation, pushNavigation, reportContent, sanitizeState, searchItems, toggleComplimenti, toggleReaction, validateMoment, visibleProfiles } from './core.js';
+import { COUNTRIES, EXAMPLE_PROFILES, OCCUPATIONS, SAFETY_RULES, TRADE_JOKES, VETRINA_CARRELLATA, VETRINA_VIDEOS, WORLD_MAP_LAND, WORLD_MAP_VIEWBOX, worldMapMarkers } from './data.js';
+import { addComment, blockProfile, complimentiCount, createMoment, createNavigation, deleteComment, deleteMoment, normalize, popNavigation, pushNavigation, reportContent, sanitizeState, searchItems, toggleComplimenti, togglePasswordVisibility, toggleReaction, validateMoment, visibleProfiles } from './core.js';
 import { ACCOUNT_STORAGE_KEY, createAccountService } from './account.js';
 import { createDataStore } from './store.js';
 import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured } from './media.js';
-import { createAgoraStreamingProvider, createLiveService } from './live.js';
+import { COIN_PACKS, GIFT_CATALOG, LIVE_VIDEO_FILTERS, createGiftService, createAgoraStreamingProvider, createLiveService, heartBurst, liveVideoFilter } from './live.js';
 import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
 import { createBackendServices } from './firebase.js';
-import { NOVITA_FEATURES, NOVITA_GROUPS, createNovitaService, fetchWeather, medalTier, novitaFeature } from './novita.js';
+import { ATTREZZI_BANK, ATTREZZO_QUIZ_BANK, FASI_BANK, GAME_DEFS, NOVITA_FEATURES, NOVITA_GROUPS, QUIZ_LAMPO_BANK, QUIZ_MESTIERI_BANK, SICUREZZA_BANK, createChoiceGame, createMemoryGame, createNovitaService, createOrderGame, createTimedQuiz, createTrueFalseGame, fetchWeather, gameDef, medalTier, novitaFeature } from './novita.js';
+import { TRADE_GAME_FAMILIES, tradeGameFamily, tradeGameProfile } from './giochi-mestieri.js';
 import { TRANSLATION_LANGUAGES, findVoiceForLang, speechTagFor, translateBetweenLanguages, translationLanguage } from './translate.js';
 import { UI_LANGUAGES, UI_STORAGE_KEY, applyUiStrings, resolveUiLanguage, translateUi, uiLanguageDirection } from './i18n.js';
 
@@ -69,6 +70,7 @@ let mediaService = createMediaService(localDataStore, { storageAdapter: mediaSto
 let storyService = createStoryService(localDataStore, { storageAdapter: mediaStorageAdapter });
 let liveService = createLiveService(localDataStore, createAgoraStreamingProvider());
 let novitaService = createNovitaService(localDataStore);
+let giftService = createGiftService(localDataStore);
 
 // Innesto cloud (Firebase): progetto «mani-nel-mondo» con Auth e
 // Firestore attivi e configurazione vera in firebase-config.js.
@@ -141,6 +143,7 @@ async function bootBackend() {
     storyService = backend.storyService;
     liveService = backend.liveService;
     novitaService = createNovitaService(backend.dataStore);
+    giftService = createGiftService(backend.dataStore);
     // Ripristino sessione: quando Firebase segnala il login (anche
     // quello recuperato al riavvio dell'app), la schermata si
     // aggiorna da sola invece di restare ferma sull'accesso.
@@ -427,6 +430,25 @@ function renderProfile() {
   $('#blocked-count').textContent = state.blockedIds.length;
 }
 
+// Registro dei regali ricevuti nel profilo del creator e saldo del
+// portafoglio monete (servizio regali in src/live.js).
+async function renderProfileGifts() {
+  const box = $('#profile-gifts');
+  if (!box) return;
+  const me = currentAccountId();
+  const balanceEl = $('#profile-coin-balance');
+  if (balanceEl) balanceEl.textContent = `${await giftService.ensureWallet(me)} monete`;
+  const totals = await giftService.giftTotalsReceived(me);
+  const received = await giftService.listGiftsReceived(me);
+  box.innerHTML = totals.length
+    ? `<ul class="gift-registry">${totals.map(row => {
+        const def = GIFT_CATALOG.find(g => g.id === row.giftId);
+        return `<li>${def ? def.icon : '🎁'} <strong>${escapeHtml(row.name)}</strong> × ${row.count} — ${row.coins} monete ricevute</li>`;
+      }).join('')}</ul>
+       <p class="muted">Ultimi regali: ${received.slice(0, 5).map(g => `${escapeHtml(g.giftName || 'Regalo')} da ${escapeHtml(g.fromName || 'uno spettatore')}`).join(' · ')}</p>`
+    : '<p class="muted">Ancora nessun regalo ricevuto: i regali arrivano durante le tue dirette, dagli spettatori.</p>';
+}
+
 // Vetrina della pagina iniziale: in testa l'OLOGRAMMA orbitale —
 // il logo completo (mondo grande, mani sotto visibili) sospeso al
 // centro, con l'anello a 360° dei video piccolini degli spot che
@@ -633,6 +655,46 @@ const liveCaptionState = {
   cache: new Map()
 };
 
+// Filtri video e reazioni della diretta (completamento 2026-12-28):
+// il filtro scelto (preset in src/live.js) si applica al riquadro
+// video su questo schermo; le reazioni sono cuori animati con
+// conteggio di sessione, solo animazione e conteggio locale.
+const liveFilterState = { id: 'nessuno' };
+const liveReactionsState = { liveId: null, count: 0 };
+
+function applyLiveVideoFilter(panel, mine) {
+  const preset = liveVideoFilter(liveFilterState.id);
+  const stage = panel.querySelector('#live-video-stage');
+  if (stage) stage.style.filter = preset.css || '';
+  liveService.setVideoFilter(preset.css || '');
+  const overlay = panel.querySelector('#live-stage-overlay');
+  if (overlay) {
+    const symbols = preset.overlay === 'cuori' ? '❤️' : preset.overlay === 'festa' ? '🎉' : '';
+    overlay.innerHTML = symbols
+      ? Array.from({ length: 12 }, (_, i) => `<span class="live-overlay-symbol" style="left:${(i * 83) % 96}%;animation-delay:${(i % 6) * 0.7}s">${symbols}</span>`).join('')
+      : '';
+  }
+  panel.querySelectorAll('[data-live-filter]').forEach(chip => {
+    chip.classList.toggle('selected', chip.dataset.liveFilter === liveFilterState.id);
+  });
+}
+
+function spawnLiveHearts(panel, count) {
+  const layer = panel.querySelector('#live-hearts-layer');
+  if (!layer) return;
+  for (const heart of heartBurst(count)) {
+    const el = document.createElement('span');
+    el.className = 'live-heart';
+    el.textContent = '❤️';
+    el.style.left = `${heart.left}%`;
+    el.style.fontSize = `${heart.size}px`;
+    el.style.animationDelay = `${heart.delay}ms`;
+    el.style.animationDuration = `${heart.duration}ms`;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), heart.delay + heart.duration + 100);
+  }
+}
+
 function stopLiveCaptionPolling() {
   if (liveCaptionState.timer) { clearInterval(liveCaptionState.timer); liveCaptionState.timer = null; }
 }
@@ -747,6 +809,34 @@ async function renderLive() {
       <p><span class="live-badge">${mine.streamMode === 'agora' ? t('live.badge') : t('live.badgeSim')}</span></p>
       <h3>${escapeHtml(mine.title)}</h3>
       <p class="muted">${escapeHtml(mine.hostName)} · ${escapeHtml(mine.occupation)} · ${escapeHtml(mine.country)} · ${t('live.startedAt', { time: new Date(mine.startedAt).toLocaleTimeString(uiLang === 'it' ? 'it-IT' : uiLang) })}</p>
+      <div class="live-stage-wrap">
+        <div id="live-video-stage" class="live-video-stage"></div>
+        <div id="live-stage-overlay" class="live-stage-overlay" aria-hidden="true"></div>
+        <div id="live-hearts-layer" class="live-hearts-layer" aria-hidden="true"></div>
+      </div>
+      <div class="live-filters" role="group" aria-label="Filtri video della diretta">
+        <strong>Filtri video:</strong>
+        ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip" data-live-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
+        <p class="muted">Il filtro si applica subito al video su questo schermo (anteprima di chi trasmette e riproduzione di chi guarda da questo dispositivo).</p>
+      </div>
+      <div class="live-reactions">
+        <button class="secondary" type="button" id="live-like">❤️ Mi piace</button>
+        <span id="live-like-count">${liveReactionsState.liveId === mine.id ? liveReactionsState.count : 0} ❤️</span>
+        <span class="muted">Tocca più volte: ogni tocco è una raffica di cuori.</span>
+      </div>
+      <div class="live-gifts">
+        <strong>🎁 Regali ${isHost ? 'ricevuti' : `per ${escapeHtml(mine.hostName)}`}</strong>
+        <p class="muted">Le tue monete: <span id="live-coin-balance">…</span></p>
+        ${isHost
+          ? '<p class="muted">I regali degli spettatori arrivano qui durante la diretta e restano nel registro dei regali del tuo profilo, con le monete accreditate sul tuo portafoglio.</p>'
+          : `<div class="gift-grid">${GIFT_CATALOG.map(g => `<button class="gift-btn" type="button" data-gift-send="${g.id}"><span class="gift-icon">${g.icon}</span><span>${escapeHtml(g.name)}</span><small>${g.coins} monete</small></button>`).join('')}</div>`}
+        <div id="live-gift-feed"></div>
+        <details class="coin-packs">
+          <summary>Compra monete con Google Play</summary>
+          <div class="actions">${COIN_PACKS.map(p => `<button class="secondary" type="button" data-coin-pack="${p.productId}">${p.coins} monete · ${p.priceLabel}</button>`).join('')}</div>
+          <p class="muted">Gli acquisti passano da Google Play Billing: scheda di pagamento, prezzo finale e ricevuta sono quelli di Google Play.</p>
+        </details>
+      </div>
       <div class="comments">
         <strong>${t('live.comments')}</strong>
         ${comments.map(c => `<p class="comment"><strong>${escapeHtml(c.authorName || 'Collega')}:</strong> ${escapeHtml(c.text)}</p>`).join('') || `<p class="muted">${t('live.noComments')}</p>`}
@@ -773,6 +863,50 @@ async function renderLive() {
     if (!result.ok) { toast(result.errors.join(' ')); return; }
     renderLive();
   });
+  // Riquadro video: anteprima della telecamera del conduttore (il
+  // provider Agora la aggancia qui) e filtro corrente applicato.
+  const stageEl = panel.querySelector('#live-video-stage');
+  if (stageEl && isHost) liveService.playLocalPreview(stageEl);
+  applyLiveVideoFilter(panel, mine);
+  panel.querySelectorAll('[data-live-filter]').forEach(chip => chip.addEventListener('click', () => {
+    liveFilterState.id = chip.dataset.liveFilter;
+    applyLiveVideoFilter(panel, mine);
+  }));
+  // Reazioni: ogni tocco alza il conteggio e lancia una raffica.
+  if (liveReactionsState.liveId !== mine.id) { liveReactionsState.liveId = mine.id; liveReactionsState.count = 0; const c = panel.querySelector('#live-like-count'); if (c) c.textContent = '0 ❤️'; }
+  panel.querySelector('#live-like').addEventListener('click', () => {
+    liveReactionsState.count += 1;
+    const countEl = panel.querySelector('#live-like-count');
+    if (countEl) countEl.textContent = `${liveReactionsState.count} ❤️`;
+    spawnLiveHearts(panel, 6);
+  });
+  // Regali e monete: saldo, invio regali, registro della diretta.
+  const refreshGiftUi = async () => {
+    const balanceEl = panel.querySelector('#live-coin-balance');
+    if (balanceEl) balanceEl.textContent = `${await giftService.ensureWallet(me)} monete`;
+    const feedEl = panel.querySelector('#live-gift-feed');
+    if (feedEl) {
+      const gifts = (await giftService.listGiftsForLive(mine.id)).slice(0, 6);
+      feedEl.innerHTML = gifts.length
+        ? gifts.map(g => `<p class="comment">🎁 <strong>${escapeHtml(g.fromName || 'Uno spettatore')}</strong> ha regalato ${escapeHtml(g.giftName || 'un regalo')} (${g.coins} monete)</p>`).join('')
+        : '<p class="muted">Ancora nessun regalo in questa diretta.</p>';
+    }
+  };
+  refreshGiftUi().catch(() => {});
+  panel.querySelectorAll('[data-gift-send]').forEach(btn => btn.addEventListener('click', async () => {
+    const result = await giftService.sendGift({ liveId: mine.id, fromId: me, fromName: currentDisplayName(), toId: mine.hostId, toName: mine.hostName, giftId: btn.dataset.giftSend });
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast(`Regalo inviato: ${result.item.giftName} (${result.item.coins} monete).`);
+    spawnLiveHearts(panel, 10);
+    refreshGiftUi().catch(() => {});
+  }));
+  panel.querySelectorAll('[data-coin-pack]').forEach(btn => btn.addEventListener('click', async () => {
+    const purchase = await giftService.purchaseCoins(btn.dataset.coinPack);
+    if (!purchase.ok) { toast(purchase.errors.join(' ')); return; }
+    const credited = await giftService.creditPurchasedPack(me, purchase.pack.productId, purchase.purchaseToken);
+    toast(credited.ok ? `Monete accreditate: saldo ${credited.balance}.` : credited.errors.join(' '));
+    refreshGiftUi().catch(() => {});
+  }));
   panel.querySelector('#live-end').addEventListener('click', async () => {
     stopHostCaptions();
     stopLiveCaptionPolling();
@@ -812,7 +946,7 @@ async function renderAll() {
   // con iscrizione»): si aggiorna solo l'area account, che invita ad
   // accedere o a registrarsi.
   const steps = isAuthenticated()
-    ? [renderStats, renderStories, renderVetrina, renderFeed, renderCatalog, renderProfile, renderAccount, renderNotifications, renderLive, renderNovita]
+    ? [renderStats, renderStories, renderVetrina, renderFeed, renderCatalog, renderProfile, renderProfileGifts, renderAccount, renderNotifications, renderLive, renderNovita]
     : [renderAccount];
   for (const step of steps) {
     try { await step(); } catch (error) { console.warn('Aggiornamento schermata non riuscito:', error); }
@@ -1001,6 +1135,7 @@ async function renderNovitaCrud(feature, panel) {
     items = items.filter(item => (item[feature.filterField] === true) === (feature.filterValue === true));
   }
   panel.innerHTML = `
+    ${feature.key === 'sfida-nazioni' ? '<div data-novita-games><p class="muted">Mini-giochi in caricamento…</p></div>' : ''}
     <form class="form novita-form" data-novita-form="${feature.key}">
       ${feature.fields.map(novitaFieldHtml).join('')}
       <p class="error" data-novita-error role="alert"></p>
@@ -1010,6 +1145,11 @@ async function renderNovitaCrud(feature, panel) {
       ${items.map(item => novitaItemHtml(feature, item, me)).join('') || '<p class="muted">Ancora niente qui: sii il primo a pubblicare.</p>'}
     </div>
     ${feature.extraPanel === 'classifica-nazioni' ? '<div data-novita-nations><p class="muted">Classifica delle Nazioni in caricamento…</p></div>' : ''}`;
+
+  if (feature.key === 'sfida-nazioni') {
+    const gamesSlot = panel.querySelector('[data-novita-games]');
+    if (gamesSlot) renderNovitaGames(gamesSlot);
+  }
 
   if (feature.extraPanel === 'classifica-nazioni') {
     const nations = await novitaService.nationLeaderboard();
@@ -1098,18 +1238,344 @@ async function renderNovitaMappa(feature, panel) {
     <label class="search">Cerca per mestiere, città o Paese
       <input id="novita-mappa-search" type="search" placeholder="Esempio: saldatore, Siracusa, Francia">
     </label>
+    <div class="novita-world" id="novita-mappa-map">
+      <svg class="novita-world-svg" viewBox="${WORLD_MAP_VIEWBOX}" role="img" aria-label="Mappa del mondo con i segnaposto dei lavoratori">
+        ${WORLD_MAP_LAND.map(land => `<path class="novita-world-land" data-land="${land.name}" d="${land.d}"></path>`).join('')}
+        <g id="novita-mappa-markers"></g>
+      </svg>
+      <p class="muted novita-world-note" id="novita-mappa-map-note"></p>
+    </div>
     <div id="novita-mappa-list"></div>`;
   const listEl = panel.querySelector('#novita-mappa-list');
   const searchEl = panel.querySelector('#novita-mappa-search');
+  const markersEl = panel.querySelector('#novita-mappa-markers');
+  const mapNoteEl = panel.querySelector('#novita-mappa-map-note');
   const draw = () => {
     const q = (searchEl.value || '').toLowerCase();
     const found = people.filter(p => !q || [p.name, p.occupation, p.country, p.city].join(' ').toLowerCase().includes(q));
+    // Segnaposto sulla mappa vera: seguono la stessa ricerca
+    // dell'elenco (gruppi per città/Paese, con conteggio e nomi).
+    const markers = worldMapMarkers(found);
+    markersEl.innerHTML = markers.map(m => `
+      <g class="novita-map-marker">
+        <circle cx="${m.x}" cy="${m.y}" r="${m.count > 1 ? 13 : 10}"></circle>
+        <text x="${m.x}" y="${m.y + 4}" text-anchor="middle">${m.count}</text>
+        <title>${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}</title>
+      </g>`).join('');
+    mapNoteEl.textContent = markers.length
+      ? `${found.length} lavoratori in ${markers.length} zone del mondo: tocca un segnaposto per vedere chi c’è.`
+      : 'Nessun lavoratore da mostrare sulla mappa per questa ricerca.';
     listEl.innerHTML = found.length
       ? found.map(p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}</div>`).join('')
       : '<p class="muted">Nessun lavoratore trovato: prova con un altro mestiere o un’altra zona.</p>';
   };
   searchEl.addEventListener('input', draw);
   draw();
+}
+
+// ------------------------------------------------------------------
+// MINI-GIOCHI DEI MESTIERI — schermate (motori in src/novita.js).
+// Ospitati in cima al pannello «Sfida tra Nazioni»: sei giochi veri,
+// ognuno con la sua area di gioco; a fine partita i punti vengono
+// registrati una sola volta (recordGameResult) e finiscono nella
+// classifica «Lavoratore del mese» come le altre attività.
+// Lo stato della partita vive fuori dal DOM: se il pannello si
+// ridisegna, l'area di gioco si ricostruisce dal motore.
+// ------------------------------------------------------------------
+const novitaGameState = { gameId: null, engine: null, saved: false, timer: null, secondsLeft: 0, trade: null, profile: null };
+
+// Icone dei 6 giochi generali e dei 4 giochi per mestiere (schede
+// colorate della sezione giochi, requisito di qualità di Ivan:
+// niente schermate di solo testo).
+const GAME_ICONS = {
+  'indovina-mestiere': '🕵️', 'quiz-lampo': '⚡', 'memoria-attrezzi': '🃏',
+  'vero-o-falso': '🛡️', 'ordine-fasi': '🧩', 'attrezzo-giusto': '🧰',
+  'mestiere-attrezzo': '🧰', 'mestiere-quiz': '❓', 'mestiere-sicurezza': '🛡️', 'mestiere-fasi': '🧩'
+};
+
+// Icone per le carte attrezzo della Memoria: riconosciute dal nome
+// dell'attrezzo, con ripiego generico.
+const TOOL_ICONS = [
+  ['saldatr', '🔥'], ['stetoscopio', '🩺'], ['matterello', '🍞'], ['chiave', '🔧'],
+  ['forbic', '✂️'], ['pennell', '🖌️'], ['bilancia', '⚖️'], ['cacciavite', '🪛'],
+  ['cazzuola', '🧱'], ['rastrello', '🌿'], ['martello', '🔨'], ['sega', '🪚']
+];
+function toolIcon(label) {
+  const lower = String(label || '').toLowerCase();
+  const hit = TOOL_ICONS.find(([key]) => lower.includes(key));
+  return hit ? hit[1] : '🧰';
+}
+
+// Medaglia della schermata finale in base alla quota di punteggio.
+function gameMedal(engine) {
+  if (!engine || !engine.total) return '🎮';
+  const ratio = engine.score / engine.total;
+  if (ratio >= 0.99) return '🥇';
+  if (ratio >= 0.7) return '🥈';
+  if (ratio >= 0.4) return '🥉';
+  return '🎮';
+}
+
+// Schermata finale condivisa: medaglia, punteggio in evidenza,
+// barra completa e spazio per la nota di registrazione punti.
+function gameResultHtml(def, engine) {
+  return `
+    <div class="game-result">
+      <div class="game-result-medal">${gameMedal(engine)}</div>
+      <p class="game-result-score">${engine.score} / ${engine.total}</p>
+      <p class="game-result-label">punti a <strong>${escapeHtml(def.name)}</strong></p>
+      <div class="game-progress"><span style="width:${engine.total ? Math.round((engine.score / engine.total) * 100) : 0}%"></span></div>
+      <p data-game-result></p>
+      <div class="actions"><button class="primary" type="button" data-game-restart>Rigioca</button></div>
+    </div>`;
+}
+
+function stopGameTimer() {
+  if (novitaGameState.timer) { clearInterval(novitaGameState.timer); novitaGameState.timer = null; }
+}
+
+async function finishNovitaGame(area, def) {
+  if (novitaGameState.saved) return;
+  novitaGameState.saved = true;
+  stopGameTimer();
+  const me = novitaMe();
+  const engine = novitaGameState.engine;
+  const result = await novitaService.recordGameResult({ userId: me.id, userName: me.name, occupation: me.occupation, game: def.id, score: engine.score });
+  const note = area.querySelector('[data-game-result]');
+  if (note) {
+    note.innerHTML = result.ok
+      ? `<strong>Partita finita: ${engine.score} punti registrati</strong> nella classifica «Lavoratore del mese».`
+      : `<strong>Partita finita: ${engine.score} punti.</strong> Registrazione non riuscita: ${escapeHtml(result.errors.join(' '))}`;
+  }
+}
+
+function gameCardHtml(def, extra = '') {
+  return `
+      <div class="card game-card">
+        <p class="game-card-head"><span class="game-card-icon" aria-hidden="true">${GAME_ICONS[def.id] || '🎮'}</span> <strong>${escapeHtml(def.name)}</strong></p>
+        <p class="muted">${escapeHtml(def.desc)}</p>
+        <p class="muted">In palio fino a ${def.maxPoints} punti.</p>
+        <div class="actions"><button class="primary" type="button" data-game-start="${def.id}">Gioca</button></div>
+        <div class="game-area" id="game-area-${def.id}"></div>
+        ${extra}
+      </div>`;
+}
+
+function renderNovitaGames(slot) {
+  const me = novitaMe();
+  if (!novitaGameState.trade) {
+    novitaGameState.trade = OCCUPATIONS.some(o => o.name === me.occupation) ? me.occupation : OCCUPATIONS[0].name;
+  }
+  const family = tradeGameFamily(novitaGameState.trade);
+  const generalDefs = GAME_DEFS.filter(def => !def.perTrade);
+  const tradeDefs = GAME_DEFS.filter(def => def.perTrade);
+  slot.innerHTML = `
+    <h4>🎮 Mini-giochi dei Mestieri</h4>
+    <p class="muted">Sei giochi veloci dei mestieri: ogni partita dà punti per la classifica «Lavoratore del mese».</p>
+    ${generalDefs.map(def => gameCardHtml(def)).join('')}
+    <h4>🏆 Giochi per mestiere</h4>
+    <p class="muted">Scegli un mestiere: giochi con i suoi attrezzi, le sue domande, la sua sicurezza e le sue fasi di lavoro. Ci sono giochi per tutti i ${OCCUPATIONS.length} mestieri dell’elenco.</p>
+    <label class="game-trade-picker"><span>Mestiere</span>
+      <select data-trade-select>
+        ${OCCUPATIONS.map(o => `<option value="${escapeHtml(o.name)}"${o.name === novitaGameState.trade ? ' selected' : ''}>${escapeHtml(o.name)}</option>`).join('')}
+      </select>
+    </label>
+    <div class="card game-card game-trade-card" style="--trade-color:${family.color}">
+      <p class="game-card-head"><span class="game-card-icon" aria-hidden="true">${family.icon}</span> <strong>${escapeHtml(family.label)}</strong></p>
+      <p class="muted">Stai giocando con i contenuti del mestiere: <strong>${escapeHtml(novitaGameState.trade)}</strong>.</p>
+    </div>
+    ${tradeDefs.map(def => gameCardHtml(def)).join('')}`;
+  slot.querySelectorAll('[data-game-start]').forEach(btn => btn.addEventListener('click', () => startNovitaGame(btn.dataset.gameStart, slot)));
+  const select = slot.querySelector('[data-trade-select]');
+  if (select) select.addEventListener('change', () => {
+    novitaGameState.trade = select.value;
+    if (novitaGameState.gameId && gameDef(novitaGameState.gameId)?.perTrade) {
+      stopGameTimer();
+      novitaGameState.gameId = null;
+      novitaGameState.engine = null;
+      novitaGameState.profile = null;
+      novitaGameState.saved = false;
+    }
+    renderNovitaGames(slot);
+  });
+  if (novitaGameState.gameId) {
+    const area = slot.querySelector(`#game-area-${novitaGameState.gameId}`);
+    if (area) paintNovitaGame(area);
+  }
+}
+
+function startNovitaGame(gameId, slot) {
+  stopGameTimer();
+  const rng = Math.random;
+  let engine = null;
+  if (gameId === 'indovina-mestiere') engine = createChoiceGame(QUIZ_MESTIERI_BANK, { rounds: 5, rng });
+  else if (gameId === 'quiz-lampo') engine = createTimedQuiz(QUIZ_LAMPO_BANK, { rounds: 8, rng });
+  else if (gameId === 'memoria-attrezzi') engine = createMemoryGame(ATTREZZI_BANK, { pairs: 6, rng });
+  else if (gameId === 'vero-o-falso') engine = createTrueFalseGame(SICUREZZA_BANK, { rounds: 6, rng });
+  else if (gameId === 'ordine-fasi') engine = createOrderGame(FASI_BANK[Math.floor(rng() * FASI_BANK.length)], { rng });
+  else if (gameId === 'attrezzo-giusto') engine = createChoiceGame(ATTREZZO_QUIZ_BANK, { rounds: 5, rng });
+  else if (gameDef(gameId)?.perTrade) {
+    // Giochi per mestiere: banche costruite dalla famiglia del
+    // mestiere scelto nella tendina (o del proprio mestiere).
+    const profile = tradeGameProfile(novitaGameState.trade || novitaMe().occupation, rng);
+    novitaGameState.profile = profile;
+    if (gameId === 'mestiere-attrezzo') engine = createChoiceGame(profile.attrezzoBank, { rounds: 5, rng });
+    else if (gameId === 'mestiere-quiz') engine = createChoiceGame(profile.quizBank, { rounds: 5, rng });
+    else if (gameId === 'mestiere-sicurezza') engine = createTrueFalseGame(profile.sicurezzaBank, { rounds: 6, rng });
+    else if (gameId === 'mestiere-fasi') engine = createOrderGame(profile.fasiEntry, { rng });
+  }
+  if (!engine) return;
+  novitaGameState.gameId = gameId;
+  novitaGameState.engine = engine;
+  novitaGameState.saved = false;
+  slot.querySelectorAll('.game-area').forEach(el => { if (el.id !== `game-area-${gameId}`) el.innerHTML = ''; });
+  const area = slot.querySelector(`#game-area-${gameId}`);
+  if (area) paintNovitaGame(area);
+}
+
+function paintNovitaGame(area) {
+  const def = gameDef(novitaGameState.gameId);
+  const engine = novitaGameState.engine;
+  if (!def || !engine || !area) return;
+  if (novitaGameState.gameId === 'memoria-attrezzi') return paintMemoryGame(area, def, engine);
+  if (novitaGameState.gameId === 'ordine-fasi' || novitaGameState.gameId === 'mestiere-fasi') return paintOrderGame(area, def, engine);
+  if (novitaGameState.gameId === 'vero-o-falso' || novitaGameState.gameId === 'mestiere-sicurezza') return paintTrueFalseGame(area, def, engine);
+  return paintChoiceGame(area, def, engine);
+}
+
+function gameHeadHtml(def, engine, extra = '') {
+  const tradeNote = def.perTrade && novitaGameState.trade ? ` · ${escapeHtml(novitaGameState.trade)}` : '';
+  const done = Math.min(engine.index, engine.total);
+  return `
+    <p class="game-status"><strong>${escapeHtml(def.name)}</strong>${tradeNote} · Domanda ${Math.min(engine.index + 1, engine.total)} di ${engine.total} · <span class="game-score-chip">Punti: ${engine.score}</span>${extra}</p>
+    <div class="game-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${engine.total}" aria-valuenow="${done}"><span style="width:${engine.total ? Math.round((done / engine.total) * 100) : 0}%"></span></div>`;
+}
+
+function paintChoiceGame(area, def, engine) {
+  const isLampo = novitaGameState.gameId === 'quiz-lampo';
+  if (engine.finished) {
+    area.innerHTML = gameResultHtml(def, engine);
+    area.querySelector('[data-game-restart]').addEventListener('click', () => startNovitaGame(def.id, area.closest('[data-novita-games]')));
+    finishNovitaGame(area, def);
+    return;
+  }
+  const item = engine.current();
+  area.innerHTML = `
+    ${gameHeadHtml(def, engine, isLampo ? ` · ⏱ <span data-game-seconds>${novitaGameState.secondsLeft || engine.perQuestionSeconds}</span> secondi` : '')}
+    <p class="game-prompt">${escapeHtml(item.prompt || item.question || '')}</p>
+    <div class="game-options">
+      ${item.options.map((option, i) => `<button class="secondary" type="button" data-game-option="${i}">${escapeHtml(option)}</button>`).join('')}
+    </div>
+    <p class="muted" data-game-feedback></p>`;
+  area.querySelectorAll('[data-game-option]').forEach(btn => btn.addEventListener('click', () => {
+    const res = engine.answer(Number(btn.dataset.gameOption));
+    btn.classList.add(res.correct ? 'game-answer-right' : 'game-answer-wrong');
+    if (!res.correct) {
+      const right = area.querySelector(`[data-game-option="${item.answerIndex}"]`);
+      if (right) right.classList.add('game-answer-right');
+    }
+    area.querySelectorAll('[data-game-option]').forEach(b => { b.disabled = true; });
+    const feedback = area.querySelector('[data-game-feedback]');
+    if (feedback) {
+      feedback.textContent = res.correct ? 'Giusto! ✅' : `Sbagliato: la risposta giusta era «${item.options[item.answerIndex]}».`;
+      feedback.classList.add(res.correct ? 'game-feedback-right' : 'game-feedback-wrong');
+    }
+    stopGameTimer();
+    setTimeout(() => paintNovitaGame(area), 900);
+  }));
+  if (isLampo) {
+    stopGameTimer();
+    novitaGameState.secondsLeft = engine.perQuestionSeconds;
+    const secondsEl = area.querySelector('[data-game-seconds]');
+    novitaGameState.timer = setInterval(() => {
+      novitaGameState.secondsLeft -= 1;
+      if (secondsEl) secondsEl.textContent = Math.max(0, novitaGameState.secondsLeft);
+      if (novitaGameState.secondsLeft <= 0) {
+        stopGameTimer();
+        engine.timeout();
+        paintNovitaGame(area);
+      }
+    }, 1000);
+  }
+}
+
+function paintTrueFalseGame(area, def, engine) {
+  if (engine.finished) {
+    area.innerHTML = gameResultHtml(def, engine);
+    area.querySelector('[data-game-restart]').addEventListener('click', () => startNovitaGame(def.id, area.closest('[data-novita-games]')));
+    finishNovitaGame(area, def);
+    return;
+  }
+  const item = engine.current();
+  area.innerHTML = `
+    ${gameHeadHtml(def, engine)}
+    <p class="game-prompt">«${escapeHtml(item.statement)}»</p>
+    <div class="game-options">
+      <button class="secondary" type="button" data-game-tf="1">✅ Vero</button>
+      <button class="secondary" type="button" data-game-tf="0">❌ Falso</button>
+    </div>
+    <p class="muted" data-game-feedback></p>`;
+  area.querySelectorAll('[data-game-tf]').forEach(btn => btn.addEventListener('click', () => {
+    const res = engine.answer(btn.dataset.gameTf === '1');
+    btn.classList.add(res.correct ? 'game-answer-right' : 'game-answer-wrong');
+    area.querySelectorAll('[data-game-tf]').forEach(b => { b.disabled = true; });
+    const feedback = area.querySelector('[data-game-feedback]');
+    if (feedback) {
+      feedback.textContent = res.correct ? 'Giusto! ✅' : `Sbagliato: era ${item.truth ? 'VERO' : 'FALSO'}.`;
+      feedback.classList.add(res.correct ? 'game-feedback-right' : 'game-feedback-wrong');
+    }
+    setTimeout(() => paintNovitaGame(area), 900);
+  }));
+}
+
+function paintMemoryGame(area, def, engine) {
+  if (engine.finished) {
+    area.innerHTML = `<p class="game-memory-done">🎉 Tutte le coppie trovate in ${engine.moves} mosse!</p>` + gameResultHtml(def, engine);
+    area.querySelector('[data-game-restart]').addEventListener('click', () => startNovitaGame(def.id, area.closest('[data-novita-games]')));
+    finishNovitaGame(area, def);
+    return;
+  }
+  area.innerHTML = `
+    <p class="game-status"><strong>${escapeHtml(def.name)}</strong> · Coppie trovate: ${engine.found} di ${engine.total} · Mosse: ${engine.moves}</p>
+    <div class="game-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${engine.total}" aria-valuenow="${engine.found}"><span style="width:${engine.total ? Math.round((engine.found / engine.total) * 100) : 0}%"></span></div>
+    <div class="game-memory">
+      ${engine.deck.map((card, i) => {
+        const openCard = engine.isOpen(i);
+        const matched = engine.isMatched(i);
+        const label = card.kind === 'tool' ? `${toolIcon(card.label)} ${card.label}` : `👷 ${card.label}`;
+        return `<button class="game-card-cell${matched ? ' matched' : ''}${openCard ? ' open' : ''}" type="button" data-game-flip="${i}" ${matched ? 'disabled' : ''}>${openCard || matched ? escapeHtml(label) : '🂠'}</button>`;
+      }).join('')}
+    </div>
+    <p class="muted">Tocca due carte: se attrezzo e mestiere si abbinano, restano scoperte.</p>`;
+  area.querySelectorAll('[data-game-flip]').forEach(btn => btn.addEventListener('click', () => {
+    engine.flip(Number(btn.dataset.gameFlip));
+    paintNovitaGame(area);
+  }));
+}
+
+function paintOrderGame(area, def, engine) {
+  if (engine.finished) {
+    area.innerHTML = `<p class="game-order-done">Ordine completato: <strong>${engine.score} fasi su ${engine.total}</strong> nella posizione esatta.</p>` + gameResultHtml(def, engine);
+    area.querySelector('[data-game-restart]').addEventListener('click', () => startNovitaGame(def.id, area.closest('[data-novita-games]')));
+    finishNovitaGame(area, def);
+    return;
+  }
+  const picked = engine.picked;
+  const tradeNote = def.perTrade && novitaGameState.trade ? ` · ${escapeHtml(novitaGameState.trade)}` : '';
+  area.innerHTML = `
+    <p class="game-status"><strong>${escapeHtml(def.name)}</strong>${tradeNote} · Lavoro: ${escapeHtml(engine.job)}</p>
+    <div class="game-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${engine.total}" aria-valuenow="${picked.length}"><span style="width:${Math.round((picked.length / engine.total) * 100)}%"></span></div>
+    <p class="muted">Tocca le fasi nell’ordine giusto:</p>
+    <ol class="game-order-picked">
+      ${picked.map(phase => `<li>${escapeHtml(phase)}</li>`).join('') || '<li class="muted">Nessuna fase scelta ancora.</li>'}
+    </ol>
+    <div class="game-options">
+      ${engine.shuffled.filter(phase => !picked.includes(phase)).map(phase => `<button class="secondary" type="button" data-game-phase="${escapeHtml(phase)}">${escapeHtml(phase)}</button>`).join('')}
+    </div>`;
+  area.querySelectorAll('[data-game-phase]').forEach(btn => btn.addEventListener('click', () => {
+    engine.pick(btn.dataset.gamePhase);
+    paintNovitaGame(area);
+  }));
 }
 
 async function renderNovitaMese(feature, panel) {
@@ -1121,7 +1587,7 @@ async function renderNovitaMese(feature, panel) {
         const person = byId.get(row.id);
         const name = row.name || person?.name || 'Lavoratore';
         const occupation = row.occupation || person?.occupation || '';
-        return `<li><strong>${i + 1}. ${escapeHtml(name)}</strong>${occupation ? ` · ${escapeHtml(occupation)}` : ''} — <strong>${row.points} punti</strong><br><span class="muted">${row.answers} risposte utili · ${row.reviews} recensioni · ${row.sosHelps} aiuti SOS · ${row.beforeAfter} Prima e Dopo · ${row.challenges} sfide</span></li>`;
+        return `<li><strong>${i + 1}. ${escapeHtml(name)}</strong>${occupation ? ` · ${escapeHtml(occupation)}` : ''} — <strong>${row.points} punti</strong><br><span class="muted">${row.answers} risposte utili · ${row.reviews} recensioni · ${row.sosHelps} aiuti SOS · ${row.beforeAfter} Prima e Dopo · ${row.challenges} sfide · ${row.games || 0} partite ai giochi</span></li>`;
       }).join('')}</ol>`
     : '<p class="muted">Ancora nessun punto: la classifica nasce dalle risposte utili, dalle recensioni, dagli aiuti SOS e dai lavori pubblicati.</p>';
 }
@@ -1565,6 +2031,17 @@ $('#report-submit').addEventListener('click', event => {
   state = reportContent(state, reportTarget, $('#report-reason').value);
   saveState(); renderProfile(); goBackInternal();
   toast('Segnalazione salvata localmente. Nel lancio reale dovrà arrivare alla moderazione.');
+});
+
+// Occhio mostra/nascondi password (accesso e registrazione): il pulsante
+// è type="button", quindi non invia mai il modulo; tocca solo il type
+// del campo password nel suo contenitore .pw-field.
+document.querySelectorAll('[data-pw-toggle]').forEach(button => {
+  button.addEventListener('click', () => {
+    const input = button.closest('.pw-field')?.querySelector('input');
+    togglePasswordVisibility(input, button);
+    input?.focus();
+  });
 });
 
 $('#go-register')?.addEventListener('click', () => navigateTo({ view: 'register', catalogMode, modal: null }));

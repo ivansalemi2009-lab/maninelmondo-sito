@@ -282,15 +282,284 @@ export function medalTier(years) {
   return { years: 10, label: '🥉 10 anni di mestiere' };
 }
 
+// ------------------------------------------------------------------
+// MINI-GIOCHI DEI MESTIERI (completamento 2026-12-28, decisione di
+// Ivan: «I giochi devono essere tanti, non solo due»). Sei giochi
+// veri e giocabili, ospitati nel pannello «Sfida tra Nazioni» della
+// sezione Novità: ogni partita finita registra i punti nella
+// collezione gameResults e alimenta la classifica «Lavoratore del
+// mese» come le altre attività (risposte, recensioni, SOS...).
+// Motori di gioco puri e collaudabili: niente DOM qui dentro, le
+// schermate in app.js li guidano. Il punteggio di ogni gioco ha un
+// tetto (GAME_DEFS.maxPoints) e il validatore dell'archivio
+// (GAME_RESULT_LIMITS in src/store.js) fa da seconda rete.
+// ------------------------------------------------------------------
+export const GAME_DEFS = [
+  { id: 'indovina-mestiere', name: 'Indovina il mestiere', desc: 'Leggi la giornata di un lavoratore e indovina che mestiere fa: 5 manche, 1 punto per risposta giusta.', maxPoints: 5 },
+  { id: 'quiz-lampo', name: 'Quiz lampo', desc: '8 domande sui mestieri, 10 secondi per rispondere a ciascuna: allo scadere si passa avanti da sola.', maxPoints: 8 },
+  { id: 'memoria-attrezzi', name: 'Memoria degli attrezzi', desc: 'Gira le carte e abbina ogni attrezzo al mestiere che lo usa: 6 coppie da trovare.', maxPoints: 6 },
+  { id: 'vero-o-falso', name: 'Vero o falso — Sicurezza', desc: '6 frasi sulla sicurezza sul lavoro: sono vere o false? La sicurezza non è un gioco, ma impararla sì.', maxPoints: 6 },
+  { id: 'ordine-fasi', name: 'Metti in ordine le fasi', desc: 'Un lavoro vero scomposto in 5 fasi mescolate: rimettile nell’ordine giusto, un tocco alla volta.', maxPoints: 5 },
+  { id: 'attrezzo-giusto', name: 'Trova l’attrezzo giusto', desc: 'Per ogni lavoro da fare, scegli l’attrezzo giusto tra 4: 5 manche, 1 punto per scelta giusta.', maxPoints: 5 },
+  // Giochi PER MESTIERE (espansione 2026-12-28): contenuti della
+  // famiglia del mestiere scelto (src/giochi-mestieri.js), stessi
+  // motori e stessi tetti dei giochi generali. La schermata li
+  // mostra nella sezione «Giochi per mestiere», non tra le schede
+  // generali (perTrade).
+  { id: 'mestiere-attrezzo', name: 'L’attrezzo del mestiere', desc: 'Gli attrezzi del mestiere scelto: per ogni lavoro, scegli l’attrezzo giusto tra 4. 5 manche, 1 punto per scelta giusta.', maxPoints: 5, perTrade: true },
+  { id: 'mestiere-quiz', name: 'Quiz del mestiere', desc: '5 domande vere sul mestiere scelto: attrezzi, regole e trucchi del lavoro. 1 punto per risposta giusta.', maxPoints: 5, perTrade: true },
+  { id: 'mestiere-sicurezza', name: 'Vero o falso — Sicurezza del mestiere', desc: '6 frasi sulla sicurezza nel mestiere scelto: sono vere o false? 1 punto per risposta giusta.', maxPoints: 6, perTrade: true },
+  { id: 'mestiere-fasi', name: 'Le fasi del lavoro', desc: 'Un lavoro vero del mestiere scelto, scomposto in 5 fasi mescolate: rimettile in ordine, un tocco alla volta.', maxPoints: 5, perTrade: true }
+];
+
+export function gameDef(gameId) {
+  return GAME_DEFS.find(g => g.id === gameId) || null;
+}
+
+// Punti da registrare per una partita: il punteggio grezzo, mai
+// sopra il tetto del gioco e mai sotto zero.
+export function gameResultPoints(gameId, score) {
+  const def = gameDef(gameId);
+  const value = Math.floor(Number(score) || 0);
+  if (!def) return 0;
+  return Math.max(0, Math.min(def.maxPoints, value));
+}
+
+function shuffleWith(rng, arr) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// --- Banca «Indovina il mestiere»: descrizione di una giornata, 4
+// mestieri possibili, quello giusto è answer (presente nelle opzioni).
+export const QUIZ_MESTIERI_BANK = [
+  { clue: 'Sveglia alle 4, forno già caldo: impasta, inforna e sforna pagnotte croccanti prima che il paese si svegli.', answer: 'Panettiere', options: ['Panettiere', 'Cuoco', 'Pasticciere', 'Mugnaio'] },
+  { clue: 'Casco in testa, imbracatura e una facciata da sistemare a venti metri da terra, mattoni e malta tutto il giorno.', answer: 'Muratore', options: ['Muratore', 'Carpentiere', 'Imbianchino', 'Geometra'] },
+  { clue: 'Ascolta il motore con lo stetoscopio, smonta, cambia i pezzi usurati e rimette in moto le auto dei clienti.', answer: 'Meccanico', options: ['Meccanico', 'Elettricista', 'Fabbro', 'Gommista'] },
+  { clue: 'Salpa prima dell’alba, getta le reti e torna in porto con le cassette piene da vendere all’asta.', answer: 'Pescatore', options: ['Pescatore', 'Marinaio', 'Pescivendolo', 'Capitano di nave'] },
+  { clue: 'Misura, taglia e cuce: dal cartamodello al vestito finito, ago e macchina da cucire non si fermano mai.', answer: 'Sarto', options: ['Sarto', 'Tappezziere', 'Calzolaio', 'Stilista'] },
+  { clue: 'Guida per ore di notte con il camion carico, consegna la merce al magazzino e riparte prima dell’alba.', answer: 'Camionista', options: ['Camionista', 'Corriere', 'Magazziniere', 'Autista'] },
+  { clue: 'Prende le misure della stanza, taglia le assi e monta armadi su misura che devono entrare al millimetro.', answer: 'Falegname', options: ['Falegname', 'Carpentiere', 'Fabbro', 'Vetraio'] },
+  { clue: 'Turno di notte in corsia: misura la pressione, prepara le terapie e assiste i pazienti fino al mattino.', answer: 'Infermiere', options: ['Infermiere', 'Dottore', 'Farmacista', 'Operatore sociosanitario'] },
+  { clue: 'Scintille e maschera sul viso: unisce tubi e lamiere con saldature che devono tenere per anni.', answer: 'Saldatore', options: ['Saldatore', 'Metalmeccanico', 'Tornitore', 'Fresatore'] },
+  { clue: 'Potatura in inverno, trattamenti in primavera e vendemmia a settembre: le sue mani conoscono ogni filare.', answer: 'Viticoltore', options: ['Viticoltore', 'Contadino', 'Giardiniere', 'Agronomo'] }
+];
+
+// --- Banca «Quiz lampo»: domande brevi e dirette sui mestieri.
+export const QUIZ_LAMPO_BANK = [
+  { question: 'Chi lavora al tornio per sagomare pezzi di metallo?', options: ['Tornitore', 'Tappezziere', 'Casaro', 'Barman'], answerIndex: 0 },
+  { question: 'Quale attrezzo usa il muratore per stendere la malta?', options: ['Cazzuola', 'Livella laser', 'Sega circolare', 'Pinza'] , answerIndex: 0 },
+  { question: 'Chi consegna la posta e i pacchi porta a porta?', options: ['Corriere', 'Edicolante', 'Libraio', 'Cassiere'], answerIndex: 0 },
+  { question: 'Il sommelier è esperto di…', options: ['Vini', 'Formaggi', 'Dolci', 'Caffè'], answerIndex: 0 },
+  { question: 'Chi si occupa delle api e del miele?', options: ['Apicoltore', 'Allevatore', 'Pastore', 'Forestale'], answerIndex: 0 },
+  { question: 'Quale mestiere ripara scarpe e borse di cuoio?', options: ['Calzolaio', 'Sarto', 'Orafo', 'Vetraio'], answerIndex: 0 },
+  { question: 'Chi guida il trattore nei campi?', options: ['Trattorista', 'Gruista', 'Macchinista ferroviario', 'Carrellista'], answerIndex: 0 },
+  { question: 'Il casaro produce…', options: ['Formaggi', 'Vino', 'Pane', 'Olio'], answerIndex: 0 },
+  { question: 'Chi spegne gli incendi e soccorre le persone?', options: ['Vigile del fuoco', 'Guardia giurata', 'Doganiere', 'Soccorritore stradale'], answerIndex: 0 },
+  { question: 'Quale strumento misura se un muro è dritto?', options: ['Livella', 'Metro a nastro', 'Trapano', 'Martello'], answerIndex: 0 }
+];
+
+// --- Banca «Vero o falso — Sicurezza sul lavoro».
+export const SICUREZZA_BANK = [
+  { statement: 'Sul cantiere il casco va portato anche solo per attraversare l’area di lavoro.', truth: true },
+  { statement: 'Se un cavo elettrico è danneggiato si può continuare a usarlo finché funziona.', truth: false },
+  { statement: 'Prima di saldare bisogna allontanare i materiali infiammabili dalla zona.', truth: true },
+  { statement: 'I guanti non servono quando si usa il trapano per pochi secondi.', truth: false },
+  { statement: 'Chi lavora in quota deve usare l’imbracatura agganciata a un punto sicuro.', truth: true },
+  { statement: 'Fotografare documenti e schermi dei clienti e condividerli è sempre permesso.', truth: false },
+  { statement: 'La pausa e il riposo fanno parte della sicurezza, non sono tempo perso.', truth: true },
+  { statement: 'Se una macchina fa un rumore strano, la cosa giusta è segnalarlo e fermarla.', truth: true },
+  { statement: 'Con le mani bagnate si possono toccare prese e interruttori senza problemi.', truth: false },
+  { statement: 'I cartelli di pericolo in cantiere si possono ignorare se si conosce bene il posto.', truth: false }
+];
+
+// --- Banca attrezzi e mestieri (Memoria) e compiti (Attrezzo giusto).
+export const ATTREZZI_BANK = [
+  { tool: 'Cazzuola', trade: 'Muratore' },
+  { tool: 'Chiave inglese', trade: 'Meccanico' },
+  { tool: 'Forbici e pettine', trade: 'Parrucchiere' },
+  { tool: 'Stetoscopio', trade: 'Dottore' },
+  { tool: 'Matterello', trade: 'Panettiere' },
+  { tool: 'Saldatrice', trade: 'Saldatore' },
+  { tool: 'Pennello e rullo', trade: 'Imbianchino' },
+  { tool: 'Forbici da potatura', trade: 'Giardiniere' },
+  { tool: 'Bilancia da banco', trade: 'Commerciante' },
+  { tool: 'Cacciavite', trade: 'Elettricista' }
+];
+
+export const ATTREZZO_QUIZ_BANK = [
+  { task: 'Devi stringere un bullone esagonale ben saldo.', answer: 'Chiave inglese', options: ['Chiave inglese', 'Pinza per carta', 'Cacciavite a taglio', 'Spatola'] },
+  { task: 'Devi stendere la malta tra due mattoni.', answer: 'Cazzuola', options: ['Cazzuola', 'Livella', 'Filo a piombo', 'Secchio'] },
+  { task: 'Devi tagliare un tubo di rame a misura.', answer: 'Tagliatubi', options: ['Tagliatubi', 'Martello', 'Lima', 'Tenaglia'] },
+  { task: 'Devi controllare se una presa ha corrente.', answer: 'Tester', options: ['Tester', 'Nastro isolante', 'Fascette', 'Guanti'] },
+  { task: 'Devi livellare il terreno di un’aiuola.', answer: 'Rastrello', options: ['Rastrello', 'Zappa', 'Forcone', 'Annaffiatoio'] },
+  { task: 'Devi gonfiare la ruota di una bicicletta.', answer: 'Pompa', options: ['Pompa', 'Chiave a brugola', 'Leva gomme', 'Olio lubrificante'] },
+  { task: 'Devi impastare farina e acqua per il pane.', answer: 'Impastatrice', options: ['Impastatrice', 'Frusta', 'Setaccio', 'Teglia'] },
+  { task: 'Devi appendere un quadro dritto al muro.', answer: 'Livella', options: ['Livella', 'Metro pieghevole', 'Matita', 'Chiodo'] }
+];
+
+// --- Banca «Metti in ordine le fasi»: lavori veri, 5 fasi in ordine.
+export const FASI_BANK = [
+  { job: 'Cambiare una ruota bucata', phases: ['Ferma l’auto in piano e tira il freno a mano', 'Allenta i bulloni della ruota', 'Solleva l’auto con il cric', 'Togli la ruota bucata e monta quella di scorta', 'Stringi i bulloni e abbassa l’auto'] },
+  { job: 'Fare il pane in forno', phases: ['Impasta farina, acqua, lievito e sale', 'Lascia lievitare l’impasto coperto', 'Dai la forma alle pagnotte', 'Inforna nel forno già caldo', 'Sforna e lascia raffreddare sulla griglia'] },
+  { job: 'Dipingere una stanza', phases: ['Sposta i mobili e copri i pavimenti', 'Sistema crepe e carteggia le pareti', 'Passa la mano di fondo', 'Dai due mani di pittura', 'Togli nastri e protezioni e pulisci'] },
+  { job: 'Una consegna del magazziniere', phases: ['Riceve l’ordine di consegna', 'Preleva la merce dagli scaffali', 'Controlla quantità e documenti', 'Carica il mezzo in modo sicuro', 'Consegna e fa firmare la bolla'] },
+  { job: 'Taglio di capelli dal parrucchiere', phases: ['Accoglie il cliente e ascolta cosa desidera', 'Lava i capelli', 'Taglia secondo la forma scelta', 'Asciuga e mette in piega', 'Mostra il risultato allo specchio'] }
+];
+
+// Motore generico a domande con opzioni (Indovina il mestiere,
+// Attrezzo giusto): estrae `rounds` domande dalla banca, mescola
+// ordine delle domande e delle opzioni. answer(i) risponde alla
+// domanda corrente e avanza; a fine partita finished=true.
+export function createChoiceGame(bank, { rounds = 5, rng = Math.random } = {}) {
+  const picked = shuffleWith(rng, bank).slice(0, Math.min(rounds, bank.length));
+  const items = picked.map(entry => {
+    const answerText = entry.answer !== undefined ? entry.answer : entry.options[entry.answerIndex];
+    const options = shuffleWith(rng, entry.options);
+    return { prompt: entry.clue || entry.task || entry.question, options, answerIndex: options.indexOf(answerText) };
+  });
+  let index = 0;
+  let score = 0;
+  return {
+    total: items.length,
+    get index() { return index; },
+    get score() { return score; },
+    get finished() { return index >= items.length; },
+    current() { return index < items.length ? items[index] : null; },
+    answer(optionIndex) {
+      const item = this.current();
+      if (!item) return { correct: false, finished: true, score };
+      const correct = optionIndex === item.answerIndex;
+      if (correct) score += 1;
+      index += 1;
+      return { correct, finished: this.finished, score };
+    }
+  };
+}
+
+// Quiz lampo: come il motore a opzioni, ma ogni domanda ha un tempo
+// massimo (perQuestionSeconds, solo informativo per la schermata) e
+// timeout() segna la domanda corrente come sbagliata e avanza.
+export const QUIZ_LAMPO_SECONDS = 10;
+export function createTimedQuiz(bank, { rounds = 8, rng = Math.random } = {}) {
+  const game = createChoiceGame(bank, { rounds, rng });
+  return {
+    perQuestionSeconds: QUIZ_LAMPO_SECONDS,
+    get total() { return game.total; },
+    get index() { return game.index; },
+    get score() { return game.score; },
+    get finished() { return game.finished; },
+    current() { return game.current(); },
+    answer(optionIndex) { return game.answer(optionIndex); },
+    timeout() {
+      if (game.finished) return { correct: false, finished: true, score: game.score };
+      return game.answer(-1);
+    }
+  };
+}
+
+// Vero o falso: estrae `rounds` frasi e chiede vero/falso.
+export function createTrueFalseGame(bank, { rounds = 6, rng = Math.random } = {}) {
+  const items = shuffleWith(rng, bank).slice(0, Math.min(rounds, bank.length));
+  let index = 0;
+  let score = 0;
+  return {
+    total: items.length,
+    get index() { return index; },
+    get score() { return score; },
+    get finished() { return index >= items.length; },
+    current() { return index < items.length ? items[index] : null; },
+    answer(saysTrue) {
+      const item = this.current();
+      if (!item) return { correct: false, finished: true, score };
+      const correct = Boolean(saysTrue) === item.truth;
+      if (correct) score += 1;
+      index += 1;
+      return { correct, finished: this.finished, score };
+    }
+  };
+}
+
+// Memoria degli attrezzi: `pairs` coppie attrezzo↔mestiere diventano
+// carte coperte (due per coppia). flip(i) gira una carta: con due
+// carte scoperte della stessa coppia restano scoperte (trovata),
+// altrimenti si ricoprono alla mossa successiva. Il punteggio è il
+// numero di coppie trovate.
+export function createMemoryGame(bank, { pairs = 6, rng = Math.random } = {}) {
+  const chosen = shuffleWith(rng, bank).slice(0, Math.min(pairs, bank.length));
+  const deck = shuffleWith(rng, chosen.flatMap((pair, pairId) => [
+    { pairId, kind: 'tool', label: pair.tool },
+    { pairId, kind: 'trade', label: pair.trade }
+  ]));
+  const matched = new Set();
+  let open = [];
+  let found = 0;
+  let moves = 0;
+  return {
+    total: chosen.length,
+    deck,
+    get found() { return found; },
+    get moves() { return moves; },
+    get finished() { return found >= chosen.length; },
+    get score() { return found; },
+    isOpen(i) { return open.includes(i) || matched.has(i); },
+    isMatched(i) { return matched.has(i); },
+    flip(i) {
+      if (i < 0 || i >= deck.length || matched.has(i) || open.includes(i)) return { flipped: false, found, finished: this.finished };
+      if (open.length === 2) open = [];
+      open.push(i);
+      if (open.length === 2) {
+        moves += 1;
+        const [a, b] = open;
+        if (deck[a].pairId === deck[b].pairId) {
+          matched.add(a); matched.add(b);
+          found += 1;
+          open = [];
+        }
+      }
+      return { flipped: true, found, finished: this.finished };
+    }
+  };
+}
+
+// Metti in ordine le fasi: un lavoro a fasi in ordine giusto; la
+// partita mostra le fasi mescolate e il giocatore le sceglie una a
+// una nell’ordine che crede giusto. Punteggio: fasi finite nella
+// posizione esatta.
+export function createOrderGame(entry, { rng = Math.random } = {}) {
+  const correctOrder = [...entry.phases];
+  const shuffled = shuffleWith(rng, correctOrder);
+  const picked = [];
+  return {
+    job: entry.job,
+    total: correctOrder.length,
+    shuffled,
+    get picked() { return [...picked]; },
+    get finished() { return picked.length >= correctOrder.length; },
+    get score() { return picked.reduce((sum, phase, i) => sum + (phase === correctOrder[i] ? 1 : 0), 0); },
+    pick(phase) {
+      if (this.finished || !shuffled.includes(phase) || picked.includes(phase)) return { picked: false, finished: this.finished, score: this.score };
+      picked.push(phase);
+      return { picked: true, finished: this.finished, score: this.score };
+    }
+  };
+}
+
 // Classifica «Lavoratore del mese»: punti per l'aiuto dato agli altri.
 // Risposta utile a una domanda: 5 punti. Recensione ricevuta: i punti
 // sono le stelle (media qualità). Aiuto a un SOS: 6 punti. Prima e
 // Dopo pubblicato: 3 punti. Partecipazione a una sfida: 2 punti.
+// Mini-giochi dei Mestieri: i punti registrati a fine partita
+// (gameResults), già limitati dal tetto di ciascun gioco.
 export function computeWorkerLeaderboard(data = {}) {
   const points = new Map();
   const add = (id, name, occupation, value) => {
     if (!id) return;
-    const row = points.get(id) || { id, name: name || '', occupation: occupation || '', points: 0, answers: 0, reviews: 0, sosHelps: 0, beforeAfter: 0, challenges: 0 };
+    const row = points.get(id) || { id, name: name || '', occupation: occupation || '', points: 0, answers: 0, reviews: 0, sosHelps: 0, beforeAfter: 0, challenges: 0, games: 0 };
     row.points += value;
     if (!row.name && name) row.name = name;
     if (!row.occupation && occupation) row.occupation = occupation;
@@ -326,6 +595,11 @@ export function computeWorkerLeaderboard(data = {}) {
       const row = points.get(participantId);
       if (row) row.challenges += 1;
     }
+  }
+  for (const result of data.gameResults || []) {
+    add(result.userId, result.userName, result.occupation, gameResultPoints(result.game, result.points));
+    const row = points.get(result.userId);
+    if (row) row.games += 1;
   }
   return [...points.values()].sort((a, b) => b.points - a.points);
 }
@@ -465,10 +739,33 @@ export function createNovitaService(store) {
     },
 
     async workerLeaderboard() {
-      const [questions, reviews, sosRequests, beforeAfter, challenges] = await Promise.all([
-        store.list('questions'), store.list('reviews'), store.list('sosRequests'), store.list('beforeAfter'), store.list('challenges')
+      const [questions, reviews, sosRequests, beforeAfter, challenges, gameResults] = await Promise.all([
+        store.list('questions'), store.list('reviews'), store.list('sosRequests'), store.list('beforeAfter'), store.list('challenges'), store.list('gameResults')
       ]);
-      return computeWorkerLeaderboard({ questions, reviews, sosRequests, beforeAfter, challenges });
+      return computeWorkerLeaderboard({ questions, reviews, sosRequests, beforeAfter, challenges, gameResults });
+    },
+
+    // Registra il risultato di una partita ai mini-giochi: i punti
+    // li calcola qui il servizio dal punteggio grezzo (tetto del
+    // gioco), così la schermata non può gonfiarli.
+    async recordGameResult(input) {
+      const def = gameDef(input?.game);
+      if (!def) return { ok: false, errors: ['Gioco non riconosciuto.'] };
+      const score = Math.max(0, Math.floor(Number(input?.score) || 0));
+      const points = gameResultPoints(def.id, score);
+      return store.insert('gameResults', {
+        userId: String(input?.userId || ''),
+        userName: String(input?.userName || ''),
+        occupation: String(input?.occupation || ''),
+        game: def.id,
+        score,
+        points
+      });
+    },
+
+    async gameResultsFor(userId) {
+      const all = await store.list('gameResults');
+      return userId ? all.filter(r => String(r.userId) === String(userId)) : all;
     },
 
     async nationLeaderboard() {

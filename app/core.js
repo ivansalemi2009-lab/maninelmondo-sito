@@ -164,6 +164,27 @@ export function pushNavigation(stack, entry) {
   return [...(stack || createNavigation()), clean];
 }
 
+// Occhio mostra/nascondi password nei moduli di accesso e registrazione
+// (richiesta di Ivan, release 1.2.5). Logica separata dal DOM, così è
+// sotto test: riceve il campo password e il suo pulsante occhio e li
+// aggiorna insieme — type password <-> text, aria-label e aria-pressed
+// del pulsante. Ritorna true se la password ora è visibile.
+export function togglePasswordVisibility(input, button) {
+  if (!input) return false;
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  if (button) {
+    if (typeof button.setAttribute === 'function') {
+      button.setAttribute('aria-label', show ? 'Nascondi password' : 'Mostra password');
+      button.setAttribute('aria-pressed', show ? 'true' : 'false');
+    }
+    if (button.classList && typeof button.classList.toggle === 'function') {
+      button.classList.toggle('pw-visible', show);
+    }
+  }
+  return show;
+}
+
 export function popNavigation(stack) {
   if (!Array.isArray(stack) || stack.length <= 1) {
     return { stack: createNavigation(stack?.[0]?.view || 'feed'), entry: stack?.[0] || { view: 'feed', catalogMode: 'people', modal: null }, handled: false };
