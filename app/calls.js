@@ -73,6 +73,103 @@ export function callEndReasonText(reason) {
   }[reason] || 'Chiamata chiusa.';
 }
 
+// ------------------------------------------------------------------
+// VIDEOCHIAMATE DI GRUPPO (aggiunte su richiesta di Ivan il
+// 2026-12-28, sopra la stessa infrastruttura: collezione «calls»,
+// canale Agora per chiamata, token server). Un record con
+// kind «gruppo» ha: «participantIds» (tutti i membri del
+// gruppo/conversazione invitati), «participantNames» (id → nome),
+// «joinedIds» (chi è dentro ORA), «declinedIds» (chi ha detto
+// «non ora»: non gli si ripropone, ma può entrare dopo).
+// La chiamata nasce «in-corso» con dentro chi l'ha creata; ogni
+// membro può entrare e uscire da solo — la chiamata resta aperta
+// per gli altri e si chiude («chiusa», motivo «terminata») solo
+// quando esce anche l'ultima persona presente, oppure quando chi
+// l'ha creata la chiude per tutti («chiudi»). Le chiamate
+// uno-a-uno NON passano di qui: la loro macchina a stati sopra
+// resta quella di sempre.
+// ------------------------------------------------------------------
+export function callIsGroup(call) {
+  return Boolean(call) && String(call.kind || '') === 'gruppo';
+}
+
+export function groupCallMembers(call) {
+  return Array.isArray(call?.participantIds) ? call.participantIds.map(String) : [];
+}
+
+export function groupCallJoined(call) {
+  return Array.isArray(call?.joinedIds) ? call.joinedIds.map(String) : [];
+}
+
+export function groupCallDeclined(call) {
+  return Array.isArray(call?.declinedIds) ? call.declinedIds.map(String) : [];
+}
+
+export function groupCallIsMember(call, userId) {
+  return callIsGroup(call) && groupCallMembers(call).includes(String(userId));
+}
+
+export function groupCallName(call, userId) {
+  const names = call?.participantNames && typeof call.participantNames === 'object' ? call.participantNames : {};
+  return String(names[userId] || '');
+}
+
+// Macchina a stati PURA delle chiamate di gruppo. Azioni:
+// 'entra' (un membro entra: finisce in joinedIds e non più tra
+// chi ha declinato), 'esci' (chi è dentro esce: se era l'ultimo,
+// la chiamata si chiude «terminata»), 'rifiuta' (un membro non
+// ancora dentro dice «non ora»: finisce in declinedIds, la
+// chiamata NON si chiude), 'chiudi' (solo chi l'ha creata: chiude
+// per tutti).
+export function groupCallTransition(call, action, actorId, nowMs = Date.now()) {
+  if (!call) return { ok: false, errors: ['Chiamata non trovata.'] };
+  if (!callIsGroup(call)) return { ok: false, errors: ['Questa non è una videochiamata di gruppo.'] };
+  if (!groupCallIsMember(call, actorId)) return { ok: false, errors: ['Solo le persone del gruppo possono entrare in questa chiamata.'] };
+  if (call.status === 'chiusa') return { ok: false, errors: ['La chiamata di gruppo è già chiusa.'] };
+  const me = String(actorId);
+  const joined = groupCallJoined(call);
+  const declined = groupCallDeclined(call);
+  if (action === 'entra') {
+    if (joined.includes(me)) return { ok: false, errors: ['Sei già dentro questa chiamata.'] };
+    return {
+      ok: true, errors: [],
+      patch: {
+        joinedIds: [...joined, me],
+        declinedIds: declined.filter(id => id !== me)
+      }
+    };
+  }
+  if (action === 'esci') {
+    if (!joined.includes(me)) return { ok: false, errors: ['Non sei dentro questa chiamata.'] };
+    const restano = joined.filter(id => id !== me);
+    if (!restano.length) {
+      return { ok: true, errors: [], patch: { joinedIds: [], status: 'chiusa', endReason: 'terminata', endedAt: new Date(nowMs).toISOString() } };
+    }
+    return { ok: true, errors: [], patch: { joinedIds: restano } };
+  }
+  if (action === 'rifiuta') {
+    if (joined.includes(me)) return { ok: false, errors: ['Sei già dentro: per uscire usa «Esci».'] };
+    if (declined.includes(me)) return { ok: true, errors: [], patch: {} };
+    return { ok: true, errors: [], patch: { declinedIds: [...declined, me] } };
+  }
+  if (action === 'chiudi') {
+    if (String(call.callerId) !== me) return { ok: false, errors: ['Solo chi ha avviato la chiamata di gruppo può chiuderla per tutti.'] };
+    return { ok: true, errors: [], patch: { status: 'chiusa', endReason: 'terminata', endedAt: new Date(nowMs).toISOString() } };
+  }
+  return { ok: false, errors: ['Azione sulla chiamata di gruppo non riconosciuta.'] };
+}
+
+// Disposizione della griglia video in base a quanti video remoti
+// si vedono: poche persone grandi, tante in griglia fitta.
+export function groupGridLayout(remoteCount) {
+  const n = Math.max(1, Math.floor(Number(remoteCount) || 0));
+  if (n === 1) return { columns: 1, rows: 1 };
+  if (n === 2) return { columns: 1, rows: 2 };
+  if (n <= 4) return { columns: 2, rows: 2 };
+  if (n <= 6) return { columns: 2, rows: 3 };
+  return { columns: 3, rows: Math.ceil(n / 3) };
+}
+
 let callSeq = 0;
 function newCallId() {
   callSeq += 1;
@@ -88,6 +185,28 @@ export function createCallService(store) {
     const transition = callTransition(call, action, actorId);
     if (!transition.ok) return transition;
     return store.update('calls', id, transition.patch);
+  }
+
+  async function applyGroupTransition(id, action, actorId) {
+    const call = await store.getById('calls', id);
+    if (!call) return { ok: false, errors: ['Chiamata non trovata.'] };
+    const transition = groupCallTransition(call, action, actorId);
+    if (!transition.ok) return transition;
+    if (!Object.keys(transition.patch).length) return { ok: true, errors: [], item: call };
+    return store.update('calls', id, transition.patch);
+  }
+
+  // Elenco delle chiamate di gruppo di un utente: in cloud la
+  // lista libera di «calls» è negata dalle regole (leggono solo i
+  // partecipanti), quindi se l'archivio offre la query vincolata
+  // per partecipante si usa quella — è la forma che le regole
+  // Firestore sanno verificare — altrimenti (archivio locale) si
+  // elenca e si filtra in memoria.
+  async function listGroupCallRecords(userId) {
+    const all = typeof store.listWhereArrayContains === 'function'
+      ? await store.listWhereArrayContains('calls', 'participantIds', String(userId))
+      : await store.list('calls');
+    return all.filter(call => groupCallIsMember(call, userId));
   }
 
   return {
@@ -122,7 +241,7 @@ export function createCallService(store) {
     async listCallsFor(userId) {
       const all = await store.list('calls');
       return all
-        .filter(call => callIsParticipant(call, userId))
+        .filter(call => callIsParticipant(call, userId) || groupCallIsMember(call, userId))
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     },
 
@@ -130,6 +249,117 @@ export function createCallService(store) {
     async incomingCallFor(userId) {
       const calls = await this.listCallsFor(userId);
       return calls.find(call => call.status === 'chiamata' && String(call.calleeId) === String(userId)) || null;
+    },
+
+    // --- Videochiamate di gruppo --------------------------------
+    // Crea una chiamata di gruppo: chi la avvia è dentro da
+    // subito (stato «in-corso»), gli altri membri la vedono come
+    // invito finché è aperta. Servono almeno altre due persone
+    // (tre in totale, chi avvia incluso): con una sola è la
+    // videochiamata uno-a-uno di sempre.
+    async startGroupCall(starter, members, anchor = {}) {
+      const starterId = String(starter?.id || '');
+      if (!starterId) return { ok: false, errors: ['Persona non valida per la videochiamata di gruppo.'] };
+      const chosen = [];
+      const seen = new Set([starterId]);
+      for (const member of Array.isArray(members) ? members : []) {
+        const id = String(member?.id || '');
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        chosen.push({ id, name: String(member?.name || '') });
+      }
+      if (chosen.length < 2) {
+        return { ok: false, errors: ['Per una videochiamata di gruppo scegli almeno due persone: con una sola è la videochiamata uno-a-uno.'] };
+      }
+      const id = newCallId();
+      const participantNames = { [starterId]: String(starter?.name || '') };
+      for (const member of chosen) participantNames[member.id] = member.name;
+      const record = {
+        id,
+        kind: 'gruppo',
+        callerId: starterId, callerName: String(starter?.name || ''),
+        calleeId: '', calleeName: '',
+        conversationId: String(anchor?.conversationId || ''),
+        groupName: String(anchor?.groupName || ''),
+        participantIds: [starterId, ...chosen.map(m => m.id)],
+        participantNames,
+        joinedIds: [starterId],
+        declinedIds: [],
+        channel: callChannelFor(id),
+        status: 'in-corso',
+        endReason: ''
+      };
+      const inserted = await store.insert('calls', record);
+      if (!inserted.ok) return inserted;
+      return { ok: true, errors: [], item: inserted.item };
+    },
+
+    async joinGroupCall(id, actorId) { return applyGroupTransition(id, 'entra', actorId); },
+    async leaveGroupCall(id, actorId) { return applyGroupTransition(id, 'esci', actorId); },
+    async declineGroupCall(id, actorId) { return applyGroupTransition(id, 'rifiuta', actorId); },
+    async closeGroupCall(id, actorId) { return applyGroupTransition(id, 'chiudi', actorId); },
+
+    // Aggiunge persone a una chiamata: se è una uno-a-uno in
+    // corso la TRASFORMA in chiamata di gruppo (i due restano
+    // dentro, i nuovi sono invitati); se è già di gruppo allarga
+    // i partecipanti. Solo chi è nella chiamata può aggiungere.
+    async addGroupMembers(id, actor, newMembers) {
+      const call = await store.getById('calls', id);
+      if (!call) return { ok: false, errors: ['Chiamata non trovata.'] };
+      const actorId = String(actor?.id || '');
+      const isParty = callIsParticipant(call, actorId) || groupCallIsMember(call, actorId);
+      if (!isParty) return { ok: false, errors: ['Solo chi è nella chiamata può aggiungere persone.'] };
+      if (call.status === 'chiusa') return { ok: false, errors: ['La chiamata è già chiusa.'] };
+      const fresh = [];
+      const seen = new Set(callIsGroup(call) ? groupCallMembers(call) : [String(call.callerId), String(call.calleeId)]);
+      for (const member of Array.isArray(newMembers) ? newMembers : []) {
+        const mid = String(member?.id || '');
+        if (!mid || seen.has(mid)) continue;
+        seen.add(mid);
+        fresh.push({ id: mid, name: String(member?.name || '') });
+      }
+      if (!fresh.length) return { ok: false, errors: ['Nessuna persona nuova da aggiungere: sono già tutte nella chiamata.'] };
+      if (!callIsGroup(call)) {
+        if (call.status !== 'in-corso') {
+          return { ok: false, errors: ['Puoi aggiungere persone solo a chiamata in corso: aspetta che l’altra persona risponda.'] };
+        }
+        const participantNames = {
+          [String(call.callerId)]: String(call.callerName || ''),
+          [String(call.calleeId)]: String(call.calleeName || '')
+        };
+        for (const member of fresh) participantNames[member.id] = member.name;
+        return store.update('calls', id, {
+          kind: 'gruppo',
+          participantIds: [String(call.callerId), String(call.calleeId), ...fresh.map(m => m.id)],
+          participantNames,
+          joinedIds: [String(call.callerId), String(call.calleeId)],
+          declinedIds: []
+        });
+      }
+      const participantNames = { ...(call.participantNames || {}) };
+      for (const member of fresh) participantNames[member.id] = member.name;
+      return store.update('calls', id, {
+        participantIds: [...groupCallMembers(call), ...fresh.map(m => m.id)],
+        participantNames,
+        declinedIds: groupCallDeclined(call).filter(d => !fresh.some(m => m.id === d))
+      });
+    },
+
+    async listGroupCallsFor(userId) {
+      const calls = await listGroupCallRecords(userId);
+      return calls.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    },
+
+    // La chiamata di gruppo aperta più recente in cui questo
+    // utente è membro ma non è ancora dentro e non ha detto
+    // «non ora»: è l'invito da mostrargli (solo con l'app aperta,
+    // come per le uno-a-uno).
+    async incomingGroupCallFor(userId) {
+      const calls = await this.listGroupCallsFor(userId);
+      const me = String(userId);
+      return calls.find(call => call.status !== 'chiusa'
+        && !groupCallJoined(call).includes(me)
+        && !groupCallDeclined(call).includes(me)) || null;
     }
   };
 }

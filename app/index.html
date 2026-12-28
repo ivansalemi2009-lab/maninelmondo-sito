@@ -276,19 +276,45 @@
     </div>
   </div>
 
-  <div id="call-screen" class="call-overlay" hidden>
+  <div id="group-call-overlay" class="call-overlay" hidden>
     <div class="card call-card">
-      <h3 id="call-title">Videochiamata</h3>
-      <p id="call-status" class="muted" role="status"></p>
-      <div class="call-videos">
-        <div id="call-remote" class="call-remote"><span class="muted">Video dell'altra persona…</span></div>
-        <div id="call-local" class="call-local"></div>
-      </div>
-      <p id="call-note" class="muted" role="alert"></p>
+      <p class="call-icon" aria-hidden="true">👥</p>
+      <h3 id="group-call-title">Videochiamata di gruppo in corso</h3>
+      <p id="group-call-text" class="muted"></p>
       <div class="actions call-actions">
+        <button class="primary arcade-big-btn" type="button" id="group-call-join">✅ Entra nella videochiamata di gruppo</button>
+        <button class="secondary arcade-big-btn" type="button" id="group-call-decline">❌ Non ora</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="call-screen" class="call-screen" hidden>
+    <div class="call-stage">
+      <div id="call-remote" class="call-remote"><span class="muted">Video dell'altra persona…</span></div>
+      <div id="call-grid" class="call-grid" hidden></div>
+      <div class="call-topbar">
+        <h3 id="call-title">Videochiamata</h3>
+        <p id="call-status" role="status"></p>
+      </div>
+      <div id="call-local" class="call-local"></div>
+      <p id="call-note" role="alert"></p>
+      <div class="call-actions-bar">
         <button class="secondary" type="button" id="call-mute">🔇 Spegni il microfono</button>
         <button class="secondary" type="button" id="call-camera">📷 Spegni la camera</button>
+        <button class="secondary" type="button" id="call-add" hidden>➕ Aggiungi persone</button>
         <button class="primary" type="button" id="call-end">📞 Chiudi la chiamata</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="people-picker-overlay" class="call-overlay" hidden>
+    <div class="card call-card">
+      <h3 id="people-picker-title">Scegli le persone</h3>
+      <p id="people-picker-note" class="muted"></p>
+      <div id="people-picker-list" class="people-picker-list"></div>
+      <div class="actions call-actions">
+        <button class="primary arcade-big-btn" type="button" id="people-picker-confirm">Conferma</button>
+        <button class="secondary arcade-big-btn" type="button" id="people-picker-cancel">Annulla</button>
       </div>
     </div>
   </div>

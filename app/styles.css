@@ -257,9 +257,34 @@ body.auth-locked .bottom-nav{display:none}
 .call-card{max-width:520px;width:100%;text-align:center}
 .call-icon{font-size:44px;margin:0}
 .call-actions{display:grid;gap:8px}
-.call-videos{position:relative;border-radius:16px;overflow:hidden;background:#0d1b29;min-height:260px;margin:10px 0}
-.call-remote{position:absolute;inset:0;display:grid;place-items:center;color:#cfe3f5}
-.call-local{position:absolute;right:10px;bottom:10px;width:32%;max-width:150px;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#274b66;border:2px solid #fff}
+/* Schermata di chiamata A TUTTO SCHERMO (richiesta di Ivan,
+   2026-12-28): il video dell'altra persona occupa tutto lo
+   schermo bordo a bordo; la propria anteprima resta piccola in
+   un angolo; titolo/stato e pulsanti stanno SOPRA il video,
+   sempre visibili. Vale per la uno-a-uno e per il gruppo (dove
+   al posto del singolo video remoto c'è la griglia). */
+.call-screen{position:fixed;inset:0;background:#000;z-index:60}
+.call-screen[hidden]{display:none}
+.call-stage{position:absolute;inset:0;background:#000}
+.call-remote{position:absolute;inset:0;display:grid;place-items:center;color:#cfe3f5;background:#0d1b29}
+.call-remote[hidden]{display:none}
+.call-remote>div,.call-remote video,.call-grid-cell>div,.call-grid-cell video{width:100%!important;height:100%!important;object-fit:cover}
+.call-topbar{position:absolute;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top)) 16px 26px;background:linear-gradient(rgba(0,0,0,.62),transparent);color:#fff;text-align:center;z-index:3}
+.call-topbar h3{margin:0;color:#fff}
+.call-topbar p{margin:4px 0 0;color:#e6f0fa}
+.call-local{position:absolute;right:12px;bottom:196px;width:30%;max-width:140px;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#274b66;border:2px solid #fff;z-index:3}
+.call-local>div,.call-local video{width:100%!important;height:100%!important;object-fit:cover}
+#call-note{position:absolute;left:16px;right:16px;bottom:188px;margin:0;text-align:center;color:#ffd9d9;text-shadow:0 1px 3px rgba(0,0,0,.8);z-index:3}
+#call-note:empty{display:none}
+.call-actions-bar{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.72));z-index:3}
+.call-actions-bar button{flex:1 1 40%;max-width:240px;padding:14px 10px;font-size:16px;border-radius:14px}
+.call-grid{position:absolute;inset:0;display:grid;gap:4px;padding:4px;background:#000;z-index:1}
+.call-grid[hidden]{display:none}
+.call-grid-cell{position:relative;border-radius:10px;overflow:hidden;background:#12283d;display:grid;place-items:center;color:#cfe3f5;min-height:0}
+.call-grid-name{position:absolute;left:8px;bottom:6px;color:#fff;font-size:13px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.9);z-index:2}
+.people-picker-list{display:grid;gap:8px;text-align:left;max-height:46vh;overflow:auto;margin:10px 0}
+.people-picker-list label{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border,#c9d6e2);border-radius:12px;font-size:16px}
+.people-picker-list input{width:22px;height:22px;flex:none}
 
 /* Mani nel Mondo Shop (blocco E): vetrina e aste in diretta. */
 .shop-showcase { border: 2px solid var(--hatch-widget-accent, #b3541e); }

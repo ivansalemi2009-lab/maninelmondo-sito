@@ -441,25 +441,56 @@ export function validateChatMessage(input) {
   return errors;
 }
 
-// Videochiamata uno-a-uno (release 1.3.0): chiamante e chiamato
-// diversi, canale dedicato, stato tra quelli previsti; da chiusa
-// il motivo è obbligatorio e tra quelli previsti.
+// Videochiamate (release 1.3.0 uno-a-uno; videochiamate di
+// gruppo aggiunte dopo, su richiesta di Ivan): due forme di
+// record nella stessa collezione «calls».
+// - «singolo» (o kind assente): chiamante e chiamato diversi,
+//   canale dedicato, stato tra quelli previsti; da chiusa il
+//   motivo è obbligatorio e tra quelli previsti.
+// - «gruppo»: chi crea è il chiamante; i partecipanti sono in
+//   «participantIds» (almeno 3 persone diverse, creatore incluso);
+//   «calleeId» resta vuoto oppure è uno dei partecipanti (nelle
+//   chiamate nate uno-a-uno e poi allargate); «joinedIds» (chi è
+//   dentro in questo momento) e «declinedIds» (chi ha detto «non
+//   ora») sono sottoinsiemi dei partecipanti.
 export const CALL_STATUSES = ['chiamata', 'in-corso', 'chiusa'];
 export const CALL_END_REASONS = ['rifiutata', 'nessuna-risposta', 'terminata', 'annullata'];
+export const CALL_KINDS = ['singolo', 'gruppo'];
 export function validateCall(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
+  const kind = String(data.kind || 'singolo');
+  if (!CALL_KINDS.includes(kind)) errors.push('Tipo di chiamata non valido.');
   novitaRequired(data, 'callerId', 'Manca chi chiama.', errors);
-  novitaRequired(data, 'calleeId', 'Manca chi riceve la chiamata.', errors);
-  if (data.callerId && data.calleeId && String(data.callerId) === String(data.calleeId)) {
-    errors.push('Non puoi videochiamare te stesso.');
-  }
   novitaRequired(data, 'channel', 'Manca il canale della chiamata.', errors);
   if (String(data.channel ?? '').length > 120) errors.push('Nome del canale troppo lungo.');
   const status = String(data.status || '');
   if (!CALL_STATUSES.includes(status)) errors.push('Stato della chiamata non valido.');
   if (status === 'chiusa' && !CALL_END_REASONS.includes(String(data.endReason || ''))) {
     errors.push('Motivo di chiusura della chiamata non valido.');
+  }
+  if (kind === 'gruppo') {
+    const ids = Array.isArray(data.participantIds) ? data.participantIds.map(String) : [];
+    if (ids.length < 3 || ids.some(p => !p.trim()) || new Set(ids).size !== ids.length) {
+      errors.push('La videochiamata di gruppo deve avere almeno tre partecipanti diversi.');
+    } else if (data.callerId && !ids.includes(String(data.callerId))) {
+      errors.push('Chi crea la videochiamata di gruppo deve essere tra i partecipanti.');
+    }
+    if (data.calleeId && !ids.includes(String(data.calleeId))) {
+      errors.push('Chi riceve la chiamata deve essere tra i partecipanti del gruppo.');
+    }
+    for (const field of ['joinedIds', 'declinedIds']) {
+      if (data[field] === undefined) continue;
+      const sub = Array.isArray(data[field]) ? data[field].map(String) : null;
+      if (!sub || sub.some(p => !ids.includes(p))) {
+        errors.push(`Elenco «${field}» della chiamata di gruppo non valido.`);
+      }
+    }
+    return errors;
+  }
+  novitaRequired(data, 'calleeId', 'Manca chi riceve la chiamata.', errors);
+  if (data.callerId && data.calleeId && String(data.callerId) === String(data.calleeId)) {
+    errors.push('Non puoi videochiamare te stesso.');
   }
   return errors;
 }

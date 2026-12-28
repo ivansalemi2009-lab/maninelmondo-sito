@@ -10,7 +10,7 @@ import { ATTREZZI_BANK, ATTREZZO_QUIZ_BANK, FASI_BANK, GAME_DEFS, NOVITA_FEATURE
 import { ARCADE_DANGERS, aimStop, aimTick, arcadeMoveBasket, arcadeSecondsLeft, arcadeStep, balancePush, balanceSecondsLeft, balanceTick, conveyorTap, conveyorTick, countAnswer, countTick, createAimGame, createArcadeGame, createBalanceGame, createConveyorGame, createCountGame, createDodgeGame, createFlashGame, createGoNoGoGame, createHuntGame, createIntruderGame, createMatchGame, createMissingPhaseGame, createPairsGame, createPathGame, createPopGame, createReflexGame, createSafetyDashGame, createSequenceGame, createSortGame, createStackGame, createTimedMemoryGame, createWheelGame, createWordGame, dodgeStep, flashTap, flashTick, gngCurrent, gngTap, gngTick, huntSecondsLeft, huntTap, huntTick, intruderTap, intruderTick, matchAnswer, matchTick, missingPhaseAnswer, missingPhaseTick, pairsSelect, pairsTick, pathTap, pathTick, phasesSecondsLeft, phasesTap, phasesTick, popSecondsLeft, popTap, popTick, reflexTap, reflexTick, safetyDashAnswer, safetyDashTick, sequenceTap, sequenceToShow, sortChoose, sortSecondsLeft, sortTick, stackDrop, stackTick, timedMemoryClose, timedMemoryFlip, timedMemoryTick, wheelStop, wheelTick, wordAnswer, wordTick } from './arcade.js';
 import { AI_SERVER_BASE, AI_VIDEO_KINDS, AI_VIDEO_LEVELS, aiLevelById, aiPrice, createAiVideoService } from './ai-video.js';
 import { chatOtherParticipant, chatTotalUnread, chatUnreadFor, createChatService } from './chat.js';
-import { CALL_RING_TIMEOUT_MS, callEndReasonText, callOtherParty, createCallService } from './calls.js';
+import { CALL_RING_TIMEOUT_MS, callEndReasonText, callIsGroup, callOtherParty, createCallService, groupCallJoined, groupCallMembers, groupCallName, groupGridLayout } from './calls.js';
 import { AUCTION_DURATIONS_SEC, auctionCurrentPriceCents, auctionMinNextBidCents, auctionSummaryText, auctionTimeLeftMs, createShopService, formatEuroCents, isSellerProfile, shopTotalCents } from './shop.js';
 import { canSellerAcceptPayments, createPaymentsService, orderIsExpired, orderTotalCents } from './payments.js';
 import { TRADE_GAME_FAMILIES, tradeGameFamily, tradeGameProfile } from './giochi-mestieri.js';
@@ -1064,13 +1064,20 @@ async function renderAll() {
 // aggiunte da Ivan): chat uno-a-uno in tempo reale via Firestore
 // (la conversazione aperta si ricarica da sola ogni pochi secondi)
 // e videochiamate sullo stesso motore Agora delle dirette, con
-// flusso di chiamata nella collezione «calls». Guide e pulsanti
-// dicono sempre l'azione per esteso; gli stati vuoti spiegano il
-// primo passo. LIMITE DICHIARATO IN APP: senza notifiche push la
-// chiamata suona solo se chi riceve ha l'app aperta.
+// flusso di chiamata nella collezione «calls». La schermata di
+// chiamata è A TUTTO SCHERMO (video remoto bordo a bordo, propria
+// anteprima piccola in un angolo, pulsanti sopra il video) e
+// esistono anche le VIDEOCHIAMATE DI GRUPPO: si avviano da
+// Messaggi o da una conversazione, si allargano da una chiamata
+// in corso («Aggiungi persone») e mostrano i partecipanti in
+// griglia; ognuno entra/esce da solo e la chiamata finisce
+// quando escono tutti. Guide e pulsanti dicono sempre l'azione
+// per esteso; gli stati vuoti spiegano il primo passo. LIMITE
+// DICHIARATO IN APP: senza notifiche push la chiamata suona solo
+// se chi riceve ha l'app aperta.
 // ------------------------------------------------------------------
 const messagesUi = { openId: null, timer: null };
-const callUi = { callId: null, provider: null, muted: false, cameraOff: false, timer: null, joined: false, incomingId: null };
+const callUi = { callId: null, provider: null, muted: false, cameraOff: false, timer: null, joined: false, incomingId: null, mode: 'singolo', groupIncomingId: null, gridUids: new Set(), providerUnsubs: [], currentNames: {} };
 let presenceTimer = null;
 
 function stopMessagesPolling() {
@@ -1098,11 +1105,13 @@ async function renderMessages() {
   stopMessagesPolling();
   let conversations = [];
   try { conversations = await chatService.listConversationsFor(me.id); } catch { conversations = []; }
+  const groupCard = `<div class="card"><strong>👥 Videochiamata di gruppo</strong><p class="muted">Parla in video con più persone insieme, in una griglia: scegli almeno due persone dalle tue conversazioni. Ognuno può entrare e uscire quando vuole; la chiamata finisce quando escono tutti. Senza notifiche push, gli altri la vedono solo se hanno l'app aperta.</p><div class="actions"><button class="primary" type="button" data-group-call-start>📹 Avvia una videochiamata di gruppo</button></div></div>`;
   if (!conversations.length) {
-    root.innerHTML = '<div class="card"><strong>Nessuna conversazione ancora.</strong><p class="muted">Primo passo: vai su «Persone» o sulla mappa dei mestieri e tocca «✉️ Scrivi» vicino al nome di una persona.</p></div>';
+    root.innerHTML = groupCard + '<div class="card"><strong>Nessuna conversazione ancora.</strong><p class="muted">Primo passo: vai su «Persone» o sulla mappa dei mestieri e tocca «✉️ Scrivi» vicino al nome di una persona.</p></div>';
+    bindGroupCallStart(root, []);
     return;
   }
-  root.innerHTML = `<div class="catalog-list">${conversations.map(conv => {
+  root.innerHTML = groupCard + `<div class="catalog-list">${conversations.map(conv => {
     const otherId = chatOtherParticipant(conv, me.id);
     const otherName = (conv.names && conv.names[otherId]) || 'Persona';
     const unread = chatUnreadFor(conv, me.id);
@@ -1112,6 +1121,89 @@ async function renderMessages() {
     messagesUi.openId = btn.dataset.convOpen;
     renderMessages();
   }));
+  bindGroupCallStart(root, conversations);
+}
+
+// Persone distinte con cui ho una conversazione: sono le persone
+// che posso invitare in una videochiamata di gruppo.
+function peopleFromConversations(conversations, meId) {
+  const people = new Map();
+  for (const conv of conversations || []) {
+    for (const pid of Array.isArray(conv.participants) ? conv.participants : []) {
+      const id = String(pid);
+      if (id === String(meId) || people.has(id)) continue;
+      people.set(id, { id, name: (conv.names && conv.names[id]) || 'Persona' });
+    }
+  }
+  return [...people.values()];
+}
+
+function bindGroupCallStart(root, conversations) {
+  const btn = root.querySelector('[data-group-call-start]');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const me = novitaMe();
+    const people = peopleFromConversations(conversations, me.id);
+    const chosen = await pickPeople({
+      title: 'Videochiamata di gruppo: chi inviti?',
+      note: 'Scegli almeno due persone. Entreranno dalla loro app, se ce l’hanno aperta.',
+      people, preselectedIds: [], minSelected: 2
+    });
+    if (!chosen) return;
+    if (callUi.callId) { toast('Hai già una chiamata aperta: chiudila prima di iniziarne un’altra.'); return; }
+    const result = await callService.startGroupCall(me, chosen, {}).catch(() => ({ ok: false, errors: ['Non sono riuscito ad avviare la videochiamata di gruppo: controlla la connessione e riprova.'] }));
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    openCallScreen(result.item, 'caller');
+  });
+}
+
+// Selettore persone condiviso (avvio gruppo e «aggiungi persone»
+// a chiamata in corso): mostra le caselle, risolve con le persone
+// scelte oppure null se si annulla. Mai un pannello muto: con
+// l'elenco vuoto spiega il primo passo.
+let peoplePickerResolve = null;
+function pickPeople({ title, note, people, preselectedIds = [], minSelected = 1 }) {
+  const overlay = $('#people-picker-overlay');
+  if (!overlay) return Promise.resolve(null);
+  if (peoplePickerResolve) peoplePickerResolve(null);
+  const titleEl = $('#people-picker-title');
+  if (titleEl) titleEl.textContent = title;
+  const noteEl = $('#people-picker-note');
+  if (noteEl) noteEl.textContent = note || '';
+  const list = $('#people-picker-list');
+  if (list) {
+    list.innerHTML = people.length
+      ? people.map(p => `<label><input type="checkbox" value="${escapeHtml(p.id)}" ${preselectedIds.map(String).includes(String(p.id)) ? 'checked' : ''}><span>${escapeHtml(p.name)}</span></label>`).join('')
+      : '<p class="muted">Non hai ancora conversazioni con nessuno: prima vai su «Persone» e tocca «✉️ Scrivi» vicino a un nome, poi potrai invitare quella persona qui.</p>';
+  }
+  const confirmBtn = $('#people-picker-confirm');
+  if (confirmBtn) {
+    confirmBtn.textContent = minSelected > 1 ? `Conferma (almeno ${minSelected} persone)` : 'Conferma le persone scelte';
+    confirmBtn.dataset.min = String(minSelected);
+  }
+  overlay.hidden = false;
+  return new Promise(resolve => { peoplePickerResolve = resolve; });
+}
+function closePeoplePicker(value) {
+  const overlay = $('#people-picker-overlay');
+  if (overlay) overlay.hidden = true;
+  const resolve = peoplePickerResolve;
+  peoplePickerResolve = null;
+  if (resolve) resolve(value);
+}
+function confirmPeoplePicker() {
+  const list = $('#people-picker-list');
+  if (!list) { closePeoplePicker(null); return; }
+  const checked = [...list.querySelectorAll('input[type="checkbox"]:checked')];
+  const min = Number($('#people-picker-confirm')?.dataset.min || 0);
+  if (checked.length < min) { toast(`Scegli almeno ${min} persone per continuare.`); return; }
+  const byId = new Map();
+  list.querySelectorAll('label').forEach(label => {
+    const input = label.querySelector('input[type="checkbox"]');
+    const name = label.querySelector('span')?.textContent || 'Persona';
+    if (input) byId.set(String(input.value), name);
+  });
+  closePeoplePicker(checked.map(input => ({ id: String(input.value), name: byId.get(String(input.value)) || 'Persona' })));
 }
 
 async function renderConversationThread(root, me) {
@@ -1127,6 +1219,7 @@ async function renderConversationThread(root, me) {
       <div class="actions">
         <button class="secondary" type="button" data-conv-back>⬅ Torna a tutte le conversazioni</button>
         <button class="primary" type="button" data-call-start>📹 Videochiama ${escapeHtml(otherName)}</button>
+        <button class="secondary" type="button" data-group-call-thread>👥 Videochiamata di gruppo con ${escapeHtml(otherName)} e altri</button>
       </div>
       <h3>Conversazione con ${escapeHtml(otherName)}</h3>
       <div class="chat-messages" data-chat-messages>
@@ -1142,6 +1235,20 @@ async function renderConversationThread(root, me) {
     </div>`;
   root.querySelector('[data-conv-back]').addEventListener('click', () => { messagesUi.openId = null; stopMessagesPolling(); renderMessages(); });
   root.querySelector('[data-call-start]').addEventListener('click', () => startVideoCall({ id: otherId, name: otherName }));
+  root.querySelector('[data-group-call-thread]')?.addEventListener('click', async () => {
+    if (callUi.callId) { toast('Hai già una chiamata aperta: chiudila prima di iniziarne un’altra.'); return; }
+    const conversations = await chatService.listConversationsFor(me.id).catch(() => []);
+    const people = peopleFromConversations(conversations, me.id);
+    const chosen = await pickPeople({
+      title: 'Videochiamata di gruppo: chi inviti?',
+      note: `${otherName} è già selezionato: scegli almeno un’altra persona. Gli invitati entrano dalla loro app, se ce l’hanno aperta.`,
+      people, preselectedIds: [otherId], minSelected: 2
+    });
+    if (!chosen) return;
+    const result = await callService.startGroupCall(me, chosen, { conversationId: conv.id }).catch(() => ({ ok: false, errors: ['Non sono riuscito ad avviare la videochiamata di gruppo: controlla la connessione e riprova.'] }));
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    openCallScreen(result.item, 'caller');
+  });
   const form = root.querySelector('#chat-form');
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -1215,18 +1322,61 @@ function openCallScreen(call, role) {
   callUi.cameraOff = false;
   const screen = $('#call-screen');
   if (screen) screen.hidden = false;
-  const other = callOtherParty(call, novitaMe().id);
-  const title = $('#call-title');
-  if (title) title.textContent = `Videochiamata con ${other?.name || 'la persona'}`;
   const muteBtn = $('#call-mute');
   if (muteBtn) muteBtn.textContent = '🔇 Spegni il microfono';
   const camBtn = $('#call-camera');
   if (camBtn) camBtn.textContent = '📷 Spegni la camera';
-  setCallStatus(role === 'caller'
-    ? `Chiamata a ${other?.name || 'la persona'}… in attesa di risposta.`
-    : `In collegamento con ${other?.name || 'la persona'}…`);
-  setCallNote('Senza notifiche push, la chiamata suona solo se l’altra persona ha l’app aperta in questo momento.');
+  applyCallScreenMode(call);
+  if (callIsGroup(call)) {
+    setCallNote('Videochiamata di gruppo: puoi uscire quando vuoi, la chiamata resta aperta per gli altri e finisce quando escono tutti. Senza notifiche push, gli invitati la vedono solo con l’app aperta.');
+  } else {
+    const other = callOtherParty(call, novitaMe().id);
+    setCallStatus(role === 'caller'
+      ? `Chiamata a ${other?.name || 'la persona'}… in attesa di risposta.`
+      : `In collegamento con ${other?.name || 'la persona'}…`);
+    setCallNote('Senza notifiche push, la chiamata suona solo se l’altra persona ha l’app aperta in questo momento.');
+  }
   startCallPolling();
+}
+
+// Imposta la schermata in base al tipo di chiamata: uno-a-uno =
+// video remoto a tutto schermo; gruppo = griglia dei partecipanti
+// e pulsante «Esci» (uscire non chiude la chiamata agli altri).
+// Si richiama anche quando una uno-a-uno diventa di gruppo.
+function applyCallScreenMode(call) {
+  const me = novitaMe();
+  callUi.mode = callIsGroup(call) ? 'gruppo' : 'singolo';
+  if (callIsGroup(call)) callUi.currentNames = call.participantNames || {};
+  const isGroup = callUi.mode === 'gruppo';
+  const remote = $('#call-remote');
+  if (remote) remote.hidden = isGroup;
+  const grid = $('#call-grid');
+  if (grid) grid.hidden = !isGroup;
+  const addBtn = $('#call-add');
+  if (addBtn) addBtn.hidden = false;
+  const endBtn = $('#call-end');
+  if (endBtn) endBtn.textContent = isGroup ? '🚪 Esci dalla videochiamata di gruppo' : '📞 Chiudi la chiamata';
+  const title = $('#call-title');
+  if (title) {
+    if (isGroup) {
+      const total = groupCallMembers(call).length;
+      title.textContent = `Videochiamata di gruppo · ${total} persone invitate`;
+    } else {
+      const other = callOtherParty(call, me.id);
+      title.textContent = `Videochiamata con ${other?.name || 'la persona'}`;
+    }
+  }
+  if (isGroup) refreshGroupStatus(call);
+}
+
+// Testo di stato del gruppo: chi è dentro in questo momento.
+function refreshGroupStatus(call) {
+  const me = novitaMe();
+  const joined = groupCallJoined(call);
+  const names = joined.map(id => groupCallName(call, id) || 'Persona');
+  setCallStatus(joined.length <= 1
+    ? 'Sei dentro: in attesa che gli altri entrino nella videochiamata di gruppo…'
+    : `In videochiamata di gruppo: ${names.length} persone dentro (${names.join(', ')}).`);
 }
 
 function startCallPolling() {
@@ -1243,11 +1393,18 @@ async function pollCallState() {
   const me = novitaMe();
   const call = await callService.getCall(callUi.callId).catch(() => null);
   if (!call) return;
+  if (callIsGroup(call) && callUi.mode !== 'gruppo') {
+    // Una uno-a-uno è stata allargata a gruppo mentre ero dentro:
+    // la schermata passa alla griglia e i video si spostano lì.
+    applyCallScreenMode(call);
+    if (callUi.joined) syncGridFromSession(call);
+  }
   if (call.status === 'in-corso' && !callUi.joined) {
     callUi.joined = true;
-    setCallStatus('Risposta ricevuta: collegamento video in corso…');
+    if (!callIsGroup(call)) setCallStatus('Risposta ricevuta: collegamento video in corso…');
     joinCallMedia(call);
   }
+  if (callIsGroup(call) && call.status !== 'chiusa') refreshGroupStatus(call);
   if (call.status === 'chiamata' && String(call.callerId) === String(me.id)) {
     const started = Date.parse(call.createdAt || '') || Date.now();
     if (Date.now() - started >= CALL_RING_TIMEOUT_MS) {
@@ -1263,33 +1420,119 @@ async function pollCallState() {
     stopCallPolling();
     await leaveCallMedia();
     setCallStatus(callEndReasonText(call.endReason));
-    setCallNote('La chiamata è finita: tocca «Chiudi la chiamata» per tornare all’app.');
+    setCallNote('La chiamata è finita: tocca il pulsante qui sotto per tornare all’app.');
   }
 }
 
 async function joinCallMedia(call) {
   const me = novitaMe();
   try {
-    if (!callUi.provider) callUi.provider = createAgoraStreamingProvider();
-    const result = await callUi.provider.start({ id: call.channel }, { uid: me.id, localElement: $('#call-local'), remoteElement: $('#call-remote') });
+    if (!callUi.provider) {
+      callUi.provider = createAgoraStreamingProvider();
+      attachCallGridHandlers(callUi.provider);
+    }
+    const isGroup = callIsGroup(call);
+    // Nel gruppo NON si passa l'elemento remoto singolo: ogni
+    // persona va nella sua cella della griglia (gestori sotto).
+    const result = await callUi.provider.start({ id: call.channel }, isGroup
+      ? { uid: me.id, localElement: $('#call-local') }
+      : { uid: me.id, localElement: $('#call-local'), remoteElement: $('#call-remote') });
     if (result && result.mode === 'agora') {
-      setCallStatus('Siete in videochiamata: video e audio sono collegati.');
+      if (isGroup) { refreshGroupStatus(call); syncGridFromSession(call); } else { setCallStatus('Siete in videochiamata: video e audio sono collegati.'); }
       setCallNote('');
     } else {
       setCallStatus('Chiamata aperta, ma il video non è partito in questo ambiente.');
-      setCallNote(`Motivo tecnico: ${result?.fallback || 'video-non-disponibile'}. La chiamata risulta aperta per entrambi: potete chiuderla con il pulsante qui sotto.`);
+      setCallNote(`Motivo tecnico: ${result?.fallback || 'video-non-disponibile'}. La chiamata risulta aperta: potete chiuderla con il pulsante qui sotto.`);
     }
   } catch {
     setCallStatus('Chiamata aperta, ma il video non è partito in questo ambiente.');
-    setCallNote('Motivo tecnico: errore di collegamento video. La chiamata risulta aperta per entrambi.');
+    setCallNote('Motivo tecnico: errore di collegamento video. La chiamata risulta aperta.');
+  }
+}
+
+// --- Griglia della videochiamata di gruppo -----------------------
+// Ogni persona remota ha la sua cella con il nome; la disposizione
+// (colonne × righe) la decide groupGridLayout in calls.js.
+function attachCallGridHandlers(provider) {
+  callUi.providerUnsubs.push(provider.on('user-published', ({ user, mediaType }) => {
+    if (callUi.mode !== 'gruppo' || mediaType !== 'video' || !user) return;
+    const cell = ensureGridCell(user.uid);
+    if (cell && user.videoTrack) { try { user.videoTrack.play(cell); } catch { /* cella non pronta */ } }
+  }));
+  callUi.providerUnsubs.push(provider.on('user-left', ({ user }) => {
+    if (callUi.mode !== 'gruppo' || !user) return;
+    removeGridCell(user.uid);
+  }));
+}
+
+function gridNameFor(uid) {
+  return groupCallName({ participantNames: callUi.currentNames || {} }, uid) || 'Persona';
+}
+
+function ensureGridCell(uid) {
+  const grid = $('#call-grid');
+  if (!grid || uid === undefined || uid === null) return null;
+  const key = String(uid);
+  let cell = grid.querySelector(`[data-grid-uid="${CSS.escape(key)}"]`);
+  if (!cell) {
+    cell = document.createElement('div');
+    cell.className = 'call-grid-cell';
+    cell.dataset.gridUid = key;
+    const label = document.createElement('span');
+    label.className = 'call-grid-name';
+    label.textContent = gridNameFor(key);
+    cell.appendChild(label);
+    grid.appendChild(cell);
+    callUi.gridUids.add(key);
+    layoutGrid();
+  }
+  return cell;
+}
+
+function removeGridCell(uid) {
+  const grid = $('#call-grid');
+  if (!grid) return;
+  const key = String(uid);
+  grid.querySelector(`[data-grid-uid="${CSS.escape(key)}"]`)?.remove();
+  callUi.gridUids.delete(key);
+  layoutGrid();
+}
+
+function layoutGrid() {
+  const grid = $('#call-grid');
+  if (!grid) return;
+  const { columns, rows } = groupGridLayout(Math.max(1, callUi.gridUids.size));
+  grid.style.gridTemplateColumns = `repeat(${columns}, 1fr)`;
+  grid.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+}
+
+function clearGrid() {
+  const grid = $('#call-grid');
+  if (grid) grid.innerHTML = '';
+  callUi.gridUids = new Set();
+}
+
+// Dopo l'ingresso (o dopo che una uno-a-uno è diventata gruppo)
+// allinea la griglia alle persone già nel canale Agora.
+function syncGridFromSession(call) {
+  if (call) callUi.currentNames = call.participantNames || {};
+  const session = callUi.provider?.getSession?.();
+  if (!session) return;
+  for (const user of session.remoteUsers || []) {
+    if (!user) continue;
+    const cell = ensureGridCell(user.uid);
+    if (cell && user.videoTrack) { try { user.videoTrack.play(cell); } catch { /* già in riproduzione */ } }
   }
 }
 
 async function leaveCallMedia() {
+  for (const unsub of callUi.providerUnsubs) { try { unsub(); } catch { /* già tolto */ } }
+  callUi.providerUnsubs = [];
   if (callUi.provider) {
     try { await callUi.provider.stop(); } catch { /* già uscito */ }
     callUi.provider = null;
   }
+  clearGrid();
   callUi.joined = false;
 }
 
@@ -1297,6 +1540,8 @@ async function closeCallScreen() {
   stopCallPolling();
   await leaveCallMedia();
   callUi.callId = null;
+  callUi.mode = 'singolo';
+  callUi.currentNames = {};
   const screen = $('#call-screen');
   if (screen) screen.hidden = true;
 }
@@ -1305,10 +1550,46 @@ async function endCallFromScreen() {
   const me = novitaMe();
   if (callUi.callId) {
     const call = await callService.getCall(callUi.callId).catch(() => null);
-    if (call && call.status !== 'chiusa') await callService.endCall(callUi.callId, me.id).catch(() => {});
+    if (call && call.status !== 'chiusa') {
+      if (callIsGroup(call)) {
+        // Nel gruppo il pulsante è «Esci»: esco io soltanto, la
+        // chiamata resta aperta per le altre persone.
+        await callService.leaveGroupCall(callUi.callId, me.id).catch(() => {});
+        await closeCallScreen();
+        toast('Sei uscito dalla videochiamata di gruppo: per gli altri resta aperta.');
+        return;
+      }
+      await callService.endCall(callUi.callId, me.id).catch(() => {});
+    }
   }
   await closeCallScreen();
   toast('Chiamata chiusa.');
+}
+
+// «➕ Aggiungi persone» a chiamata in corso: su una uno-a-uno la
+// trasforma in videochiamata di gruppo, su un gruppo lo allarga.
+// Gli aggiunti vedono l'invito con l'app aperta.
+async function addPeopleToCall() {
+  const me = novitaMe();
+  if (!callUi.callId) return;
+  const call = await callService.getCall(callUi.callId).catch(() => null);
+  if (!call || call.status === 'chiusa') { toast('La chiamata è già chiusa.'); return; }
+  const alreadyIn = callIsGroup(call)
+    ? groupCallMembers(call)
+    : [String(call.callerId), String(call.calleeId)];
+  const conversations = await chatService.listConversationsFor(me.id).catch(() => []);
+  const people = peopleFromConversations(conversations, me.id).filter(p => !alreadyIn.includes(String(p.id)));
+  const chosen = await pickPeople({
+    title: 'Aggiungi persone alla chiamata',
+    note: 'Le persone scelte vedranno l’invito a entrare, se hanno l’app aperta.',
+    people, preselectedIds: [], minSelected: 1
+  });
+  if (!chosen) return;
+  const result = await callService.addGroupMembers(call.id, me, chosen).catch(() => ({ ok: false, errors: ['Non sono riuscito ad aggiungere le persone: controlla la connessione e riprova.'] }));
+  if (!result.ok) { toast(result.errors.join(' ')); return; }
+  applyCallScreenMode(result.item);
+  if (callUi.joined) syncGridFromSession(result.item);
+  toast(`Ho invitato ${chosen.map(p => p.name).join(', ')}: la chiamata ora è di gruppo.`);
 }
 
 async function toggleCallMute() {
@@ -1342,19 +1623,64 @@ async function checkIncomingCalls() {
     if (!current || current.status !== 'chiamata') hideIncomingCall();
     return;
   }
-  if (callUi.callId) return;
-  const incoming = await callService.incomingCallFor(me.id).catch(() => null);
-  if (!incoming) return;
-  const started = Date.parse(incoming.createdAt || '') || Date.now();
-  if (Date.now() - started >= CALL_RING_TIMEOUT_MS) {
-    await callService.expireCall(incoming.id, me.id).catch(() => {});
+  if (callUi.groupIncomingId) {
+    const current = await callService.getCall(callUi.groupIncomingId).catch(() => null);
+    if (!current || current.status === 'chiusa'
+      || groupCallJoined(current).includes(String(me.id))
+      || !current.participantIds?.map(String).includes(String(me.id))) hideGroupCallInvite();
     return;
   }
-  callUi.incomingId = incoming.id;
-  const text = $('#incoming-call-text');
-  if (text) text.textContent = `${incoming.callerName || 'Una persona'} ti sta videochiamando. Tocca «Accetta la videochiamata» per rispondere con video e audio, oppure «Rifiuta la videochiamata».`;
-  const overlay = $('#incoming-call-overlay');
+  if (callUi.callId) return;
+  const incoming = await callService.incomingCallFor(me.id).catch(() => null);
+  if (incoming) {
+    const started = Date.parse(incoming.createdAt || '') || Date.now();
+    if (Date.now() - started >= CALL_RING_TIMEOUT_MS) {
+      await callService.expireCall(incoming.id, me.id).catch(() => {});
+      return;
+    }
+    callUi.incomingId = incoming.id;
+    const text = $('#incoming-call-text');
+    if (text) text.textContent = `${incoming.callerName || 'Una persona'} ti sta videochiamando. Tocca «Accetta la videochiamata» per rispondere con video e audio, oppure «Rifiuta la videochiamata».`;
+    const overlay = $('#incoming-call-overlay');
+    if (overlay) overlay.hidden = false;
+    return;
+  }
+  // Invito a una videochiamata di gruppo già in corso: compare
+  // solo con l'app aperta, come per le uno-a-uno.
+  const groupIncoming = await callService.incomingGroupCallFor(me.id).catch(() => null);
+  if (!groupIncoming) return;
+  callUi.groupIncomingId = groupIncoming.id;
+  const total = groupCallMembers(groupIncoming).length;
+  const inside = groupCallJoined(groupIncoming).length;
+  const text = $('#group-call-text');
+  if (text) text.textContent = `${groupIncoming.callerName || 'Una persona'} ha avviato una videochiamata di gruppo con ${total} persone (${inside} già dentro). Tocca «Entra nella videochiamata di gruppo» per partecipare con video e audio, oppure «Non ora».`;
+  const overlay = $('#group-call-overlay');
   if (overlay) overlay.hidden = false;
+}
+
+function hideGroupCallInvite() {
+  callUi.groupIncomingId = null;
+  const overlay = $('#group-call-overlay');
+  if (overlay) overlay.hidden = true;
+}
+
+async function joinIncomingGroupCall() {
+  const me = novitaMe();
+  const id = callUi.groupIncomingId;
+  hideGroupCallInvite();
+  if (!id) return;
+  const result = await callService.joinGroupCall(id, me.id);
+  if (!result.ok) { toast(result.errors.join(' ')); return; }
+  openCallScreen(result.item, 'member');
+}
+
+async function declineIncomingGroupCall() {
+  const me = novitaMe();
+  const id = callUi.groupIncomingId;
+  hideGroupCallInvite();
+  if (!id) return;
+  const result = await callService.declineGroupCall(id, me.id);
+  toast(result.ok ? 'Va bene: non ti ripropongo questa videochiamata di gruppo.' : result.errors.join(' '));
 }
 
 function hideIncomingCall() {
@@ -1384,9 +1710,14 @@ async function rejectIncomingCall() {
 
 $('#incoming-call-accept')?.addEventListener('click', acceptIncomingCall);
 $('#incoming-call-reject')?.addEventListener('click', rejectIncomingCall);
+$('#group-call-join')?.addEventListener('click', joinIncomingGroupCall);
+$('#group-call-decline')?.addEventListener('click', declineIncomingGroupCall);
 $('#call-end')?.addEventListener('click', endCallFromScreen);
 $('#call-mute')?.addEventListener('click', toggleCallMute);
 $('#call-camera')?.addEventListener('click', toggleCallCamera);
+$('#call-add')?.addEventListener('click', addPeopleToCall);
+$('#people-picker-confirm')?.addEventListener('click', confirmPeoplePicker);
+$('#people-picker-cancel')?.addEventListener('click', () => closePeoplePicker(null));
 
 // ------------------------------------------------------------------
 // BENVENUTO GUIDATO (release 1.2.6, principio di Ivan: «l'app deve
