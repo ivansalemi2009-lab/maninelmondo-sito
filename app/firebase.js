@@ -1,0 +1,845 @@
+// ADAPTER FIREBASE — innesto cloud della versione definitiva.
+//
+// Stato reale (2026-12-26): il progetto Firebase «mani-nel-mondo» esiste
+// (piano Spark, account di Ivan). Authentication email/password ATTIVA,
+// Firestore ATTIVO (eur3, produzione). Firebase Storage NON è attivo
+// (su Spark richiede Blaze): foto e video vanno sullo spazio gratuito
+// esterno preparato in src/media.js, non qui.
+//
+// Questo modulo mette gli adapter cloud DIETRO le stesse interfacce
+// degli adapter locali:
+// - createFirebaseAccountService: stessa interfaccia di src/account.js
+//   (register/login/logout/currentUser/updateProfile/changePassword/
+//   deleteAccount), con i profili salvati nella collezione «profiles»
+//   di Firestore e le credenziali gestite da Firebase Auth.
+// - createFirestoreDataStore: stessi nomi e stessi risultati di
+//   src/store.js (insert/getById/list/query/update/remove/count/
+//   clearAll, stesse collezioni e stessi validatori). Differenza
+//   dichiarata: i metodi Firestore sono ASINCRONI (restituiscono
+//   Promise), quelli locali sono sincroni.
+// - createCloudMediaService / createCloudStoryService /
+//   createCloudLiveService: versioni asincrone dei servizi di
+//   src/media.js e src/live.js, costruite sull'adapter Firestore.
+//   Stesse regole e stessi risultati dei servizi locali, ma ogni
+//   metodo che tocca l'archivio restituisce una Promise. Le schermate
+//   (src/app.js) attendono i servizi con await: con gli adapter
+//   locali il comportamento resta identico, perché attendere un
+//   valore già pronto non cambia il risultato.
+//
+// Attivazione: solo se la configurazione in src/firebase-config.js è
+// compilata (isFirebaseConfigured). L'SDK Firebase (build «compat»
+// ufficiale Google, versione in FIREBASE_SDK_VERSION) è INCLUSO
+// nell'app: i file in src/vendor/ vengono caricati da index.html con
+// tag script classici PRIMA del bundle, così nella WebView Android
+// l'SDK è già presente all'avvio e non dipende dalla rete.
+// loadFirebaseSdk resta come rete di sicurezza: se l'SDK locale
+// manca, lo carica dagli script ufficiali Google (CDN gstatic).
+// createBackendServices riprova l'inizializzazione più volte prima
+// di dichiarare il cloud non raggiungibile: niente ripieghi
+// silenziosi al primo intoppo.
+
+import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
+import { createAccountService, validateLogin, validateProfileUpdate, validateRegistration } from './account.js';
+import { DATA_COLLECTIONS, createDataStore, validateBadge, validateBeforeAfter, validateChallenge, validateColleagueSearch, validateFairEvent, validateFamilyStory, validateFollow, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateTrick } from './store.js';
+import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, isStoryExpired, storyExpiresAt, validateStoryMedia, validateVideoFile, validateVideoRecord, VIDEO_STATES } from './media.js';
+import { createAgoraStreamingProvider, createLiveService, createLocalStreamingProvider, validateLive } from './live.js';
+
+export const FIREBASE_SDK_VERSION = '10.12.5';
+
+export const FIREBASE_SDK_URLS = [
+  `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app-compat.js`,
+  `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth-compat.js`,
+  `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore-compat.js`
+];
+
+function fbDefaultDocument() {
+  try { return typeof document !== 'undefined' ? document : null; } catch { return null; }
+}
+
+function fbSdkPresent() {
+  const sdk = globalThis.firebase;
+  return sdk && typeof sdk.initializeApp === 'function' && typeof sdk.auth === 'function' && typeof sdk.firestore === 'function' ? sdk : null;
+}
+
+// Caricamento dell'SDK. La via normale è quella locale: index.html
+// carica i file ufficiali da src/vendor/ prima del bundle e qui si
+// trova l'SDK già pronto (globalThis.firebase). Se manca, si prova il
+// caricamento pigro dagli script ufficiali Google (build «compat»).
+// Restituisce null se non c'è un documento (ambiente test), se la
+// rete manca o se lo script fallisce: mai un errore bloccante, chi
+// chiama decide (createBackendServices riprova, poi dichiara il
+// ripiego in modo visibile nelle schermate).
+export function loadFirebaseSdk(doc = fbDefaultDocument()) {
+  const present = fbSdkPresent();
+  if (present) return Promise.resolve(present);
+  if (!doc || typeof doc.createElement !== 'function') return Promise.resolve(null);
+  let chain = Promise.resolve();
+  for (const url of FIREBASE_SDK_URLS) {
+    chain = chain.then(() => new Promise(resolve => {
+      const script = doc.createElement('script');
+      script.src = url;
+      script.async = false;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      (doc.head || doc.documentElement).appendChild(script);
+    }));
+  }
+  return chain.then(() => fbSdkPresent()).catch(() => null);
+}
+
+// Inizializza app + Auth + Firestore. options.sdk e options.loadSdk
+// sono i punti di innesto per i test (SDK finto, nessun accesso rete).
+export const initFirebase = async (config = FIREBASE_CONFIG, options = {}) => {
+  if (!isFirebaseConfigured(config)) return null;
+  const sdk = options.sdk || await (options.loadSdk ? options.loadSdk() : loadFirebaseSdk());
+  if (!sdk || typeof sdk.initializeApp !== 'function') return null;
+  try {
+    const app = Array.isArray(sdk.apps) && sdk.apps.length ? sdk.app() : sdk.initializeApp(config);
+    return { app, auth: sdk.auth(), db: sdk.firestore() };
+  } catch { return null; }
+};
+
+const FB_AUTH_ERRORS = {
+  'auth/email-already-in-use': 'Esiste già un account con questa email.',
+  'auth/invalid-email': 'Email non valida: controlla il formato.',
+  'auth/weak-password': 'Password troppo debole: scegline una più lunga.',
+  'auth/user-not-found': 'Nessun account con questa email.',
+  'auth/wrong-password': 'Password non corretta.',
+  'auth/invalid-credential': 'Email o password non corretti.',
+  'auth/too-many-requests': 'Troppi tentativi: riprova tra qualche minuto.',
+  'auth/network-request-failed': 'Connessione assente: riprova quando sei online.',
+  'auth/requires-recent-login': 'Per sicurezza, esci e rientra prima di questa operazione.'
+};
+
+function fbAuthError(error) {
+  const code = error && typeof error.code === 'string' ? error.code : '';
+  const errors = [FB_AUTH_ERRORS[code] || 'Operazione non riuscita: riprova.'];
+  // Diagnosi onesta (richiesta dopo il blocco del 2026-12-28): il
+  // messaggio amichevole resta il primo, ma il codice vero dell'errore
+  // viene conservato e mostrato come dettaglio tecnico, così un
+  // eventuale nuovo blocco si capisce subito invece di restare un
+  // generico «Connessione assente».
+  if (code) errors.push(`Dettaglio tecnico: ${code}`);
+  return errors;
+}
+
+function fbPublicProfile(uid, data, authUser) {
+  const source = data && typeof data === 'object' ? data : {};
+  return {
+    id: uid,
+    email: source.email || authUser?.email || '',
+    name: source.name || authUser?.displayName || '',
+    occupation: source.occupation || '',
+    country: source.country || '',
+    bio: source.bio || '',
+    createdAt: source.createdAt || '',
+    updatedAt: source.updatedAt || ''
+  };
+}
+
+export function createFirebaseAccountService(auth, db) {
+  if (!auth || !db) throw new Error('createFirebaseAccountService richiede Auth e Firestore.');
+  let cachedProfile = null;
+  const profiles = () => db.collection('profiles');
+  const authUser = () => auth.currentUser || null;
+
+  const loadProfile = async uid => {
+    const snap = await profiles().doc(uid).get();
+    return snap && snap.exists ? fbPublicProfile(uid, snap.data()) : null;
+  };
+
+  const service = {
+    async register(input) {
+      const errors = validateRegistration(input);
+      if (errors.length) return { ok: false, errors };
+      try {
+        const credential = await auth.createUserWithEmailAndPassword(String(input.email).trim(), String(input.password));
+        const user = credential.user;
+        const now = new Date().toISOString();
+        const profile = {
+          email: String(input.email).trim().toLowerCase(),
+          name: String(input.name).trim(),
+          occupation: String(input.occupation).trim(),
+          country: String(input.country).trim(),
+          bio: '',
+          createdAt: now,
+          updatedAt: now
+        };
+        await profiles().doc(user.uid).set(profile);
+        if (typeof user.updateProfile === 'function') await user.updateProfile({ displayName: profile.name });
+        cachedProfile = fbPublicProfile(user.uid, profile, user);
+        return { ok: true, errors: [], user: cachedProfile };
+      } catch (error) { return { ok: false, errors: fbAuthError(error) }; }
+    },
+
+    async login(input) {
+      const errors = validateLogin(input);
+      if (errors.length) return { ok: false, errors };
+      try {
+        const credential = await auth.signInWithEmailAndPassword(String(input.email).trim(), String(input.password));
+        const user = credential.user;
+        cachedProfile = (await loadProfile(user.uid)) || fbPublicProfile(user.uid, null, user);
+        return { ok: true, errors: [], user: cachedProfile };
+      } catch (error) { return { ok: false, errors: fbAuthError(error) }; }
+    },
+
+    async logout() {
+      try { await auth.signOut(); } catch { /* sessione già chiusa */ }
+      cachedProfile = null;
+      return { ok: true, errors: [] };
+    },
+
+    currentUser() {
+      const user = authUser();
+      if (!user) return null;
+      if (cachedProfile && cachedProfile.id === user.uid) return cachedProfile;
+      return fbPublicProfile(user.uid, null, user);
+    },
+
+    async updateProfile(patch) {
+      const errors = validateProfileUpdate(patch);
+      if (errors.length) return { ok: false, errors };
+      const user = authUser();
+      if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
+      const clean = {};
+      for (const key of ['name', 'occupation', 'country', 'bio']) {
+        if (patch[key] !== undefined) clean[key] = String(patch[key]).trim();
+      }
+      clean.updatedAt = new Date().toISOString();
+      try {
+        await profiles().doc(user.uid).set(clean, { merge: true });
+        if (clean.name && typeof user.updateProfile === 'function') await user.updateProfile({ displayName: clean.name });
+        cachedProfile = (await loadProfile(user.uid)) || fbPublicProfile(user.uid, { ...cachedProfile, ...clean }, user);
+        return { ok: true, errors: [], user: cachedProfile };
+      } catch (error) { return { ok: false, errors: fbAuthError(error) }; }
+    },
+
+    async changePassword(input) {
+      const user = authUser();
+      if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
+      const next = String(input?.newPassword ?? '');
+      if (next.length < 8) return { ok: false, errors: ['Password troppo corta: minimo 8 caratteri.'] };
+      if (next.length > 128) return { ok: false, errors: ['Password troppo lunga: massimo 128 caratteri.'] };
+      try {
+        await user.updatePassword(next);
+        return { ok: true, errors: [] };
+      } catch (error) { return { ok: false, errors: fbAuthError(error) }; }
+    },
+
+    async deleteAccount() {
+      const user = authUser();
+      if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
+      try {
+        await profiles().doc(user.uid).delete();
+        await user.delete();
+        cachedProfile = null;
+        return { ok: true, errors: [] };
+      } catch (error) { return { ok: false, errors: fbAuthError(error) }; }
+    }
+  };
+
+  // Elenco pubblico dei profili (per la Mappa dei mestieri e le
+  // funzioni «Novità»): legge la collezione «profiles» e restituisce
+  // i profili pubblici, senza dati sensibili.
+  service.listProfiles = async () => {
+    const snap = await profiles().get();
+    const out = [];
+    if (snap && typeof snap.forEach === 'function') {
+      snap.forEach(doc => out.push(fbPublicProfile(doc.id, typeof doc.data === 'function' ? doc.data() : {})));
+    }
+    return out;
+  };
+
+  // Ripristino della sessione al riavvio: Firebase Auth conserva la
+  // sessione sul dispositivo ma la rende disponibile in modo
+  // ASINCRONO (onAuthStateChanged). Senza questo aggancio,
+  // currentUser() letto troppo presto restituisce null e il cancello
+  // «solo iscritti» rimanda alla schermata di accesso anche chi è
+  // già dentro. Qui si tiene aggiornato il profilo in cache e si
+  // avvisano le schermate quando la sessione cambia o si ripristina.
+  const sessionListeners = new Set();
+  let sessionReadyResolve = null;
+  const sessionReadyPromise = new Promise(resolve => { sessionReadyResolve = resolve; });
+  const markSessionReady = () => {
+    if (sessionReadyResolve) { sessionReadyResolve(); sessionReadyResolve = null; }
+  };
+  service.whenSessionReady = () => sessionReadyPromise;
+  service.onSessionChange = listener => {
+    if (typeof listener !== 'function') return () => {};
+    sessionListeners.add(listener);
+    return () => sessionListeners.delete(listener);
+  };
+  if (typeof auth.onAuthStateChanged === 'function') {
+    try {
+      auth.onAuthStateChanged(async user => {
+        if (user) {
+          try { cachedProfile = (await loadProfile(user.uid)) || fbPublicProfile(user.uid, null, user); }
+          catch { cachedProfile = fbPublicProfile(user.uid, null, user); }
+        } else {
+          cachedProfile = null;
+        }
+        markSessionReady();
+        for (const listener of [...sessionListeners]) {
+          try { listener(service.currentUser()); } catch { /* listener guasto: si ignora */ }
+        }
+      });
+    } catch { markSessionReady(); }
+  } else {
+    markSessionReady();
+  }
+  return service;
+}
+
+const FIRESTORE_VALIDATORS = {
+  jobPosts: validateJobPost,
+  marketItems: validateMarketItem,
+  reviews: validateReview,
+  messages: validateMessage,
+  follows: validateFollow,
+  notifications: validateNotification,
+  stories: validateStory,
+  questions: validateQuestion,
+  groups: validateGroup,
+  shiftSwaps: validateShiftSwap,
+  sosRequests: validateSosRequest,
+  priceItems: validatePriceItem,
+  colleagueSearches: validateColleagueSearch,
+  mentorOffers: validateMentorOffer,
+  nightPosts: validateNightPost,
+  challenges: validateChallenge,
+  radioPosts: validateRadioPost,
+  lessons: validateLesson,
+  familyStories: validateFamilyStory,
+  fairEvents: validateFairEvent,
+  beforeAfter: validateBeforeAfter,
+  tricks: validateTrick,
+  badges: validateBadge,
+  referrals: validateReferral,
+  photoVotes: validatePhotoVote
+};
+
+function fbRandomHex(bytes) {
+  const size = bytes || 6;
+  const cryptoObj = globalThis.crypto;
+  if (cryptoObj?.getRandomValues) {
+    const data = new Uint8Array(size);
+    cryptoObj.getRandomValues(data);
+    return [...data].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  let out = '';
+  for (let i = 0; i < size * 2; i++) out += Math.floor(Math.random() * 16).toString(16);
+  return out;
+}
+
+export function createFirestoreDataStore(db) {
+  if (!db) throw new Error('createFirestoreDataStore richiede Firestore.');
+  const checkCollection = name => { if (!DATA_COLLECTIONS.includes(name)) throw new Error(`Collezione sconosciuta: ${name}`); };
+  const coll = name => db.collection(name);
+  const docToItem = doc => ({ ...(typeof doc.data === 'function' ? doc.data() : {}), id: doc.id });
+
+  const listInternal = async collection => {
+    checkCollection(collection);
+    const snap = await coll(collection).get();
+    const items = [];
+    if (snap && typeof snap.forEach === 'function') snap.forEach(doc => items.push(docToItem(doc)));
+    // Stesso ordine dell'adapter locale: dai più recenti ai più vecchi.
+    return items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  };
+
+  return {
+    collections: [...DATA_COLLECTIONS],
+
+    async insert(collection, record) {
+      checkCollection(collection);
+      const validator = FIRESTORE_VALIDATORS[collection];
+      const errors = validator ? validator(record) : [];
+      if (errors.length) return { ok: false, errors };
+      const now = new Date().toISOString();
+      const item = { ...(record || {}), id: (record && typeof record.id === 'string' && record.id) || `${collection}-${Date.now()}-${fbRandomHex(6)}`, createdAt: (record && record.createdAt) || now, updatedAt: now };
+      await coll(collection).doc(item.id).set(item);
+      return { ok: true, errors: [], item };
+    },
+
+    async getById(collection, id) {
+      checkCollection(collection);
+      const snap = await coll(collection).doc(id).get();
+      return snap && snap.exists ? docToItem(snap) : null;
+    },
+
+    async list(collection) {
+      return listInternal(collection);
+    },
+
+    async query(collection, predicate) {
+      const items = await listInternal(collection);
+      return typeof predicate === 'function' ? items.filter(predicate) : items;
+    },
+
+    async update(collection, id, patch) {
+      checkCollection(collection);
+      const snap = await coll(collection).doc(id).get();
+      if (!snap || !snap.exists) return { ok: false, errors: ['Elemento non trovato.'] };
+      const next = { ...docToItem(snap), ...(patch || {}), id, updatedAt: new Date().toISOString() };
+      const validator = FIRESTORE_VALIDATORS[collection];
+      const errors = validator ? validator(next) : [];
+      if (errors.length) return { ok: false, errors };
+      await coll(collection).doc(id).set(next);
+      return { ok: true, errors: [], item: next };
+    },
+
+    async remove(collection, id) {
+      checkCollection(collection);
+      const snap = await coll(collection).doc(id).get();
+      if (!snap || !snap.exists) return { ok: false, errors: ['Elemento non trovato.'] };
+      await coll(collection).doc(id).delete();
+      return { ok: true, errors: [] };
+    },
+
+    async count(collection) {
+      const items = await listInternal(collection);
+      return items.length;
+    },
+
+    async clearAll() {
+      for (const collection of DATA_COLLECTIONS) {
+        const items = await listInternal(collection);
+        for (const item of items) await coll(collection).doc(item.id).delete();
+      }
+      return { ok: true, errors: [] };
+    }
+  };
+}
+
+// SERVIZI CLOUD ASINCRONI — versioni Firestore dei servizi media,
+// storie e dirette. I servizi locali (src/media.js, src/live.js)
+// chiamano l'archivio in modo sincrono e restano i predefiniti con
+// l'adapter locale; questi hanno le stesse regole e gli stessi
+// risultati, ma attendono l'archivio asincrono riga per riga. Le
+// schermate li usano con await, esattamente come usano quelli locali.
+
+export function createCloudMediaService(store, options = {}) {
+  if (!store) throw new Error('createCloudMediaService richiede l’archivio dati cloud (Firestore).');
+  const sessionUrls = new Map();
+  const mediaStorage = options.storageAdapter || null;
+
+  return {
+    async registerVideo(input, fileMeta) {
+      const errors = [...validateVideoRecord(input), ...validateVideoFile(fileMeta || {})];
+      if (errors.length) return { ok: false, errors };
+      const record = {
+        title: String(input.title).trim(),
+        ownerId: String(input.ownerId || 'locale'),
+        ownerName: String(input.ownerName || ''),
+        occupation: String(input.occupation || ''),
+        country: String(input.country || ''),
+        mimeType: String(fileMeta?.type || ''),
+        sizeBytes: Number(fileMeta?.size || 0),
+        durationSec: Number.isFinite(Number(fileMeta?.durationSec)) ? Number(fileMeta.durationSec) : null,
+        state: 'locale',
+        storage: 'dispositivo',
+        remoteUrl: null
+      };
+      const result = await store.insert('videos', record);
+      if (!result.ok) return result;
+      return { ok: true, errors: [], item: result.item };
+    },
+
+    async attachLocalBlob(videoId, objectUrl) {
+      if (!videoId || !objectUrl) return { ok: false, errors: ['Video o anteprima mancanti.'] };
+      if (!(await store.getById('videos', videoId))) return { ok: false, errors: ['Scheda video non trovata.'] };
+      sessionUrls.set(videoId, String(objectUrl));
+      return { ok: true, errors: [] };
+    },
+
+    async uploadVideo(videoId, file) {
+      const video = await store.getById('videos', videoId);
+      if (!video) return { ok: false, errors: ['Scheda video non trovata.'] };
+      if (!mediaStorage) return { ok: false, errors: ['Spazio foto/video esterno non ancora configurato: il video resta sul dispositivo.'] };
+      const result = await mediaStorage.upload(file, { folder: 'mani-nel-mondo/video' });
+      if (!result.ok) return result;
+      return store.update('videos', videoId, { storage: mediaStorage.name, remoteUrl: result.remoteUrl, remoteId: result.publicId || null, state: 'in-revisione' });
+    },
+
+    playbackUrl(video) {
+      if (!video) return null;
+      if (video.remoteUrl) return video.remoteUrl;
+      return sessionUrls.get(video.id) || null;
+    },
+
+    async listVideos(filter) {
+      const items = await store.list('videos');
+      return typeof filter === 'function' ? items.filter(filter) : items;
+    },
+
+    async setVideoState(videoId, state) {
+      if (!VIDEO_STATES.includes(state)) return { ok: false, errors: ['Stato video non valido.'] };
+      return store.update('videos', videoId, { state });
+    },
+
+    async removeVideo(videoId) {
+      sessionUrls.delete(videoId);
+      return store.remove('videos', videoId);
+    }
+  };
+}
+
+export function createCloudStoryService(store, options = {}) {
+  if (!store) throw new Error('createCloudStoryService richiede l’archivio dati cloud (Firestore).');
+  const sessionUrls = new Map();
+  const mediaStorage = options.storageAdapter || null;
+
+  return {
+    async createStory(input, fileMeta) {
+      const mediaType = input?.mediaType;
+      const errors = [...validateStoryMedia(mediaType, fileMeta || {})];
+      if (!String(input?.ownerName ?? '').trim()) errors.push('Manca l’autore della storia.');
+      if (String(input?.caption ?? '').length > 200) errors.push('Testo della storia troppo lungo: massimo 200 caratteri.');
+      if (errors.length) return { ok: false, errors };
+      const now = new Date();
+      return store.insert('stories', {
+        ownerId: String(input.ownerId || 'locale'),
+        ownerName: String(input.ownerName).trim(),
+        occupation: String(input.occupation || ''),
+        country: String(input.country || ''),
+        mediaType,
+        mimeType: String(fileMeta?.type || ''),
+        sizeBytes: Number(fileMeta?.size || 0),
+        durationSec: Number.isFinite(Number(fileMeta?.durationSec)) ? Number(fileMeta.durationSec) : null,
+        caption: String(input.caption || '').trim(),
+        storage: 'dispositivo',
+        remoteUrl: null,
+        views: [],
+        createdAt: now.toISOString(),
+        expiresAt: storyExpiresAt(now)
+      });
+    },
+
+    async attachLocalBlob(storyId, objectUrl) {
+      if (!storyId || !objectUrl) return { ok: false, errors: ['Storia o anteprima mancanti.'] };
+      if (!(await store.getById('stories', storyId))) return { ok: false, errors: ['Storia non trovata.'] };
+      sessionUrls.set(storyId, String(objectUrl));
+      return { ok: true, errors: [] };
+    },
+
+    async uploadStory(storyId, file) {
+      const story = await store.getById('stories', storyId);
+      if (!story) return { ok: false, errors: ['Storia non trovata.'] };
+      if (!mediaStorage) return { ok: false, errors: ['Spazio foto/video esterno non ancora configurato: la storia resta sul dispositivo.'] };
+      const result = await mediaStorage.upload(file, { folder: 'mani-nel-mondo/storie' });
+      if (!result.ok) return result;
+      return store.update('stories', storyId, { storage: mediaStorage.name, remoteUrl: result.remoteUrl, remoteId: result.publicId || null });
+    },
+
+    storyUrl(story) {
+      if (!story) return null;
+      if (story.remoteUrl) return story.remoteUrl;
+      return sessionUrls.get(story.id) || null;
+    },
+
+    async listActiveStories(now = new Date()) {
+      const items = await store.list('stories');
+      return items.filter(story => !isStoryExpired(story, now));
+    },
+
+    async listExpiredStories(now = new Date()) {
+      const items = await store.list('stories');
+      return items.filter(story => isStoryExpired(story, now));
+    },
+
+    async viewStory(storyId, viewerId) {
+      const story = await store.getById('stories', storyId);
+      if (!story) return { ok: false, errors: ['Storia non trovata.'] };
+      if (isStoryExpired(story)) return { ok: false, errors: ['Questa storia è scaduta.'] };
+      const viewer = String(viewerId || 'anonimo');
+      const views = Array.isArray(story.views) ? story.views : [];
+      if (views.includes(viewer)) return { ok: true, errors: [], item: story, viewCount: views.length };
+      const updated = await store.update('stories', storyId, { views: [...views, viewer] });
+      return { ok: true, errors: [], item: updated.item, viewCount: views.length + 1 };
+    },
+
+    storyViewCount(story) {
+      return Array.isArray(story?.views) ? story.views.length : 0;
+    },
+
+    async removeStory(storyId) {
+      sessionUrls.delete(storyId);
+      return store.remove('stories', storyId);
+    }
+  };
+}
+
+export function createCloudLiveService(store, streamingProvider = createLocalStreamingProvider()) {
+  if (!store) throw new Error('createCloudLiveService richiede l’archivio dati cloud (Firestore).');
+  const provider = streamingProvider || createLocalStreamingProvider();
+
+  return {
+    providerName: provider.name,
+
+    async startLive(input) {
+      const errors = validateLive(input);
+      if (errors.length) return { ok: false, errors };
+      const inserted = await store.insert('lives', {
+        title: String(input.title).trim(),
+        hostId: String(input.hostId || 'locale'),
+        hostName: String(input.hostName).trim(),
+        occupation: String(input.occupation || ''),
+        country: String(input.country || ''),
+        state: 'programmata',
+        streamId: null,
+        playbackUrl: null,
+        streamMode: provider.name,
+        startedAt: null,
+        endedAt: null
+      });
+      if (!inserted.ok) return inserted;
+      const stream = await provider.start(inserted.item);
+      const updated = await store.update('lives', inserted.item.id, {
+        state: 'in-diretta',
+        streamId: stream.streamId ?? null,
+        playbackUrl: stream.playbackUrl ?? null,
+        streamMode: stream.mode || provider.name,
+        startedAt: new Date().toISOString()
+      });
+      const live = updated.item || inserted.item;
+      const followers = await store.query('follows', f => f.followedId === live.hostId);
+      for (const follow of followers) {
+        await store.insert('notifications', {
+          userId: follow.followerId,
+          type: 'collega-in-diretta',
+          liveId: live.id,
+          hostId: live.hostId,
+          hostName: live.hostName,
+          text: `${live.hostName} è in diretta ora: «${live.title}».`,
+          read: false
+        });
+      }
+      return { ok: true, errors: [], item: live, notificationsSent: followers.length };
+    },
+
+    async endLive(liveId) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      await provider.stop(live);
+      const updated = await store.update('lives', liveId, { state: 'conclusa', endedAt: new Date().toISOString() });
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    async getLive(liveId) {
+      return store.getById('lives', liveId);
+    },
+
+    async followColleague(followerId, followedId) {
+      const existing = await store.query('follows', f => f.followerId === followerId && f.followedId === followedId);
+      if (existing.length) return { ok: true, errors: [], item: existing[0], alreadyFollowing: true };
+      return store.insert('follows', { followerId: String(followerId || ''), followedId: String(followedId || '') });
+    },
+
+    async unfollowColleague(followerId, followedId) {
+      const existing = await store.query('follows', f => f.followerId === followerId && f.followedId === followedId);
+      if (!existing.length) return { ok: false, errors: ['Non segui questo collega.'] };
+      return store.remove('follows', existing[0].id);
+    },
+
+    async isFollowing(followerId, followedId) {
+      const existing = await store.query('follows', f => f.followerId === followerId && f.followedId === followedId);
+      return existing.length > 0;
+    },
+
+    async listFollowers(userId) {
+      return store.query('follows', f => f.followedId === userId);
+    },
+
+    async listFollowing(userId) {
+      return store.query('follows', f => f.followerId === userId);
+    },
+
+    async listNotifications(userId) {
+      return store.query('notifications', n => n.userId === userId);
+    },
+
+    async unreadNotificationCount(userId) {
+      const unread = await store.query('notifications', n => n.userId === userId && !n.read);
+      return unread.length;
+    },
+
+    async markNotificationRead(notificationId) {
+      return store.update('notifications', notificationId, { read: true });
+    },
+
+    async markAllNotificationsRead(userId) {
+      const unread = await store.query('notifications', n => n.userId === userId && !n.read);
+      for (const notification of unread) await store.update('notifications', notification.id, { read: true });
+      return { ok: true, errors: [], count: unread.length };
+    },
+
+    async listLives(stateFilter) {
+      const items = await store.list('lives');
+      return stateFilter ? items.filter(live => live.state === stateFilter) : items;
+    },
+
+    async addLiveComment(liveId, input) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['I commenti sono aperti solo durante la diretta.'] };
+      return store.insert('messages', {
+        fromId: String(input?.fromId || 'locale'),
+        authorName: String(input?.authorName || ''),
+        text: String(input?.text || ''),
+        liveId,
+        kind: 'commento-diretta'
+      });
+    },
+
+    async listLiveComments(liveId) {
+      const items = await store.query('messages', message => message.liveId === liveId && message.kind !== 'sottotitolo-diretta');
+      return items
+        .slice()
+        .reverse()
+        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    },
+
+    // Sottotitoli della diretta (vedi src/live.js): stessa collezione
+    // «messages» dei commenti, kind «sottotitolo-diretta», pubblica
+    // solo il conduttore; le regole Firestore esistenti coprono già
+    // la collezione (creazione a proprio nome, lettura da iscritti).
+    async addLiveCaption(liveId, input) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['I sottotitoli sono aperti solo durante la diretta.'] };
+      if (String(input?.fromId || '') !== String(live.hostId)) return { ok: false, errors: ['Solo il conduttore può pubblicare i sottotitoli.'] };
+      return store.insert('messages', {
+        fromId: String(input?.fromId || 'locale'),
+        authorName: String(input?.authorName || ''),
+        text: String(input?.text || ''),
+        lang: String(input?.lang || 'it'),
+        liveId,
+        kind: 'sottotitolo-diretta'
+      });
+    },
+
+    async listLiveCaptions(liveId) {
+      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'sottotitolo-diretta');
+      return items
+        .slice()
+        .reverse()
+        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    }
+  };
+}
+
+// Adapter dello spazio foto/video esterno (Cloudinary, config in
+// src/media.js): con la configurazione compilata i video e le storie
+// vengono caricati davvero fuori dal dispositivo; senza, i servizi
+// media dichiarano l'errore e i file restano locali.
+function cloudMediaStorageAdapter() {
+  try { return isExternalMediaConfigured() ? createCloudinaryMediaStorage() : null; }
+  catch { return null; }
+}
+
+// Prova VERA di raggiungibilità del cloud (regola fissata dopo il
+// blocco del 2026-12-28: mai più «Cloud attivo» sulla fiducia).
+// L'inizializzazione dell'SDK NON basta: nelle build 1.1.1/1.2.0
+// l'SDK si inizializzava ma Android negava ogni chiamata di rete
+// (permesso INTERNET assente dal manifest) e l'app dichiarava il
+// cloud attivo mentre registrazione e accesso fallivano. Questa
+// prova fa una chiamata HTTP reale all'endpoint REST di Firestore
+// del progetto: QUALUNQUE risposta HTTP (anche 403 PERMISSION_DENIED
+// da sloggati, che è la risposta attesa senza login) prova che rete
+// e backend rispondono; se la richiesta non parte o non arriva
+// (rete bloccata, timeout), la prova fallisce e restituisce il
+// codice/nome vero dell'errore, da mostrare all'utente come
+// dettaglio tecnico invece di un generico «Senza connessione».
+export const probeBackendReachable = async (config, options = {}) => {
+  const doFetch = typeof options.fetchImpl === 'function'
+    ? options.fetchImpl
+    : (typeof fetch === 'function' ? fetch : null);
+  if (!doFetch) return { ok: false, code: 'probe/fetch-non-disponibile' };
+  const projectId = config && typeof config.projectId === 'string' ? config.projectId : '';
+  if (!projectId) return { ok: false, code: 'probe/config-senza-progetto' };
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/profiles?pageSize=1`;
+  const timeoutMs = Math.max(0, Number(options.probeTimeoutMs ?? 10000) || 0);
+  let timer = null;
+  try {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    if (controller && timeoutMs > 0) timer = setTimeout(() => controller.abort(), timeoutMs);
+    const response = await doFetch(url, { method: 'GET', signal: controller ? controller.signal : undefined });
+    return { ok: true, status: response && typeof response.status === 'number' ? response.status : 0 };
+  } catch (error) {
+    const name = error && typeof error.name === 'string' && error.name ? error.name : 'fetch-failed';
+    return { ok: false, code: name === 'AbortError' ? 'probe/timeout' : `probe/${name}` };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+
+// Selettore del backend: con la configurazione compilata prepara gli
+// adapter Firebase; in ogni altro caso (segnaposto, SDK non caricato,
+// rete assente) restituisce gli adapter locali. È il punto unico da
+// cui le schermate prendono i servizi: account, archivio dati, media,
+// storie e dirette, locali sincroni oppure cloud asincroni.
+// Con la configurazione compilata l'inizializzazione viene RITENTATA
+// (options.retries, predefinito 3 tentativi con attesa crescente,
+// options.sleep iniettabile dai test): un intoppo passeggero al primo
+// avvio — WebView fredda, rete che si sta collegando — non deve più
+// condannare l'app alla modalità locale in silenzio. Se tutti i
+// tentativi falliscono, il risultato dichiara il ripiego nel campo
+// «fallback» e le schermate lo mostrano con l'avviso di riprova.
+// Con options.probe === true (lo passa l'app vera in src/app.js) ogni
+// tentativo deve superare ANCHE la prova vera di rete qui sopra:
+// mode 'firebase' viene dichiarato solo dopo che una chiamata reale
+// a Firestore è riuscita; se la prova fallisce, il risultato porta
+// «probeError» col codice vero, mostrato nel banner dell'app.
+export const createBackendServices = async (options = {}) => {
+  const config = options.config || FIREBASE_CONFIG;
+  const storageAdapter = cloudMediaStorageAdapter();
+  const local = () => {
+    const localStore = createDataStore(options.storage);
+    return {
+      mode: 'locale',
+      accountService: createAccountService(options.storage),
+      dataStore: localStore,
+      mediaService: createMediaService(localStore, { storageAdapter }),
+      storyService: createStoryService(localStore, { storageAdapter }),
+      liveService: createLiveService(localStore, createAgoraStreamingProvider())
+    };
+  };
+  if (!isFirebaseConfigured(config)) return local();
+  const maxAttempts = Math.max(1, Math.floor(Number(options.retries ?? 3)) || 1);
+  const retryDelayMs = Math.max(0, Number(options.retryDelayMs ?? 900) || 0);
+  const sleep = typeof options.sleep === 'function'
+    ? options.sleep
+    : (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  let lastProbeError = '';
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const backend = await initFirebase(config, options);
+    if (backend) {
+      if (options.probe === true) {
+        const probe = await probeBackendReachable(config, options);
+        if (!probe.ok) {
+          // SDK inizializzato ma rete/backend non raggiunti: NON
+          // dichiarare il cloud attivo. Si ritenta come un tentativo
+          // fallito e, a tentativi esauriti, il codice vero della
+          // prova viaggia nel risultato («probeError»).
+          lastProbeError = probe.code;
+          if (attempt < maxAttempts && retryDelayMs > 0) await sleep(retryDelayMs * attempt);
+          continue;
+        }
+      }
+      const cloudStore = createFirestoreDataStore(backend.db);
+      return {
+        mode: 'firebase',
+        attempts: attempt,
+        accountService: createFirebaseAccountService(backend.auth, backend.db),
+        dataStore: cloudStore,
+        mediaService: createCloudMediaService(cloudStore, { storageAdapter }),
+        storyService: createCloudStoryService(cloudStore, { storageAdapter }),
+        liveService: createCloudLiveService(cloudStore, createAgoraStreamingProvider())
+      };
+    }
+    if (attempt < maxAttempts && retryDelayMs > 0) await sleep(retryDelayMs * attempt);
+  }
+  const failure = { ...local(), fallback: 'firebase-non-raggiungibile', attempts: maxAttempts };
+  if (lastProbeError) failure.probeError = lastProbeError;
+  return failure;
+};

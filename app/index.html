@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#123c69">
+  <meta name="description" content="Mani nel Mondo: piccoli video e storie di lavoro da tutti i mestieri e tutti i Paesi.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <title>Mani nel Mondo</title>
+</head>
+<body>
+  <header class="topbar">
+    <button id="back-button" class="back-button" type="button" aria-label="Torna alla schermata precedente" disabled data-i18n="common.back">← Indietro</button>
+    <img class="topbar-logo" src="assets/logo.webp" alt="Logo di Mani nel Mondo: due mani che tengono il mondo" width="52" height="52">
+    <div class="topbar-title">
+      <p class="eyebrow" data-i18n="app.tagline">Tutti i mestieri · Tutti i Paesi</p>
+      <h1>Mani nel Mondo</h1>
+    </div>
+    <span class="badge" id="mode-badge" data-i18n="app.connecting">Connessione…</span>
+  </header>
+
+  <div id="backend-banner" class="backend-banner" hidden>
+    <span id="backend-banner-text" data-i18n="app.connectingLong">Connessione a Mani nel Mondo in corso…</span>
+    <button id="backend-retry" class="secondary" type="button" hidden data-i18n="app.retry">Riprova connessione</button>
+  </div>
+
+  <main>
+    <section id="view-feed" class="view active" aria-labelledby="feed-title">
+      <div class="hero">
+        <h2 id="feed-title" data-i18n="feed.title">Momenti dal lavoro</h2>
+        <p data-i18n="feed.intro">Piccoli video, emozioni e giornate vere. Con il tuo account Mani nel Mondo i tuoi contenuti sono sincronizzati nel cloud: non restano solo su questo telefono.</p>
+        <div class="stats" id="stats"></div>
+      </div>
+      <div class="vetrina-head">
+        <h3 data-i18n="feed.showcase">Vetrina</h3>
+        <span class="muted" data-i18n="feed.showcaseSub">Il mondo di Mani nel Mondo, con le funzioni in orbita</span>
+      </div>
+      <div id="vetrina-strip" class="vetrina" aria-label="Vetrina dei video ufficiali"></div>
+      <div class="stories-head">
+        <h3 data-i18n="feed.stories">Storie</h3>
+        <span class="muted" data-i18n="feed.storiesSub">Foto e video brevi: spariscono dopo 24 ore</span>
+      </div>
+      <div id="stories-strip" class="stories" aria-label="Storie delle ultime 24 ore"></div>
+      <label class="search"><span data-i18n="feed.search">Cerca nel feed</span>
+        <input id="feed-search" type="search" placeholder="Mestiere, Paese, città o emozione" data-i18n-ph="feed.searchPh">
+      </label>
+      <div id="feed" class="feed"><p class="muted" id="feed-loading" data-i18n="feed.loading">Caricamento di Mani nel Mondo…</p></div>
+    </section>
+
+    <section id="view-people" class="view" aria-labelledby="people-title">
+      <h2 id="people-title" data-i18n="people.title">Persone e cataloghi</h2>
+      <p class="muted" data-i18n="people.intro">Cerca tra profili di esempio, mestieri e Paesi. Se il tuo lavoro non c’è, potrai scriverlo in “Altro mestiere”.</p>
+      <label class="search"><span data-i18n="people.search">Cerca persone, mestieri o Paesi</span>
+        <input id="people-search" type="search" placeholder="Esempio: benzinaio, Italia, marinaio" data-i18n-ph="people.searchPh">
+      </label>
+      <div class="segmented" role="tablist" aria-label="Cataloghi">
+        <button data-catalog="people" class="selected" data-i18n="people.tabPeople">Persone</button>
+        <button data-catalog="occupations" data-i18n="people.tabOccupations">Mestieri</button>
+        <button data-catalog="countries" data-i18n="people.tabCountries">Paesi</button>
+      </div>
+      <div id="catalog" class="catalog"></div>
+    </section>
+
+    <section id="view-live" class="view" aria-labelledby="live-title">
+      <h2 id="live-title" data-i18n="live.title">Dirette</h2>
+      <p class="muted" data-i18n="live.intro">Vai in diretta per i tuoi colleghi: chi ti segue riceve la notifica «collega in diretta». La diretta è vera: video con il provider streaming Agora e i token del generatore Mani nel Mondo, commenti in tempo reale.</p>
+      <form id="live-form" class="card form">
+        <label><span data-i18n="live.formTitle">Titolo della diretta</span> <input name="title" maxlength="90" required placeholder="Esempio: Corso rapido di saldatura" data-i18n-ph="live.formTitlePh"></label>
+        <p id="live-error" class="error" role="alert"></p>
+        <button class="primary" type="submit" data-i18n="live.go">🔴 Vai in diretta</button>
+      </form>
+      <div id="live-panel"></div>
+    </section>
+
+    <section id="view-login" class="view" aria-labelledby="login-title">
+      <h2 id="login-title" data-i18n="login.title">Accedi</h2>
+      <p class="muted" data-i18n="login.intro">Accedi con il tuo account Mani nel Mondo: profilo, momenti, storie e dirette sono sincronizzati nel cloud, lo stesso account su ogni dispositivo.</p>
+      <form id="login-form" class="card form">
+        <label><span data-i18n="form.email">Email</span> <input name="email" type="email" autocomplete="email" required placeholder="nome@esempio.it" data-i18n-ph="form.emailPh"></label>
+        <label><span data-i18n="form.password">Password</span> <input name="password" type="password" autocomplete="current-password" required></label>
+        <p id="login-error" class="error" role="alert"></p>
+        <button class="primary" type="submit" data-i18n="login.submit">Accedi</button>
+        <button class="secondary" type="button" id="go-register" data-i18n="login.toRegister">Non hai un account? Registrati</button>
+      </form>
+    </section>
+
+    <section id="view-register" class="view" aria-labelledby="register-title">
+      <h2 id="register-title" data-i18n="register.title">Crea il tuo account</h2>
+      <p class="muted" data-i18n="register.intro">La password è gestita da Firebase Authentication: non viene mai salvata in chiaro e l’account è protetto lato server.</p>
+      <form id="register-form" class="card form">
+        <label><span data-i18n="form.name">Nome e cognome</span> <input name="name" autocomplete="name" maxlength="60" required placeholder="Esempio: Ivan Salemi" data-i18n-ph="register.namePh"></label>
+        <label><span data-i18n="form.email">Email</span> <input name="email" type="email" autocomplete="email" required placeholder="nome@esempio.it" data-i18n-ph="form.emailPh"></label>
+        <label><span data-i18n="form.occupation">Mestiere</span> <input name="occupation" list="occupation-list" maxlength="80" required placeholder="Scegli o scrivi il tuo mestiere" data-i18n-ph="register.occupationPh"></label>
+        <label><span data-i18n="form.country">Paese</span> <input name="country" list="country-list" required placeholder="Scegli il tuo Paese" data-i18n-ph="register.countryPh"></label>
+        <label><span data-i18n="form.password">Password</span> <input name="password" type="password" autocomplete="new-password" required minlength="8" placeholder="Almeno 8 caratteri" data-i18n-ph="register.passwordPh"></label>
+        <label><span data-i18n="form.passwordConfirm">Ripeti password</span> <input name="passwordConfirm" type="password" autocomplete="new-password" required></label>
+        <p id="register-error" class="error" role="alert"></p>
+        <button class="primary" type="submit" data-i18n="register.submit">Crea account</button>
+        <button class="secondary" type="button" id="go-login" data-i18n="register.toLogin">Hai già un account? Accedi</button>
+      </form>
+    </section>
+
+    <section id="view-create" class="view" aria-labelledby="create-title">
+      <h2 id="create-title" data-i18n="create.title">Pubblica un momento</h2>
+      <form id="story-form" class="card form">
+        <h3 data-i18n="create.storyTitle">Crea una storia</h3>
+        <p class="muted" data-i18n="create.storyIntro">Foto o video breve (massimo 120 secondi): resta visibile 24 ore, poi sparisce. Per ora resta su questo dispositivo.</p>
+        <label><span data-i18n="create.file">Foto o video breve</span> <input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/*"></label>
+        <img id="story-preview-img" alt="Anteprima foto della storia" hidden>
+        <video id="story-preview-video" controls playsinline hidden></video>
+        <label><span data-i18n="create.caption">Testo della storia</span> <input name="caption" maxlength="200" placeholder="Esempio: Si comincia il turno!" data-i18n-ph="create.captionPh"></label>
+        <p id="story-error" class="error" role="alert"></p>
+        <button class="primary" type="submit" data-i18n="create.publishStory">Pubblica storia (24 ore)</button>
+      </form>
+      <p class="muted">In questa base il momento viene salvato localmente. Il video scelto viene solo mostrato in anteprima e non viene caricato online.</p>
+      <form id="moment-form" class="card form">
+        <label><span data-i18n="create.name">Il tuo nome o soprannome</span> <input name="name" autocomplete="nickname" maxlength="60" placeholder="Esempio: Ivan" data-i18n-ph="create.namePh"></label>
+        <label><span data-i18n="form.occupation">Mestiere</span>
+          <input name="occupation" list="occupation-list" required maxlength="80" placeholder="Scegli o scrivi qualsiasi mestiere" data-i18n-ph="create.occupationPh">
+          <datalist id="occupation-list"></datalist>
+        </label>
+        <label><span data-i18n="create.otherOccupation">Altro mestiere, scritto da te</span>
+          <input name="otherOccupation" maxlength="80" placeholder="Se non trovi il tuo lavoro, scrivilo qui" data-i18n-ph="create.otherOccupationPh">
+        </label>
+        <label><span data-i18n="form.country">Paese</span>
+          <input name="country" list="country-list" required placeholder="Cerca tra 249 Paesi e territori" data-i18n-ph="create.countryPh">
+          <datalist id="country-list"></datalist>
+        </label>
+        <div class="grid2">
+          <label><span data-i18n="create.city">Città o zona</span> <input name="city" maxlength="80" placeholder="Non inserire l’indirizzo di casa" data-i18n-ph="create.cityPh"></label>
+          <label><span data-i18n="create.scene">Scena</span>
+            <select name="scene">
+              <option data-i18n="scene.office">Ufficio</option><option data-i18n="scene.warehouse">Magazzino</option><option data-i18n="scene.workshop">Officina</option><option data-i18n="scene.factory">Fabbrica</option>
+              <option data-i18n="scene.kitchen">Cucina</option><option data-i18n="scene.ship">Nave</option><option data-i18n="scene.street">Strada</option><option data-i18n="scene.taxi">Taxi</option>
+              <option data-i18n="scene.country">Campagna</option><option data-i18n="scene.hospital">Ospedale</option><option data-i18n="scene.gasstation">Distributore</option><option data-i18n="scene.uniform">Divisa</option>
+              <option data-i18n="scene.lab">Laboratorio</option><option data-i18n="scene.shop">Negozio</option><option data-i18n="scene.school">Scuola</option><option data-i18n="scene.other">Altro luogo di lavoro</option>
+            </select>
+          </label>
+        </div>
+        <label><span data-i18n="create.emotion">Emozione</span>
+          <select name="emotion">
+            <option data-i18n="emotion.pride">Orgoglio</option><option data-i18n="emotion.joy">Gioia</option><option data-i18n="emotion.calm">Calma</option><option data-i18n="emotion.effort">Fatica</option>
+            <option data-i18n="emotion.team">Squadra</option><option data-i18n="emotion.courage">Coraggio</option><option data-i18n="emotion.care">Cura</option><option data-i18n="emotion.freedom">Libertà</option><option data-i18n="emotion.roots">Radici</option>
+          </select>
+        </label>
+        <label><span data-i18n="create.momentTitle">Titolo</span> <input name="title" maxlength="90" required placeholder="Esempio: Ultimo pallet sistemato" data-i18n-ph="create.momentTitlePh"></label>
+        <label><span data-i18n="create.story">Racconto breve</span> <textarea name="story" maxlength="500" rows="4" placeholder="Cosa è successo oggi al lavoro?" data-i18n-ph="create.storyPh"></textarea></label>
+        <label><span data-i18n="create.video">Video dal telefono, solo anteprima locale</span>
+          <input id="video-input" type="file" accept="video/*">
+        </label>
+        <video id="video-preview" controls playsinline hidden></video>
+        <fieldset>
+          <legend data-i18n="create.safety">Regole di sicurezza</legend>
+          <ul id="safety-rules"></ul>
+          <label class="check"><input type="checkbox" name="rulesAccepted" required> <span data-i18n="create.confirmRules">Confermo di rispettare queste regole.</span></label>
+        </fieldset>
+        <p id="form-error" class="error" role="alert"></p>
+        <button class="primary" type="submit" data-i18n="create.saveMoment">Salva momento locale</button>
+      </form>
+    </section>
+
+    <section id="view-novita" class="view" aria-labelledby="novita-title">
+      <h2 id="novita-title" data-i18n="novita.title">Novità — le 30 funzioni in più</h2>
+      <p class="muted" data-i18n="novita.intro">Mani nel Mondo non è solo video e dirette: qui ci sono i servizi dei mestieri. Tocca una funzione per aprirla; i contenuti che pubblichi sono sincronizzati nel cloud per tutti gli iscritti.</p>
+      <div id="novita-root"><p class="muted" data-i18n="novita.loading">Caricamento delle Novità…</p></div>
+    </section>
+
+    <section id="view-profile" class="view" aria-labelledby="profile-title">
+      <h2 id="profile-title" data-i18n="profile.title">Io e sicurezza</h2>
+      <div class="card" id="account-card">
+        <h3 data-i18n="profile.account">Il tuo account</h3>
+        <div id="account-area"></div>
+      </div>
+
+      <div class="card" id="language-card">
+        <h3 data-i18n="profile.language">Lingua dell’app</h3>
+        <p class="muted" data-i18n="profile.languageNote">L’app parte nella lingua del tuo telefono; qui puoi cambiarla. Se una lingua non è ancora tradotta, resta l’italiano.</p>
+        <label><span data-i18n="profile.language">Lingua dell’app</span>
+          <select id="ui-lang-select"></select>
+        </label>
+      </div>
+
+      <div class="card" id="notifications-card">
+        <h3><span data-i18n="profile.notifications">Notifiche</span> <span id="notification-badge" class="badge" hidden></span></h3>
+        <div id="notifications-list"></div>
+      </div>
+
+      <form id="profile-form" class="card form">
+        <label><span data-i18n="profile.name">Nome visualizzato</span> <input name="name" maxlength="60" placeholder="Il nome che vuoi mostrare" data-i18n-ph="profile.namePh"></label>
+        <label><span data-i18n="profile.occupation">Mestiere o Altro mestiere</span> <input name="occupation" list="occupation-list" maxlength="80" placeholder="Qualsiasi mestiere del mondo" data-i18n-ph="profile.occupationPh"></label>
+        <label><span data-i18n="form.country">Paese</span> <input name="country" list="country-list" placeholder="Italia"></label>
+        <label><span data-i18n="profile.bio">Presentazione</span> <textarea name="bio" rows="3" maxlength="280" placeholder="Racconta in breve il tuo lavoro" data-i18n-ph="profile.bioPh"></textarea></label>
+        <button class="primary" type="submit" data-i18n="profile.saveLocal">Salva scheda locale</button>
+      </form>
+
+      <div class="card">
+        <h3 data-i18n="profile.moderation">Moderazione e protezione</h3>
+        <p data-i18n="profile.moderationText">Ogni momento avrà segnalazione e blocco utente. In questa demo le segnalazioni restano locali; prima del lancio serviranno backend, revisione umana, tempi di risposta e registro delle decisioni.</p>
+        <p><strong data-i18n="profile.reports">Segnalazioni locali:</strong> <span id="report-count">0</span> · <strong data-i18n="profile.blocked">Profili bloccati:</strong> <span id="blocked-count">0</span></p>
+        <button id="unblock-all" class="secondary" type="button" data-i18n="profile.unblock">Sblocca tutti i profili demo</button>
+      </div>
+
+      <div class="card danger">
+        <h3 data-i18n="profile.danger">Dati e account</h3>
+        <p data-i18n="profile.dangerText">Questo pulsante cancella solo i dati salvati su questo dispositivo (momenti e impostazioni locali). L’account cloud Mani nel Mondo si cancella qui sopra, con «Cancella account»: sono due cose separate.</p>
+        <button id="delete-local" class="danger-button" type="button" data-i18n="profile.deleteLocal">Cancella i miei dati locali</button>
+      </div>
+
+      <nav class="links" aria-label="Documenti">
+        <a href="privacy.html" data-i18n="profile.privacy">Privacy, bozza</a>
+        <a href="termini.html" data-i18n="profile.terms">Termini e regole community, bozza</a>
+      </nav>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Sezioni principali">
+    <button data-view="feed" class="selected">data-i18n="nav.moments">Momenti</button>
+    <button data-view="live">data-i18n="nav.live">Dirette</button>
+    <button data-view="people">data-i18n="nav.people">Persone</button>
+    <button data-view="create">data-i18n="nav.create">Pubblica</button>
+    <button data-view="novita">data-i18n="nav.novita">Novità</button>
+    <button data-view="profile">data-i18n="nav.profile">Io</button>
+  </nav>
+
+  <dialog id="report-dialog">
+    <form method="dialog" id="report-form" class="form">
+      <h3 data-i18n="report.title">Segnala contenuto</h3>
+      <label><span data-i18n="report.reason">Motivo</span>
+        <select id="report-reason">
+          <option data-i18n="report.r1">Dati personali o aziendali</option>
+          <option data-i18n="report.r2">Persona ripresa senza consenso</option>
+          <option data-i18n="report.r3">Contenuto pericoloso</option>
+          <option data-i18n="report.r4">Offese o discriminazione</option>
+          <option data-i18n="report.r5">Spam o truffa</option>
+          <option data-i18n="report.r6">Altro</option>
+        </select>
+      </label>
+      <div class="actions">
+        <button id="report-cancel" type="button" class="secondary" data-i18n="common.back">← Indietro</button>
+        <button id="report-submit" value="default" class="primary" data-i18n="report.submit">Invia segnalazione locale</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <!-- SDK Firebase ufficiale (build compat 10.12.5) INCLUSO nell'app:
+       si carica dai file locali in vendor/ PRIMA del bundle, così
+       l'innesto cloud non dipende dalla rete nella WebView Android. -->
+  <script src="vendor/firebase-app-compat.js"></script>
+  <script src="vendor/firebase-auth-compat.js"></script>
+  <script src="vendor/firebase-firestore-compat.js"></script>
+  <script defer src="app.bundle.js"></script>
+</body>
+</html>
