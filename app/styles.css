@@ -37,10 +37,19 @@ dialog{border:0;border-radius:20px;max-width:min(92vw,460px);padding:20px}dialog
 .story-sim{aspect-ratio:9/12;max-height:420px}
 .story-meta{display:grid;gap:6px;margin-top:10px}
 .feed{display:grid;gap:16px;scroll-snap-type:y proximity}
-.moment.reel{scroll-snap-align:start}
-.reel-media{position:relative;border-radius:18px;overflow:hidden;background:#0b1622}
-.reel-media video{width:100%;aspect-ratio:9/16;max-height:74vh;object-fit:cover;display:block;border-radius:0}
-.reel-media .video-sim{aspect-ratio:9/16;max-height:74vh;border-radius:0}
+.moment.reel{scroll-snap-align:start;overflow:hidden}
+/* Feed stile Facebook (richiesta di Ivan del 2026-12-28): il media del
+   post non è più un riquadro piccolo dentro la scheda, ma occupa tutta
+   la larghezza della scheda, bordo a bordo: i margini negativi
+   annullano il padding della scheda e l'overflow della scheda ritaglia
+   il media sui suoi angoli arrotondati. Altezza proporzionata con
+   ritaglio «cover» e tetto massimo di 70vh: i video molto verticali
+   vengono ritagliati invece di occupare tutto lo schermo, come nel
+   feed di Facebook quando si scorre. Autore, testo e azioni restano
+   sotto, invariati. Le storie NON usano queste regole. */
+.reel-media{position:relative;margin:-16px -16px 14px;border-radius:0;overflow:hidden;background:#0b1622}
+.reel-media video{width:100%;height:auto;max-height:70vh;object-fit:cover;display:block;border-radius:0}
+.reel-media .video-sim{aspect-ratio:4/5;max-height:70vh;border-radius:0;width:100%}
 .reel-caption{position:absolute;left:12px;right:86px;bottom:12px;color:white;text-shadow:0 1px 6px rgba(0,0,0,.65);z-index:2}
 .reel-caption p{margin:3px 0 0}
 .reel-rail{position:absolute;right:8px;bottom:14px;display:grid;gap:12px;z-index:2}
