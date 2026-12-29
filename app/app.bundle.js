@@ -3453,11 +3453,14 @@ function createMediaService(dataStore, options = {}) {
 ;
 // ------------------------------------------------------------------
 // MUSICA NEI VIDEO — catalogo di sottofondi liberi (release 1.3.2,
-// richiesta di Ivan e Laura del 2026-12-29).
+// richiesta di Ivan e Laura del 2026-12-29; ampliato a 100 brani
+// nella 1.3.3 su ordine di Ivan: «Di più»).
 //
 // Come funziona, in breve:
 // - nel flusso di creazione/montaggio del video l'utente sceglie
 //   «Aggiungi musica» e uno dei brani del catalogo (o nessuno);
+//   il selettore è raggruppato per atmosfera (campo `group`) e ha
+//   una casella di ricerca per titolo/atmosfera;
 // - i brani sono file dell'app (assets/music/), loop brevi di 24 s,
 //   liberi da diritti con attribuzione CC BY 4.0 (Kevin MacLeod,
 //   incompetech.com — licenze in assets/music/LICENZE.md);
@@ -3472,11 +3475,28 @@ function createMediaService(dataStore, options = {}) {
 // rete né DOM vero (gli elementi audio/video sono iniettabili).
 // ------------------------------------------------------------------
 
+const MUSIC_GROUPS = [
+  'Calma',
+  'Concentrazione',
+  'Energia',
+  'Epica e industriale',
+  'Elettronica',
+  'Acustica',
+  'Festa',
+  'Notte',
+  'Allegria',
+  'Positiva',
+  'Romantica',
+  'Motivazionale',
+  'Bambini e giocosa'
+];
+
 const MUSIC_TRACKS = [
   {
     id: 'turno-calmo',
     title: 'Turno calmo',
     originalTitle: 'Local Forecast - Elevator',
+    group: 'Calma',
     mood: 'Calma, da sottofondo di lavoro',
     src: 'assets/music/turno-calmo.mp3',
     durationSec: 24,
@@ -3484,11 +3504,166 @@ const MUSIC_TRACKS = [
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
-    id: 'atmosfera',
-    title: 'Atmosfera',
-    originalTitle: 'Wallpaper',
-    mood: 'Leggera e moderna',
-    src: 'assets/music/atmosfera.mp3',
+    id: 'bossa-rilassata',
+    title: 'Bossa rilassata',
+    originalTitle: 'BossaBossa',
+    group: 'Calma',
+    mood: 'Calma e morbida, ritmo brasiliano',
+    src: 'assets/music/bossa-rilassata.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'concentrazione',
+    title: 'Concentrazione',
+    originalTitle: 'Mesmerize',
+    group: 'Concentrazione',
+    mood: 'Profonda e ipnotica, da concentrazione',
+    src: 'assets/music/concentrazione.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'musica-per-pensare',
+    title: 'Musica per pensare',
+    originalTitle: 'Thinking Music',
+    group: 'Concentrazione',
+    mood: 'Da ragionamento e attesa',
+    src: 'assets/music/musica-per-pensare.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'azione-anni-ottanta',
+    title: 'Azione anni ’80',
+    originalTitle: 'Eighties Action',
+    group: 'Energia',
+    mood: 'Carica, stile anni Ottanta',
+    src: 'assets/music/azione-anni-ottanta.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'funky-loop',
+    title: 'Funky loop',
+    originalTitle: 'Funk Game Loop',
+    group: 'Energia',
+    mood: 'Funky e rimbalzante',
+    src: 'assets/music/funky-loop.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'la-discesa',
+    title: 'La discesa',
+    originalTitle: 'The Descent',
+    group: 'Epica e industriale',
+    mood: 'Epica e intensa',
+    src: 'assets/music/la-discesa.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'cavallo-di-ferro',
+    title: 'Cavallo di ferro',
+    originalTitle: 'Iron Horse - Distressed',
+    group: 'Epica e industriale',
+    mood: 'Industriale e potente',
+    src: 'assets/music/cavallo-di-ferro.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'ritmo-continuo',
+    title: 'Ritmo continuo',
+    originalTitle: 'Loopster',
+    group: 'Elettronica',
+    mood: 'Elettronica, brillante e regolare',
+    src: 'assets/music/ritmo-continuo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'rivoluzione-pixel',
+    title: 'Rivoluzione pixel',
+    originalTitle: 'Voxel Revolution',
+    group: 'Elettronica',
+    mood: 'Elettronica stile videogioco',
+    src: 'assets/music/rivoluzione-pixel.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'chitarre-rilassate',
+    title: 'Chitarre rilassate',
+    originalTitle: 'Laid Back Guitars',
+    group: 'Acustica',
+    mood: 'Acustica e distesa',
+    src: 'assets/music/chitarre-rilassate.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'melodia-irlandese',
+    title: 'Melodia irlandese',
+    originalTitle: 'Galway',
+    group: 'Acustica',
+    mood: 'Acustica e vivace, irlandese',
+    src: 'assets/music/melodia-irlandese.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'passo-furtivo',
+    title: 'Passo furtivo',
+    originalTitle: 'Sneaky Snitch',
+    group: 'Festa',
+    mood: 'Giocosa e misteriosa',
+    src: 'assets/music/passo-furtivo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'razzo-in-partenza',
+    title: 'Razzo in partenza',
+    originalTitle: 'Son of a Rocket',
+    group: 'Festa',
+    mood: 'Scatenata e festosa',
+    src: 'assets/music/razzo-in-partenza.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'notte-sul-molo',
+    title: 'Notte sul molo',
+    originalTitle: 'Night on the Docks - Sax',
+    group: 'Notte',
+    mood: 'Notturna, sax morbido',
+    src: 'assets/music/notte-sul-molo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'nebbia-scura',
+    title: 'Nebbia scura',
+    originalTitle: 'Dark Fog',
+    group: 'Notte',
+    mood: 'Notturna e misteriosa',
+    src: 'assets/music/nebbia-scura.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
     attribution: 'Kevin MacLeod (incompetech.com)'
@@ -3497,8 +3672,31 @@ const MUSIC_TRACKS = [
     id: 'energia-giocosa',
     title: 'Energia giocosa',
     originalTitle: 'Itty Bitty 8 Bit',
+    group: 'Allegria',
     mood: 'Allegra, stile videogioco',
     src: 'assets/music/energia-giocosa.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'ape-felice',
+    title: 'Ape felice',
+    originalTitle: 'Happy Bee',
+    group: 'Allegria',
+    mood: 'Allegra e luminosa',
+    src: 'assets/music/ape-felice.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'atmosfera',
+    title: 'Atmosfera',
+    originalTitle: 'Wallpaper',
+    group: 'Positiva',
+    mood: 'Leggera e moderna',
+    src: 'assets/music/atmosfera.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
     attribution: 'Kevin MacLeod (incompetech.com)'
@@ -3507,13 +3705,915 @@ const MUSIC_TRACKS = [
     id: 'positiva',
     title: 'Positiva',
     originalTitle: 'Carefree',
+    group: 'Positiva',
     mood: 'Serena e positiva',
     src: 'assets/music/positiva.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
     attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'limone-leggero',
+    title: 'Limone leggero',
+    originalTitle: 'Easy Lemon',
+    group: 'Calma',
+    mood: 'Fresca, calma e rilassata',
+    src: 'assets/music/limone-leggero.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'meditazione',
+    title: 'Meditazione',
+    originalTitle: 'Meditation Impromptu 01',
+    group: 'Calma',
+    mood: 'Meditativa e calma',
+    src: 'assets/music/meditazione.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'fiume-sereno',
+    title: 'Fiume sereno',
+    originalTitle: 'River Fire',
+    group: 'Calma',
+    mood: 'Calma e mistica',
+    src: 'assets/music/fiume-sereno.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'giorno-d-autunno',
+    title: 'Giorno d’autunno',
+    originalTitle: 'Autumn Day',
+    group: 'Calma',
+    mood: 'Luminosa e calma',
+    src: 'assets/music/giorno-d-autunno.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'attesa-serena',
+    title: 'Attesa serena',
+    originalTitle: 'Lobby Time',
+    group: 'Calma',
+    mood: 'Calma e morbida',
+    src: 'assets/music/attesa-serena.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'arcobaleni',
+    title: 'Arcobaleni',
+    originalTitle: 'Rainbows',
+    group: 'Calma',
+    mood: 'Luminosa e calma',
+    src: 'assets/music/arcobaleni.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'valle-incantata',
+    title: 'Valle incantata',
+    originalTitle: 'Enchanted Valley',
+    group: 'Calma',
+    mood: 'Rilassata e un po’ magica',
+    src: 'assets/music/valle-incantata.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'sottofondo-sereno',
+    title: 'Sottofondo sereno',
+    originalTitle: 'Wish Background',
+    group: 'Calma',
+    mood: 'Calma e serena, da sottofondo lungo',
+    src: 'assets/music/sottofondo-sereno.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'piuma-blu',
+    title: 'Piuma blu',
+    originalTitle: 'Blue Feather',
+    group: 'Concentrazione',
+    mood: 'Calma, scura e misteriosa',
+    src: 'assets/music/piuma-blu.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'regina-delle-nevi',
+    title: 'Regina delle nevi',
+    originalTitle: 'The Snow Queen',
+    group: 'Concentrazione',
+    mood: 'Misteriosa e mistica',
+    src: 'assets/music/regina-delle-nevi.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'momento-zen',
+    title: 'Momento zen',
+    originalTitle: 'That Zen Moment',
+    group: 'Concentrazione',
+    mood: 'Zen, calma e mistica',
+    src: 'assets/music/momento-zen.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'vibrazioni-su-venere',
+    title: 'Vibrazioni su Venere',
+    originalTitle: 'Vibing Over Venus',
+    group: 'Concentrazione',
+    mood: 'Calma e avvolgente',
+    src: 'assets/music/vibrazioni-su-venere.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'serenita',
+    title: 'Serenità',
+    originalTitle: 'Airship Serenity',
+    group: 'Concentrazione',
+    mood: 'Calma e luminosa',
+    src: 'assets/music/serenita.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'filone-d-oro',
+    title: 'Filone d’oro',
+    originalTitle: 'Motherlode',
+    group: 'Energia',
+    mood: 'Travolgente e continua',
+    src: 'assets/music/filone-d-oro.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'prendi-il-comando',
+    title: 'Prendi il comando',
+    originalTitle: 'Take the Lead',
+    group: 'Energia',
+    mood: 'Aggressiva e travolgente',
+    src: 'assets/music/prendi-il-comando.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'go-kart',
+    title: 'Go kart',
+    originalTitle: 'Go Cart',
+    group: 'Energia',
+    mood: 'Veloce e intensa',
+    src: 'assets/music/go-kart.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'colpo-elettrico',
+    title: 'Colpo elettrico',
+    originalTitle: 'Kick Shock',
+    group: 'Energia',
+    mood: 'Elettrica e aggressiva',
+    src: 'assets/music/colpo-elettrico.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'frenesia',
+    title: 'Frenesia',
+    originalTitle: 'Hustle',
+    group: 'Energia',
+    mood: 'Ritmo incalzante',
+    src: 'assets/music/frenesia.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'presentatore',
+    title: 'Presentatore',
+    originalTitle: 'Presenterator',
+    group: 'Energia',
+    mood: 'Brillante e incalzante',
+    src: 'assets/music/presentatore.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'si-parte',
+    title: 'Si parte',
+    originalTitle: 'Rollin at 5',
+    group: 'Energia',
+    mood: 'Rimbalzante e travolgente',
+    src: 'assets/music/si-parte.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'tutta-forza',
+    title: 'Tutta forza',
+    originalTitle: 'Full On',
+    group: 'Epica e industriale',
+    mood: 'Potente ed epica',
+    src: 'assets/music/tutta-forza.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'eta-eroica',
+    title: 'Età eroica',
+    originalTitle: 'Heroic Age',
+    group: 'Epica e industriale',
+    mood: 'Eroica ed epica',
+    src: 'assets/music/eta-eroica.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'reazione-esplosiva',
+    title: 'Reazione esplosiva',
+    originalTitle: 'Volatile Reaction',
+    group: 'Epica e industriale',
+    mood: 'Intensa e aggressiva',
+    src: 'assets/music/reazione-esplosiva.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'implosione',
+    title: 'Implosione',
+    originalTitle: 'Basic Implosion',
+    group: 'Epica e industriale',
+    mood: 'Scura e potente',
+    src: 'assets/music/implosione.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'rinoceronte',
+    title: 'Rinoceronte',
+    originalTitle: 'Rhinoceros',
+    group: 'Epica e industriale',
+    mood: 'Intensa, da azione',
+    src: 'assets/music/rinoceronte.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'lunga-strada',
+    title: 'Lunga strada',
+    originalTitle: 'Long Road Ahead',
+    group: 'Epica e industriale',
+    mood: 'Epica e solenne',
+    src: 'assets/music/lunga-strada.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'jazz-spaziale',
+    title: 'Jazz spaziale',
+    originalTitle: 'Space Jazz',
+    group: 'Elettronica',
+    mood: 'Brillante e rilassata',
+    src: 'assets/music/jazz-spaziale.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'quasi-movimento',
+    title: 'Quasi movimento',
+    originalTitle: 'Quasi Motion',
+    group: 'Elettronica',
+    mood: 'Brillante e regolare',
+    src: 'assets/music/quasi-movimento.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'tech-live',
+    title: 'Tech live',
+    originalTitle: 'Tech Live',
+    group: 'Elettronica',
+    mood: 'Ritmo tecnologico',
+    src: 'assets/music/tech-live.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'futuro-retro',
+    title: 'Futuro retrò',
+    originalTitle: 'RetroFuture Clean',
+    group: 'Elettronica',
+    mood: 'Retrò e travolgente',
+    src: 'assets/music/futuro-retro.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'codice-segreto',
+    title: 'Codice segreto',
+    originalTitle: 'Cipher',
+    group: 'Elettronica',
+    mood: 'Brillante e motivante',
+    src: 'assets/music/codice-segreto.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'flusso-di-ghiaccio',
+    title: 'Flusso di ghiaccio',
+    originalTitle: 'Ice Flow',
+    group: 'Elettronica',
+    mood: 'Intensa e scorrevole',
+    src: 'assets/music/flusso-di-ghiaccio.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'chiaro-di-luna',
+    title: 'Chiaro di luna',
+    originalTitle: 'Mining by Moonlight',
+    group: 'Acustica',
+    mood: 'Vivace e rilassata',
+    src: 'assets/music/chiaro-di-luna.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'senza-tasti',
+    title: 'Senza tasti',
+    originalTitle: 'Fretless',
+    group: 'Acustica',
+    mood: 'Luminosa e rilassata',
+    src: 'assets/music/senza-tasti.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'brunch-jazz',
+    title: 'Brunch jazz',
+    originalTitle: 'Jazz Brunch',
+    group: 'Acustica',
+    mood: 'Jazz morbido e luminoso',
+    src: 'assets/music/brunch-jazz.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'ritmo-morbido',
+    title: 'Ritmo morbido',
+    originalTitle: 'Suave Standpipe',
+    group: 'Acustica',
+    mood: 'Morbida e rilassata',
+    src: 'assets/music/ritmo-morbido.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'fresco-e-rilassato',
+    title: 'Fresco e rilassato',
+    originalTitle: 'Too Cool',
+    group: 'Acustica',
+    mood: 'Fresca e rilassata',
+    src: 'assets/music/fresco-e-rilassato.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'zig-zag',
+    title: 'Zig zag',
+    originalTitle: 'ZigZag',
+    group: 'Acustica',
+    mood: 'Morbida e rilassata',
+    src: 'assets/music/zig-zag.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'tutti-in-pista',
+    title: 'Tutti in pista',
+    originalTitle: 'Who Likes to Party',
+    group: 'Festa',
+    mood: 'Da festa, carica e luminosa',
+    src: 'assets/music/tutti-in-pista.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'spirito-allegro',
+    title: 'Spirito allegro',
+    originalTitle: 'Jaunty Gumption',
+    group: 'Festa',
+    mood: 'Allegra e spensierata',
+    src: 'assets/music/spirito-allegro.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'mattina-festosa',
+    title: 'Mattina festosa',
+    originalTitle: 'Shaving Mirror',
+    group: 'Festa',
+    mood: 'Vivace e rilassata',
+    src: 'assets/music/mattina-festosa.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'luna-park',
+    title: 'Luna park',
+    originalTitle: 'Gaslamp Funworks',
+    group: 'Festa',
+    mood: 'Epica, buffa e luminosa',
+    src: 'assets/music/luna-park.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'natale-nuovo',
+    title: 'Natale nuovo',
+    originalTitle: 'Nouvelle Noel',
+    group: 'Festa',
+    mood: 'Natalizia e rilassata',
+    src: 'assets/music/natale-nuovo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'lo-spettacolo-continua',
+    title: 'Lo spettacolo continua',
+    originalTitle: 'The Show Must Be Go',
+    group: 'Festa',
+    mood: 'Buffa e rimbalzante',
+    src: 'assets/music/lo-spettacolo-continua.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'affare-segreto',
+    title: 'Affare segreto',
+    originalTitle: 'Covert Affair',
+    group: 'Notte',
+    mood: 'Sospesa e misteriosa',
+    src: 'assets/music/affare-segreto.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'sardana',
+    title: 'Sardana',
+    originalTitle: 'Sardana',
+    group: 'Notte',
+    mood: 'Misteriosa e intensa',
+    src: 'assets/music/sardana.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'note-della-notte',
+    title: 'Note della notte',
+    originalTitle: 'Mandeville',
+    group: 'Notte',
+    mood: 'Scura e avvolgente',
+    src: 'assets/music/note-della-notte.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'gobbo-misterioso',
+    title: 'Il gobbo misterioso',
+    originalTitle: 'Pippin the Hunchback',
+    group: 'Notte',
+    mood: 'Misteriosa e rimbalzante',
+    src: 'assets/music/gobbo-misterioso.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'piano-segreto',
+    title: 'Piano segreto',
+    originalTitle: 'Amazing Plan',
+    group: 'Notte',
+    mood: 'Scura e rimbalzante',
+    src: 'assets/music/piano-segreto.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'cane-buffo',
+    title: 'Cane buffo',
+    originalTitle: 'Quirky Dog',
+    group: 'Allegria',
+    mood: 'Buffa e luminosa',
+    src: 'assets/music/cane-buffo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'dolce-sintetizzatore',
+    title: 'Dolce sintetizzatore',
+    originalTitle: 'Mellowtron',
+    group: 'Allegria',
+    mood: 'Dolce e luminosa',
+    src: 'assets/music/dolce-sintetizzatore.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'mondo-pixel',
+    title: 'Mondo pixel',
+    originalTitle: 'Pixelland',
+    group: 'Allegria',
+    mood: 'Buffa e rimbalzante',
+    src: 'assets/music/mondo-pixel.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'gatti-swing',
+    title: 'Gatti swing',
+    originalTitle: 'Hep Cats',
+    group: 'Allegria',
+    mood: 'Swing e regolare',
+    src: 'assets/music/gatti-swing.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'semi-funk',
+    title: 'Semi funk',
+    originalTitle: 'Semi-Funk',
+    group: 'Allegria',
+    mood: 'Funky morbido',
+    src: 'assets/music/semi-funk.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'tempo-allegro',
+    title: 'Tempo allegro',
+    originalTitle: 'Killing Time',
+    group: 'Allegria',
+    mood: 'Luminosa e regolare',
+    src: 'assets/music/tempo-allegro.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'lunedi-allegro',
+    title: 'Lunedì allegro',
+    originalTitle: 'Cheery Monday',
+    group: 'Positiva',
+    mood: 'Allegra e rilassata',
+    src: 'assets/music/lunedi-allegro.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'ritmo-cittadino',
+    title: 'Ritmo cittadino',
+    originalTitle: 'George Street Shuffle',
+    group: 'Positiva',
+    mood: 'Vivace e rilassata',
+    src: 'assets/music/ritmo-cittadino.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'per-strada',
+    title: 'Per strada',
+    originalTitle: 'On My Way',
+    group: 'Positiva',
+    mood: 'Luminosa e regolare',
+    src: 'assets/music/per-strada.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'cuore-caldo',
+    title: 'Cuore caldo',
+    originalTitle: 'Heartwarming',
+    group: 'Positiva',
+    mood: 'Calda e luminosa',
+    src: 'assets/music/cuore-caldo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'l-occasione',
+    title: 'L’occasione',
+    originalTitle: 'Opportunity Walks',
+    group: 'Positiva',
+    mood: 'Rilassata e in movimento',
+    src: 'assets/music/l-occasione.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'desiderio-luminoso',
+    title: 'Desiderio luminoso',
+    originalTitle: 'Bright Wish',
+    group: 'Positiva',
+    mood: 'Breve, luminosa e allegra',
+    src: 'assets/music/desiderio-luminoso.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'gymnopedie',
+    title: 'Gymnopédie',
+    originalTitle: 'Gymnopedie No. 1',
+    group: 'Romantica',
+    mood: 'Dolce, calma e sognante',
+    src: 'assets/music/gymnopedie.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'canzone-d-amore',
+    title: 'Canzone d’amore',
+    originalTitle: 'Love Song',
+    group: 'Romantica',
+    mood: 'Dolce e malinconica',
+    src: 'assets/music/canzone-d-amore.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'sogno-dolce',
+    title: 'Sogno dolce',
+    originalTitle: 'Dream Culture',
+    group: 'Romantica',
+    mood: 'Calma, rilassata e luminosa',
+    src: 'assets/music/sogno-dolce.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'risveglio',
+    title: 'Risveglio',
+    originalTitle: 'Reawakening',
+    group: 'Romantica',
+    mood: 'Calma e tenera',
+    src: 'assets/music/risveglio.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'primo-valzer',
+    title: 'Primo valzer',
+    originalTitle: 'Starting Out Waltz Vivace',
+    group: 'Romantica',
+    mood: 'Valzer leggero e romantico',
+    src: 'assets/music/primo-valzer.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'valzer-elegante',
+    title: 'Valzer elegante',
+    originalTitle: 'Devonshire Waltz Allegretto',
+    group: 'Romantica',
+    mood: 'Valzer elegante e rilassato',
+    src: 'assets/music/valzer-elegante.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'ispirazione',
+    title: 'Ispirazione',
+    originalTitle: 'Inspired',
+    group: 'Motivazionale',
+    mood: 'Luminosa, calma e motivante',
+    src: 'assets/music/ispirazione.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'vita-bella',
+    title: 'Vita bella',
+    originalTitle: 'Life of Riley',
+    group: 'Motivazionale',
+    mood: 'Luminosa e spensierata',
+    src: 'assets/music/vita-bella.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'aggiungi-il-sole',
+    title: 'Aggiungi il sole',
+    originalTitle: 'Adding the Sun',
+    group: 'Motivazionale',
+    mood: 'Calma e luminosa',
+    src: 'assets/music/aggiungi-il-sole.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'parte-degli-angeli',
+    title: 'Parte degli angeli',
+    originalTitle: 'Angel Share',
+    group: 'Motivazionale',
+    mood: 'Luminosa e rilassata',
+    src: 'assets/music/parte-degli-angeli.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'nuovi-orizzonti',
+    title: 'Nuovi orizzonti',
+    originalTitle: 'Nowhere Land',
+    group: 'Motivazionale',
+    mood: 'Luminosa e aperta',
+    src: 'assets/music/nuovi-orizzonti.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'senza-sosta',
+    title: 'Senza sosta',
+    originalTitle: 'Nonstop',
+    group: 'Motivazionale',
+    mood: 'Continua e travolgente',
+    src: 'assets/music/senza-sosta.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'odissea',
+    title: 'Odissea',
+    originalTitle: 'Odyssey',
+    group: 'Motivazionale',
+    mood: 'Luminosa e mistica',
+    src: 'assets/music/odissea.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'scimmie-giranti',
+    title: 'Scimmie giranti',
+    originalTitle: 'Monkeys Spinning Monkeys',
+    group: 'Bambini e giocosa',
+    mood: 'Buffa, luminosa e rimbalzante',
+    src: 'assets/music/scimmie-giranti.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'papera-soffice',
+    title: 'Papera soffice',
+    originalTitle: 'Fluffing a Duck',
+    group: 'Bambini e giocosa',
+    mood: 'Buffa e luminosa',
+    src: 'assets/music/papera-soffice.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'corri-e-ridi',
+    title: 'Corri e ridi',
+    originalTitle: 'Run Amok',
+    group: 'Bambini e giocosa',
+    mood: 'Scatenata e buffa',
+    src: 'assets/music/corri-e-ridi.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'il-costruttore',
+    title: 'Il costruttore',
+    originalTitle: 'The Builder',
+    group: 'Bambini e giocosa',
+    mood: 'Buffa e rimbalzante',
+    src: 'assets/music/il-costruttore.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'marcia-del-bombo',
+    title: 'Marcia del bombo',
+    originalTitle: 'Bumbly March',
+    group: 'Bambini e giocosa',
+    mood: 'Marcia buffa',
+    src: 'assets/music/marcia-del-bombo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'valzer-dell-orsetto',
+    title: 'Valzer dell’orsetto',
+    originalTitle: 'Teddy Bear Waltz',
+    group: 'Bambini e giocosa',
+    mood: 'Valzer dolce e luminoso',
+    src: 'assets/music/valzer-dell-orsetto.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
   }
 ];
+
+// Catalogo raggruppato per atmosfera, nell'ordine di MUSIC_GROUPS:
+// il selettore del montaggio mostra un gruppo (optgroup) per
+// atmosfera, così resta usabile anche con tanti brani.
+function musicTracksByGroup() {
+  return MUSIC_GROUPS
+    .map(group => ({ group, tracks: MUSIC_TRACKS.filter(t => t.group === group) }))
+    .filter(entry => entry.tracks.length > 0);
+}
+
+// Ricerca libera nel catalogo (titolo italiano, titolo originale,
+// atmosfera): alimenta la casella di ricerca sopra il selettore.
+function searchMusicTracks(query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return MUSIC_TRACKS.slice();
+  return MUSIC_TRACKS.filter(t =>
+    t.title.toLowerCase().includes(q) ||
+    t.originalTitle.toLowerCase().includes(q) ||
+    t.group.toLowerCase().includes(q) ||
+    t.mood.toLowerCase().includes(q));
+}
 
 function musicTrackById(trackId) {
   return MUSIC_TRACKS.find(t => t.id === String(trackId || '')) || null;
@@ -11088,7 +12188,7 @@ const UI_STRINGS_IT = {
   'emotion.care': 'Cura',
   'emotion.freedom': 'Libertà',
   'emotion.roots': 'Radici',
-  'novita.title': 'Novità — le 30 funzioni in più',
+  'novita.title': 'Menù — Tutte le funzioni',
   'novita.intro': 'Mani nel Mondo non è solo video e dirette: qui ci sono i servizi dei mestieri. Tocca una funzione per aprirla; i contenuti che pubblichi sono sincronizzati nel cloud per tutti gli iscritti.',
   'novita.loading': 'Caricamento delle Novità…',
   'novita.open': '▼ apri',
@@ -11303,7 +12403,7 @@ const UI_STRINGS_EN = {
   'emotion.care': 'Care',
   'emotion.freedom': 'Freedom',
   'emotion.roots': 'Roots',
-  'novita.title': 'New — the 30 extra features',
+  'novita.title': 'Menu — All the functions',
   'novita.intro': 'Mani nel Mondo is not just videos and live streams: here are the trade services. Tap a feature to open it; what you publish is synced to the cloud for all members.',
   'novita.loading': 'Loading the new features…',
   'novita.open': '▼ open',
@@ -14262,6 +15362,7 @@ function applyUiLanguage() {
   }
 }
 let catalogMode = 'people';
+let esploraTab = 'grid';
 let reportTarget = null;
 let videoObjectUrl = null;
 let currentView = 'feed';
@@ -14529,7 +15630,7 @@ function allMoments() {
 
 
 function currentNavigationEntry() {
-  return navigationStack[navigationStack.length - 1] || { view: 'feed', catalogMode: 'people', modal: null };
+  return navigationStack[navigationStack.length - 1] || { view: 'feed', catalogMode: 'people', esploraTab: 'grid', modal: null };
 }
 
 function updateBackButton() {
@@ -14547,16 +15648,22 @@ function applyNavigationEntry(entry) {
   // (classe auth-locked sul body, regola in styles.css).
   currentView = gatedView(entry.view || 'feed');
   document.body.classList.toggle('auth-locked', !isAuthenticated());
+  // Nei Video a tutto schermo la barra bassa diventa scura e la
+  // barra alta si nasconde: esperienza immersiva stile TikTok.
+  document.body.classList.toggle('in-video', currentView === 'video');
   catalogMode = entry.catalogMode || 'people';
+  if (entry.esploraTab) esploraTab = entry.esploraTab;
   document.querySelectorAll('.bottom-nav button').forEach(btn => btn.classList.toggle('selected', btn.dataset.view === currentView));
   document.querySelectorAll('.view').forEach(view => view.classList.toggle('active', view.id === `view-${currentView}`));
   document.querySelectorAll('[data-catalog]').forEach(btn => btn.classList.toggle('selected', btn.dataset.catalog === catalogMode));
   const dialog = $('#report-dialog');
   if (entry.modal === 'report' && !dialog.open) dialog.showModal();
   if (!entry.modal && dialog.open) dialog.close();
-  if (currentView === 'people') renderCatalog();
+  if (currentView === 'esplora') { applyEsploraTab(); renderCatalog(); }
+  if (currentView === 'video') renderVideoFeed();
   if (currentView === 'messages') renderMessages();
   if (currentView !== 'messages') stopMessagesPolling();
+  if (currentView !== 'video') stopVideoFeedPlayback();
   startPresenceLoops();
   updateBackButton();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -14566,6 +15673,7 @@ function navigateTo(entry, { replace = false } = {}) {
   const nextEntry = {
     view: entry.view || currentView,
     catalogMode: entry.catalogMode || catalogMode,
+    esploraTab: entry.esploraTab || esploraTab,
     modal: entry.modal || null
   };
   if (replace) {
@@ -14582,6 +15690,8 @@ function navigateTo(entry, { replace = false } = {}) {
 }
 
 function goBackInternal() {
+  const sheet = $('#create-sheet-wrap');
+  if (sheet && !sheet.hidden) { closeCreateSheet(); return true; }
   const dialog = $('#report-dialog');
   if (dialog.open && currentNavigationEntry().modal !== 'report') {
     dialog.close();
@@ -14771,6 +15881,375 @@ async function renderCatalog() {
     else { await liveService.followColleague(me, btn.dataset.follow); toast('Collega seguito: ti avviso quando va in diretta.'); }
     renderCatalog();
   }));
+}
+
+// ------------------------------------------------------------------
+// GUSCIO SOCIAL (redesign 2026-12-29, prototipo approvato da Ivan:
+// «deve sembrare un social come Facebook, TikTok e Instagram»).
+// Qui vivono le schermate del nuovo modello: striscia dirette in
+// Home, Video verticali a tutto schermo, Esplora (griglia, Persone,
+// Mappa), testata del Profilo con la Vetrina-globo come copertina,
+// griglia dei propri contenuti, foglio Crea dal «+» centrale e le
+// aperture mirate del Menù «Tutte le funzioni» (vista Novità).
+// Nessuna funzione esistente cambia motore: cambiano casa e
+// aspetto, i servizi e i dati sono gli stessi della 1.3.2.
+// ------------------------------------------------------------------
+function avatarInitials(name) {
+  return String(name || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+}
+
+function myMoments() {
+  const name = currentDisplayName();
+  return allMoments().filter(m => !m.simulated && m.name === name);
+}
+
+// Pillola monete nella barra alta: saldo sempre visibile, come nei
+// social veri; la campanella usa lo stesso conteggio delle
+// notifiche non lette (aggiornato in renderNotifications).
+async function updateTopbar() {
+  const coins = $('#topbar-coins-value');
+  if (coins) {
+    if (!isAuthenticated()) { coins.textContent = '…'; return; }
+    try { coins.textContent = String(await giftService.ensureWallet(currentAccountId())); }
+    catch { coins.textContent = '…'; }
+  }
+  const avatar = $('#composer-avatar');
+  if (avatar) avatar.textContent = avatarInitials(currentDisplayName());
+}
+
+// Striscia «In diretta ora» in Home: le dirette in corso dal
+// servizio dirette vero; il tocco porta alla vista Dirette, dove
+// si guarda e si partecipa come prima.
+async function renderLiveStrip() {
+  const strip = $('#live-strip');
+  const title = $('#live-strip-title');
+  if (!strip || !title) return;
+  let lives = [];
+  try { lives = await liveService.listLives('in-diretta'); } catch { lives = []; }
+  title.hidden = !lives.length;
+  strip.innerHTML = lives.map(l => `
+    <button class="live-card" type="button" data-live-open="${escapeHtml(l.id)}">
+      <span class="live-card-thumb"><span class="live-badge">${l.saleLive ? 'ASTA' : 'LIVE'}</span><span class="live-card-title">${escapeHtml(l.title || 'Diretta')}</span></span>
+      <span class="live-card-meta"><strong>${escapeHtml(l.hostName || '')}</strong><br>${escapeHtml(l.occupation || '')}${l.country ? ` · ${escapeHtml(l.country)}` : ''}</span>
+    </button>`).join('');
+  strip.querySelectorAll('[data-live-open]').forEach(btn => btn.addEventListener('click', () => {
+    navigateTo({ view: 'live', catalogMode, modal: null });
+  }));
+}
+
+// --- Video verticali a tutto schermo (stile TikTok) ---------------
+// Il flusso è costruito con gli stessi momenti e le stesse dirette
+// del feed: prima le dirette in corso, poi i momenti con video,
+// poi gli altri momenti. I pulsanti laterali riusano le azioni
+// vere (complimenti, reazione, condivisione, hashtag, musica);
+// i commenti portano al post nel feed, dove la discussione vive.
+let videoObserver = null;
+function stopVideoFeedPlayback() {
+  if (videoObserver) { videoObserver.disconnect(); videoObserver = null; }
+  document.querySelectorAll('#video-feed video').forEach(v => { try { v.pause(); } catch { /* video già fermo */ } });
+}
+
+async function renderVideoFeed() {
+  const feed = $('#video-feed');
+  if (!feed) return;
+  const scrollTop = feed.scrollTop;
+  let videos = [];
+  let lives = [];
+  try { videos = await mediaService.listVideos(); } catch { videos = []; }
+  try { lives = await liveService.listLives('in-diretta'); } catch { lives = []; }
+  const moments = allMoments();
+  const withVideo = moments.filter(m => m.videoId);
+  const withoutVideo = moments.filter(m => !m.videoId);
+  const ordered = [
+    ...lives.map(live => ({ kind: 'live', live })),
+    ...withVideo.map(moment => ({ kind: 'moment', moment })),
+    ...withoutVideo.map(moment => ({ kind: 'moment', moment }))
+  ];
+  if (!ordered.length) {
+    feed.innerHTML = '<p class="muted video-empty">Nessun video ancora: pubblica il primo dal pulsante + qui sotto.</p>';
+    return;
+  }
+  feed.innerHTML = ordered.map(slide => {
+    if (slide.kind === 'live') {
+      const l = slide.live;
+      return `<article class="vslide vslide-live">
+        <div class="vscene"><div class="vscene-big">🔴 Diretta in corso</div><div class="vscene-small">${escapeHtml(l.title || '')}</div></div>
+        <div class="vrail">
+          <span class="vavatar">${escapeHtml(avatarInitials(l.hostName))}</span>
+          <button type="button" data-live-open="${escapeHtml(l.id)}">👁<span>Guarda</span></button>
+          <button type="button" data-live-open="${escapeHtml(l.id)}">🎁<span>Regalo</span></button>
+        </div>
+        <div class="vcaption">
+          <div class="vname">@${escapeHtml(l.hostName || 'collega')}<span class="live-tag">LIVE</span>${l.saleLive ? '<span class="auction-tag">ASTA</span>' : ''}</div>
+          <p class="vtext">${escapeHtml(l.title || '')}</p>
+          <p class="vtext muted-light">${escapeHtml(l.occupation || '')}${l.country ? ` · ${escapeHtml(l.country)}` : ''} — tocca «Guarda» per entrare nella diretta: commenti, filtri e regali sono lì.</p>
+        </div>
+      </article>`;
+    }
+    const moment = slide.moment;
+    const reacted = state.reactedIds.includes(moment.id);
+    const count = Number(moment.reactions || 0) + (reacted ? 1 : 0);
+    const complimenti = complimentiCount(moment, state);
+    const complimented = (state.complimentiIds || []).includes(moment.id);
+    const comments = state.comments[moment.id] || [];
+    const videoRecord = moment.videoId ? videos.find(v => v.id === moment.videoId) || null : null;
+    const videoUrl = videoRecord ? mediaService.playbackUrl(videoRecord) : null;
+    const track = videoRecord?.musicTrackId ? musicTrackById(videoRecord.musicTrackId) : null;
+    return `<article class="vslide">
+      ${videoUrl
+        ? `<video playsinline loop preload="metadata" src="${escapeHtml(videoUrl)}"${track ? ` data-music-track="${escapeHtml(track.id)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video>`
+        : `<div class="vscene"><div class="vscene-big">${escapeHtml(moment.title || moment.story)}</div><div class="vscene-small">${escapeHtml(moment.scene || '')} · ${escapeHtml(moment.emotion || '')}</div></div>`}
+      <div class="vrail">
+        <span class="vavatar">${escapeHtml(avatarInitials(moment.name))}</span>
+        <button type="button" class="${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}">👏<span>Complimenti</span><strong>${complimenti}</strong></button>
+        <button type="button" data-react="${escapeHtml(moment.id)}">${reacted ? '❤️' : '🤍'}<span>Mi piace</span><strong>${count}</strong></button>
+        <button type="button" data-video-comment="${escapeHtml(moment.id)}">💬<span>Commenti</span><strong>${comments.length}</strong></button>
+        <button type="button" data-share="${escapeHtml(moment.id)}">↗<span>Condividi</span></button>
+        ${track ? `<button type="button" class="disc" data-music-toggle="${escapeHtml(moment.id)}" aria-label="Musica del video: ${escapeHtml(track.title)}">🎵</button>` : ''}
+      </div>
+      <div class="vcaption">
+        <div class="vname">@${escapeHtml(moment.name || '')} · ${escapeHtml(moment.occupation || '')}</div>
+        <p class="vtext">${hashtagHtml(moment.title || moment.story)}</p>
+        ${track ? `<div class="vmusic">🎵 ${escapeHtml(track.title)}</div>` : ''}
+      </div>
+    </article>`;
+  }).join('');
+  feed.scrollTop = scrollTop;
+  // Azioni laterali: stesse funzioni del feed, legate qui perché
+  // le slide nascono dopo il disegno del feed.
+  feed.querySelectorAll('[data-live-open]').forEach(btn => btn.addEventListener('click', () => navigateTo({ view: 'live', catalogMode, modal: null })));
+  feed.querySelectorAll('[data-complimenti]').forEach(btn => btn.addEventListener('click', () => {
+    const wasGiven = (state.complimentiIds || []).includes(btn.dataset.complimenti);
+    state = toggleComplimenti(state, btn.dataset.complimenti); saveState();
+    renderVideoFeed(); renderFeed();
+    toast(wasGiven ? 'Complimenti rimossi.' : '👏 Complimenti inviati!');
+  }));
+  feed.querySelectorAll('[data-react]').forEach(btn => btn.addEventListener('click', () => {
+    state = toggleReaction(state, btn.dataset.react); saveState();
+    renderVideoFeed(); renderFeed();
+  }));
+  feed.querySelectorAll('[data-share]').forEach(btn => btn.addEventListener('click', async () => {
+    const moment = allMoments().find(m => m.id === btn.dataset.share);
+    const text = moment ? `${moment.name} · ${moment.occupation}: ${moment.title || moment.story} — Mani nel Mondo` : 'Mani nel Mondo';
+    if (navigator.share) { try { await navigator.share({ title: 'Mani nel Mondo', text }); } catch { /* condivisione annullata */ } }
+    else if (navigator.clipboard) { await navigator.clipboard.writeText(text).catch(() => {}); toast('Testo del momento copiato: incollalo dove vuoi.'); }
+    else toast('Condivisione non disponibile su questo dispositivo.');
+  }));
+  feed.querySelectorAll('[data-video-comment]').forEach(btn => btn.addEventListener('click', () => {
+    navigateTo({ view: 'feed', catalogMode, modal: null });
+    toast('I commenti sono sotto il post, nel feed Home.');
+  }));
+  feed.querySelectorAll('[data-hashtag]').forEach(btn => btn.addEventListener('click', () => {
+    activeHashtag = btn.dataset.hashtag || '';
+    navigateTo({ view: 'feed', catalogMode, modal: null });
+    renderFeed();
+  }));
+  // Musica sotto i video, come nel feed: parte e si ferma col
+  // video; il disco la spegne senza fermare il video.
+  feed.querySelectorAll('video[data-music-track]').forEach(video => {
+    const audio = document.createElement('audio');
+    const handle = attachMusicToVideo(video, audio, video.dataset.musicTrack);
+    if (!handle) return;
+    const disc = feed.querySelector(`[data-music-toggle="${CSS.escape(video.dataset.musicFor || '')}"]`);
+    disc?.addEventListener('click', () => {
+      const muted = handle.toggleMusicMute();
+      disc.classList.toggle('muted', muted);
+    });
+  });
+  // Riproduzione automatica della slide visibile, pausa delle
+  // altre: il comportamento dei Video di TikTok.
+  if (typeof IntersectionObserver === 'function') {
+    if (videoObserver) videoObserver.disconnect();
+    videoObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const video = entry.target.querySelector('video');
+        if (!video) continue;
+        if (entry.intersectionRatio >= 0.6) video.play?.().catch(() => {});
+        else video.pause?.();
+      }
+    }, { root: feed, threshold: [0, 0.6, 1] });
+    feed.querySelectorAll('.vslide').forEach(slideEl => videoObserver.observe(slideEl));
+  }
+}
+
+// --- Esplora -------------------------------------------------------
+const ESPLORA_GRADIENTS = [
+  'linear-gradient(160deg,#123c69,#38bdf8)', 'linear-gradient(160deg,#7c2d12,#f59e0b)',
+  'linear-gradient(160deg,#14532d,#22c55e)', 'linear-gradient(160deg,#6d28d9,#a78bfa)',
+  'linear-gradient(160deg,#0e7490,#67e8f9)', 'linear-gradient(160deg,#9f1239,#fb7185)'
+];
+function esploraTile(moment, index, dataAttr) {
+  return `<button class="etile" type="button" ${dataAttr}="${escapeHtml(moment.id)}" style="background:${ESPLORA_GRADIENTS[index % ESPLORA_GRADIENTS.length]}">
+    <span class="etile-title">${escapeHtml(moment.title || moment.story || '')}</span>
+    ${moment.videoId ? '<span class="etile-plays">▶ Video</span>' : ''}
+  </button>`;
+}
+
+function renderEsploraGrid() {
+  const grid = $('#esplora-grid');
+  if (!grid) return;
+  const query = $('#esplora-search')?.value || '';
+  const moments = searchMoments(allMoments(), query, ['name', 'occupation', 'country', 'city', 'scene', 'emotion', 'title', 'story']);
+  grid.innerHTML = moments.length
+    ? moments.map((m, i) => esploraTile(m, i, 'data-esplora-open')).join('')
+    : '<div class="card">Nessun contenuto da esplorare per questa ricerca.</div>';
+  grid.querySelectorAll('[data-esplora-open]').forEach(btn => btn.addEventListener('click', () => {
+    const moment = allMoments().find(m => m.id === btn.dataset.esploraOpen);
+    navigateTo({ view: moment && moment.videoId ? 'video' : 'feed', catalogMode, modal: null });
+  }));
+}
+
+// Mappa dei Mestieri dentro Esplora: stessa mappa del mondo e
+// stessi segnaposto della funzione nel Menù (dati e regole in
+// src/data.js), con ricerca, dettaglio zona e «Scrivi» che apre
+// la chat vera.
+let esploraMappaSelectedKey = null;
+async function renderEsploraMappa() {
+  const root = $('#esplora-mappa-root');
+  if (!root) return;
+  const people = await novitaPeople();
+  root.innerHTML = `
+    <label class="search">Cerca per mestiere, città o Paese
+      <input id="esplora-mappa-search" type="search" placeholder="Esempio: saldatore, Siracusa, Francia">
+    </label>
+    <div class="novita-world" id="esplora-mappa-map">
+      <svg class="novita-world-svg" viewBox="${WORLD_MAP_VIEWBOX}" role="img" aria-label="Mappa del mondo con i segnaposto dei lavoratori">
+        ${WORLD_MAP_LAND.map(land => `<path class="novita-world-land" data-land="${land.name}" d="${land.d}"></path>`).join('')}
+        <g id="esplora-mappa-markers"></g>
+      </svg>
+      <p class="muted novita-world-note" id="esplora-mappa-note"></p>
+    </div>
+    <div id="esplora-mappa-detail"></div>
+    <div id="esplora-mappa-list"></div>`;
+  const listEl = root.querySelector('#esplora-mappa-list');
+  const detailEl = root.querySelector('#esplora-mappa-detail');
+  const searchEl = root.querySelector('#esplora-mappa-search');
+  const markersEl = root.querySelector('#esplora-mappa-markers');
+  const noteEl = root.querySelector('#esplora-mappa-note');
+  let focusKey = null;
+  const personCard = p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}${p.id && p.id !== currentAccountId() ? `<div class="actions"><button class="secondary" type="button" data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi a ${escapeHtml(p.name)}</button></div>` : ''}</div>`;
+  const draw = () => {
+    const q = (searchEl.value || '').toLowerCase();
+    const found = people.filter(p => !q || [p.name, p.occupation, p.country, p.city].join(' ').toLowerCase().includes(q));
+    const markers = worldMapMarkers(found);
+    if (esploraMappaSelectedKey && !markers.some(m => m.key === esploraMappaSelectedKey)) esploraMappaSelectedKey = null;
+    markersEl.innerHTML = markers.map(m => `
+      <g class="novita-map-marker${m.key === esploraMappaSelectedKey ? ' novita-map-marker-selected' : ''}" data-marker-key="${m.key}" tabindex="0" role="button" aria-pressed="${m.key === esploraMappaSelectedKey ? 'true' : 'false'}" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">
+        <circle class="novita-map-marker-hit" cx="${m.x}" cy="${m.y}" r="22"></circle>
+        <circle class="novita-map-marker-dot" cx="${m.x}" cy="${m.y}" r="${m.count > 1 ? 13 : 10}"></circle>
+        <text x="${m.x}" y="${m.y + 4}" text-anchor="middle">${m.count}</text>
+        <title>${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}</title>
+      </g>`).join('');
+    markersEl.querySelectorAll('.novita-map-marker').forEach(markerEl => {
+      const toggle = () => {
+        esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, markerEl.dataset.markerKey);
+        focusKey = markerEl.dataset.markerKey;
+        draw();
+      };
+      markerEl.addEventListener('click', toggle);
+      markerEl.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') { event.preventDefault(); toggle(); }
+      });
+    });
+    noteEl.textContent = markers.length
+      ? `${found.length} lavoratori in ${markers.length} zone del mondo: tocca un segnaposto per vedere chi c’è.`
+      : 'Nessun lavoratore da mostrare sulla mappa per questa ricerca.';
+    const zonePeople = worldMapZonePeople(markers, esploraMappaSelectedKey);
+    if (esploraMappaSelectedKey && zonePeople.length) {
+      const zone = markers.find(m => m.key === esploraMappaSelectedKey);
+      detailEl.innerHTML = `
+        <div class="novita-map-detail">
+          <div class="novita-map-detail-head">
+            <strong>${escapeHtml(zone.place || zone.label)}</strong>
+            <button class="secondary" type="button" data-esplora-mappa-close aria-label="Chiudi il dettaglio della zona">✕ Chiudi</button>
+          </div>
+          ${zonePeople.map(personCard).join('')}
+        </div>`;
+      detailEl.querySelector('[data-esplora-mappa-close]').addEventListener('click', () => { esploraMappaSelectedKey = null; draw(); });
+    } else {
+      detailEl.innerHTML = '';
+    }
+    listEl.innerHTML = found.length
+      ? found.map(personCard).join('')
+      : '<p class="muted">Nessun lavoratore trovato: prova con un altro mestiere o un’altra zona.</p>';
+    if (focusKey) {
+      const toFocus = markersEl.querySelector(`[data-marker-key="${focusKey}"]`);
+      focusKey = null;
+      if (toFocus) toFocus.focus();
+    }
+  };
+  searchEl.addEventListener('input', draw);
+  draw();
+}
+
+function applyEsploraTab() {
+  document.querySelectorAll('[data-esplora-tab]').forEach(btn => btn.classList.toggle('on', btn.dataset.esploraTab === esploraTab));
+  const panes = { grid: $('#esplora-pane-grid'), people: $('#esplora-pane-people'), mappa: $('#esplora-pane-mappa') };
+  for (const [key, pane] of Object.entries(panes)) if (pane) pane.hidden = key !== esploraTab;
+  if (esploraTab === 'grid') renderEsploraGrid();
+  if (esploraTab === 'people') renderCatalog();
+  if (esploraTab === 'mappa') renderEsploraMappa();
+}
+
+// --- Profilo: testata social e griglia dei propri contenuti -------
+async function renderProfileHeader() {
+  const nameEl = $('#profile-display-name');
+  if (!nameEl) return;
+  const user = accountService.currentUser();
+  const name = currentDisplayName();
+  nameEl.textContent = name;
+  const avatar = $('#profile-avatar');
+  if (avatar) avatar.textContent = avatarInitials(name);
+  const sub = $('#profile-display-sub');
+  if (sub) sub.textContent = [currentOccupation(), currentCountry()].filter(Boolean).join(' · ');
+  const bio = $('#profile-display-bio');
+  if (bio) bio.textContent = user?.bio || state.profile?.bio || '';
+  const posts = $('#profile-posts-count');
+  if (posts) posts.textContent = String(myMoments().length);
+  const coins = $('#profile-coins-count');
+  if (coins) {
+    try { coins.textContent = String(await giftService.ensureWallet(currentAccountId())); }
+    catch { coins.textContent = '…'; }
+  }
+}
+
+function renderProfileGrid() {
+  const grid = $('#profile-grid');
+  if (!grid) return;
+  const mine = myMoments();
+  grid.innerHTML = mine.length
+    ? mine.map((m, i) => esploraTile(m, i, 'data-profile-open')).join('')
+    : '<div class="card">Ancora nessun contenuto tuo: pubblica il primo dal pulsante + qui sotto.</div>';
+  grid.querySelectorAll('[data-profile-open]').forEach(btn => btn.addEventListener('click', () => {
+    const moment = allMoments().find(m => m.id === btn.dataset.profileOpen);
+    navigateTo({ view: moment && moment.videoId ? 'video' : 'feed', catalogMode, modal: null });
+  }));
+}
+
+// --- Foglio Crea e aperture mirate del Menù ------------------------
+function openCreateSheet() {
+  const wrap = $('#create-sheet-wrap');
+  if (wrap) wrap.hidden = false;
+}
+function closeCreateSheet() {
+  const wrap = $('#create-sheet-wrap');
+  if (wrap) wrap.hidden = true;
+}
+
+// Apertura mirata di una funzione del Menù «Tutte le funzioni»:
+// la vista Novità resta la casa delle 30 funzioni; qui si imposta
+// quale pannello aprire e ci si naviga.
+function openNovitaFeature(key) {
+  novitaOpenKey = key;
+  aiPanelOpen = false;
+  navigateTo({ view: 'novita', catalogMode, modal: null });
+  renderNovita();
+}
+function openAiPanel() {
+  aiPanelOpen = true;
+  novitaOpenKey = null;
+  navigateTo({ view: 'novita', catalogMode, modal: null });
+  renderNovita();
 }
 
 function renderProfile() {
@@ -14976,6 +16455,8 @@ async function renderNotifications() {
   const unread = await liveService.unreadNotificationCount(me);
   const badge = $('#notification-badge');
   if (badge) { badge.hidden = unread === 0; badge.textContent = t('notif.new', { count: unread }); }
+  const topBadge = $('#topbar-notifications-badge');
+  if (topBadge) { topBadge.hidden = unread === 0; topBadge.textContent = unread > 0 ? String(unread) : ''; }
   list.innerHTML = notifications.length ? `
     ${notifications.map(n => `<p class="comment ${n.read ? '' : 'unread'}">${n.type === 'collega-in-diretta' ? '🔴 ' : ''}${escapeHtml(n.text)} <span class="muted">${new Date(n.createdAt).toLocaleString(uiLang === 'it' ? 'it-IT' : uiLang)}</span></p>`).join('')}
     ${unread ? `<button class="secondary" type="button" id="notifications-read-all">${t('notif.markAll')}</button>` : ''}`
@@ -15348,7 +16829,7 @@ async function renderAll() {
   // con iscrizione»): si aggiorna solo l'area account, che invita ad
   // accedere o a registrarsi.
   const steps = isAuthenticated()
-    ? [renderStats, renderStories, renderVetrina, renderFeed, renderCatalog, renderProfile, renderProfileGifts, renderAccount, renderNotifications, renderLive, renderNovita, updateMessagesBadge, renderShopSection, renderOrders]
+    ? [renderStats, renderStories, renderVetrina, renderFeed, renderLiveStrip, renderCatalog, renderProfile, renderProfileHeader, renderProfileGrid, renderProfileGifts, renderAccount, renderNotifications, renderLive, renderNovita, updateMessagesBadge, updateTopbar, renderShopSection, renderOrders]
     : [renderAccount];
   for (const step of steps) {
     try { await step(); } catch (error) { console.warn('Aggiornamento schermata non riuscito:', error); }
@@ -16187,18 +17668,14 @@ document.querySelectorAll('[data-welcome-go]').forEach(btn => btn.addEventListen
   const target = btn.dataset.welcomeGo;
   dismissWelcome();
   if (target === 'live') {
-    document.querySelector('button[data-view="live"]')?.click();
+    navigateTo({ view: 'live', catalogMode, modal: null });
     return;
   }
-  document.querySelector('button[data-view="novita"]')?.click();
-  const featureKey = target === 'map' ? 'mappa' : 'sfida-nazioni';
-  let tries = 0;
-  const timer = setInterval(() => {
-    tries += 1;
-    const toggle = document.querySelector(`[data-novita-toggle="${featureKey}"]`);
-    if (toggle) { toggle.click(); clearInterval(timer); }
-    else if (tries > 24) clearInterval(timer);
-  }, 250);
+  if (target === 'map') {
+    navigateTo({ view: 'esplora', catalogMode, esploraTab: 'mappa', modal: null });
+    return;
+  }
+  openNovitaFeature('sfida-nazioni');
 }));
 
 // ------------------------------------------------------------------
@@ -19007,16 +20484,66 @@ function fillDatalists() {
 document.querySelector('#backend-retry')?.addEventListener('click', () => { bootBackend(); });
 
 document.querySelectorAll('.bottom-nav button').forEach(btn => btn.addEventListener('click', () => {
+  if (!btn.dataset.view) return; // il «+» centrale apre il foglio Crea, non una vista
   if (btn.dataset.view === currentView && !$('#report-dialog').open) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
   navigateTo({ view: btn.dataset.view, catalogMode, modal: null });
 }));
+$('#create-nav-button')?.addEventListener('click', openCreateSheet);
 document.querySelectorAll('[data-catalog]').forEach(btn => btn.addEventListener('click', () => {
   if (btn.dataset.catalog === catalogMode) return;
-  navigateTo({ view: 'people', catalogMode: btn.dataset.catalog, modal: null });
+  navigateTo({ view: 'esplora', catalogMode: btn.dataset.catalog, esploraTab: 'people', modal: null });
 }));
+
+// Barra alta: monete → Profilo, lente → Esplora, campanella →
+// Notifiche. Compositore in Home e scorciatoie varie portano alle
+// viste vere.
+$('#topbar-coins')?.addEventListener('click', () => navigateTo({ view: 'profile', catalogMode, modal: null }));
+$('#topbar-search')?.addEventListener('click', () => navigateTo({ view: 'esplora', catalogMode, modal: null }));
+$('#topbar-notifications')?.addEventListener('click', () => navigateTo({ view: 'notifiche', catalogMode, modal: null }));
+document.querySelectorAll('[data-composer-go]').forEach(btn => btn.addEventListener('click', () => {
+  navigateTo({ view: btn.dataset.composerGo === 'live' ? 'live' : 'create', catalogMode, modal: null });
+}));
+document.querySelectorAll('[data-goto-live]').forEach(btn => btn.addEventListener('click', () => navigateTo({ view: 'live', catalogMode, modal: null })));
+document.querySelectorAll('[data-goto-profile]').forEach(btn => btn.addEventListener('click', () => navigateTo({ view: 'profile', catalogMode, modal: null })));
+
+// Schede di Esplora e ricerca nella griglia.
+document.querySelectorAll('[data-esplora-tab]').forEach(btn => btn.addEventListener('click', () => {
+  if (btn.dataset.esploraTab === esploraTab) return;
+  navigateTo({ view: 'esplora', catalogMode, esploraTab: btn.dataset.esploraTab, modal: null });
+}));
+$('#esplora-search')?.addEventListener('input', () => { if (esploraTab === 'grid') renderEsploraGrid(); });
+
+// Foglio Crea: ogni voce chiude il foglio e apre la funzione vera.
+$('#create-sheet-close')?.addEventListener('click', closeCreateSheet);
+$('#create-sheet-wrap')?.addEventListener('click', event => { if (event.target === event.currentTarget) closeCreateSheet(); });
+document.querySelectorAll('[data-create-go]').forEach(btn => btn.addEventListener('click', () => {
+  const target = btn.dataset.createGo;
+  closeCreateSheet();
+  if (target === 'live') { navigateTo({ view: 'live', catalogMode, modal: null }); return; }
+  if (target === 'ai') { openAiPanel(); return; }
+  if (target === 'sos') { openNovitaFeature('sos'); return; }
+  navigateTo({ view: 'create', catalogMode, modal: null });
+  const form = target === 'story' ? $('#story-form') : $('#moment-form');
+  if (form) setTimeout(() => form.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+}));
+
+// Scorciatoie del Menù «Tutte le funzioni».
+document.querySelectorAll('[data-menu-go]').forEach(btn => btn.addEventListener('click', () => {
+  const target = btn.dataset.menuGo;
+  if (target === 'games') { openNovitaFeature('sfida-nazioni'); return; }
+  if (target === 'ai') { openAiPanel(); return; }
+  navigateTo({ view: 'profile', catalogMode, modal: null });
+  const anchor = target === 'shop' ? $('#shop-card') : target === 'orders' ? $('#orders-root') : $('#account-card');
+  if (anchor) setTimeout(() => anchor.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+}));
+
+// Pulsanti della testata del Profilo.
+$('#profile-menu-btn')?.addEventListener('click', () => navigateTo({ view: 'novita', catalogMode, modal: null }));
+$('#profile-cv-btn')?.addEventListener('click', () => openNovitaFeature('cv'));
+$('#profile-edit-btn')?.addEventListener('click', () => $('#account-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 $('#back-button').addEventListener('click', () => { goBackInternal(); });
 $('#report-cancel').addEventListener('click', () => { goBackInternal(); });
 $('#report-dialog').addEventListener('cancel', event => {
@@ -19072,11 +20599,19 @@ function syncPreviewMusic() {
 {
   const select = $('#music-select');
   if (select) {
-    for (const track of MUSIC_TRACKS) {
-      const option = document.createElement('option');
-      option.value = track.id;
-      option.textContent = `🎵 ${track.title} — ${track.mood}`;
-      select.appendChild(option);
+    // Selettore raggruppato per atmosfera (optgroup): con 20 brani
+    // l'elenco piatto sarebbe illeggibile; ogni gruppo è un'atmosfera
+    // e ogni brano si può sentire in anteprima col video.
+    for (const { group, tracks } of musicTracksByGroup()) {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = group;
+      for (const track of tracks) {
+        const option = document.createElement('option');
+        option.value = track.id;
+        option.textContent = `🎵 ${track.title} — ${track.mood}`;
+        optgroup.appendChild(option);
+      }
+      select.appendChild(optgroup);
     }
     select.addEventListener('change', syncPreviewMusic);
   }

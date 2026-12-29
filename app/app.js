@@ -1,6 +1,6 @@
 import { COUNTRIES, EXAMPLE_PROFILES, OCCUPATIONS, SAFETY_RULES, TRADE_JOKES, VETRINA_CARRELLATA, VETRINA_VIDEOS, WORLD_MAP_LAND, WORLD_MAP_VIEWBOX, toggleWorldMapSelection, worldMapMarkers, worldMapZonePeople } from './data.js';
 import { addComment, blockProfile, complimentiCount, createMoment, createNavigation, deleteComment, deleteMoment, extractHashtags, filterByHashtag, hashtagsOf, normalize, popNavigation, pushNavigation, reportContent, sanitizeState, searchItems, searchMoments, toggleComplimenti, togglePasswordVisibility, toggleReaction, validateMoment, visibleProfiles } from './core.js';
-import { MUSIC_TRACKS, attachMusicToVideo, musicCredits, musicTrackById } from './music.js';
+import { MUSIC_TRACKS, attachMusicToVideo, musicCredits, musicTrackById, musicTracksByGroup } from './music.js';
 import { pushTokensOf, registerPushToken, sendPushViaServer } from './push.js';
 import { ACCOUNT_STORAGE_KEY, createAccountService } from './account.js';
 import { createDataStore } from './store.js';
@@ -48,6 +48,7 @@ function applyUiLanguage() {
   }
 }
 let catalogMode = 'people';
+let esploraTab = 'grid';
 let reportTarget = null;
 let videoObjectUrl = null;
 let currentView = 'feed';
@@ -315,7 +316,7 @@ function allMoments() {
 
 
 function currentNavigationEntry() {
-  return navigationStack[navigationStack.length - 1] || { view: 'feed', catalogMode: 'people', modal: null };
+  return navigationStack[navigationStack.length - 1] || { view: 'feed', catalogMode: 'people', esploraTab: 'grid', modal: null };
 }
 
 function updateBackButton() {
@@ -333,16 +334,22 @@ function applyNavigationEntry(entry) {
   // (classe auth-locked sul body, regola in styles.css).
   currentView = gatedView(entry.view || 'feed');
   document.body.classList.toggle('auth-locked', !isAuthenticated());
+  // Nei Video a tutto schermo la barra bassa diventa scura e la
+  // barra alta si nasconde: esperienza immersiva stile TikTok.
+  document.body.classList.toggle('in-video', currentView === 'video');
   catalogMode = entry.catalogMode || 'people';
+  if (entry.esploraTab) esploraTab = entry.esploraTab;
   document.querySelectorAll('.bottom-nav button').forEach(btn => btn.classList.toggle('selected', btn.dataset.view === currentView));
   document.querySelectorAll('.view').forEach(view => view.classList.toggle('active', view.id === `view-${currentView}`));
   document.querySelectorAll('[data-catalog]').forEach(btn => btn.classList.toggle('selected', btn.dataset.catalog === catalogMode));
   const dialog = $('#report-dialog');
   if (entry.modal === 'report' && !dialog.open) dialog.showModal();
   if (!entry.modal && dialog.open) dialog.close();
-  if (currentView === 'people') renderCatalog();
+  if (currentView === 'esplora') { applyEsploraTab(); renderCatalog(); }
+  if (currentView === 'video') renderVideoFeed();
   if (currentView === 'messages') renderMessages();
   if (currentView !== 'messages') stopMessagesPolling();
+  if (currentView !== 'video') stopVideoFeedPlayback();
   startPresenceLoops();
   updateBackButton();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -352,6 +359,7 @@ function navigateTo(entry, { replace = false } = {}) {
   const nextEntry = {
     view: entry.view || currentView,
     catalogMode: entry.catalogMode || catalogMode,
+    esploraTab: entry.esploraTab || esploraTab,
     modal: entry.modal || null
   };
   if (replace) {
@@ -368,6 +376,8 @@ function navigateTo(entry, { replace = false } = {}) {
 }
 
 function goBackInternal() {
+  const sheet = $('#create-sheet-wrap');
+  if (sheet && !sheet.hidden) { closeCreateSheet(); return true; }
   const dialog = $('#report-dialog');
   if (dialog.open && currentNavigationEntry().modal !== 'report') {
     dialog.close();
@@ -557,6 +567,375 @@ async function renderCatalog() {
     else { await liveService.followColleague(me, btn.dataset.follow); toast('Collega seguito: ti avviso quando va in diretta.'); }
     renderCatalog();
   }));
+}
+
+// ------------------------------------------------------------------
+// GUSCIO SOCIAL (redesign 2026-12-29, prototipo approvato da Ivan:
+// «deve sembrare un social come Facebook, TikTok e Instagram»).
+// Qui vivono le schermate del nuovo modello: striscia dirette in
+// Home, Video verticali a tutto schermo, Esplora (griglia, Persone,
+// Mappa), testata del Profilo con la Vetrina-globo come copertina,
+// griglia dei propri contenuti, foglio Crea dal «+» centrale e le
+// aperture mirate del Menù «Tutte le funzioni» (vista Novità).
+// Nessuna funzione esistente cambia motore: cambiano casa e
+// aspetto, i servizi e i dati sono gli stessi della 1.3.2.
+// ------------------------------------------------------------------
+function avatarInitials(name) {
+  return String(name || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+}
+
+function myMoments() {
+  const name = currentDisplayName();
+  return allMoments().filter(m => !m.simulated && m.name === name);
+}
+
+// Pillola monete nella barra alta: saldo sempre visibile, come nei
+// social veri; la campanella usa lo stesso conteggio delle
+// notifiche non lette (aggiornato in renderNotifications).
+async function updateTopbar() {
+  const coins = $('#topbar-coins-value');
+  if (coins) {
+    if (!isAuthenticated()) { coins.textContent = '…'; return; }
+    try { coins.textContent = String(await giftService.ensureWallet(currentAccountId())); }
+    catch { coins.textContent = '…'; }
+  }
+  const avatar = $('#composer-avatar');
+  if (avatar) avatar.textContent = avatarInitials(currentDisplayName());
+}
+
+// Striscia «In diretta ora» in Home: le dirette in corso dal
+// servizio dirette vero; il tocco porta alla vista Dirette, dove
+// si guarda e si partecipa come prima.
+async function renderLiveStrip() {
+  const strip = $('#live-strip');
+  const title = $('#live-strip-title');
+  if (!strip || !title) return;
+  let lives = [];
+  try { lives = await liveService.listLives('in-diretta'); } catch { lives = []; }
+  title.hidden = !lives.length;
+  strip.innerHTML = lives.map(l => `
+    <button class="live-card" type="button" data-live-open="${escapeHtml(l.id)}">
+      <span class="live-card-thumb"><span class="live-badge">${l.saleLive ? 'ASTA' : 'LIVE'}</span><span class="live-card-title">${escapeHtml(l.title || 'Diretta')}</span></span>
+      <span class="live-card-meta"><strong>${escapeHtml(l.hostName || '')}</strong><br>${escapeHtml(l.occupation || '')}${l.country ? ` · ${escapeHtml(l.country)}` : ''}</span>
+    </button>`).join('');
+  strip.querySelectorAll('[data-live-open]').forEach(btn => btn.addEventListener('click', () => {
+    navigateTo({ view: 'live', catalogMode, modal: null });
+  }));
+}
+
+// --- Video verticali a tutto schermo (stile TikTok) ---------------
+// Il flusso è costruito con gli stessi momenti e le stesse dirette
+// del feed: prima le dirette in corso, poi i momenti con video,
+// poi gli altri momenti. I pulsanti laterali riusano le azioni
+// vere (complimenti, reazione, condivisione, hashtag, musica);
+// i commenti portano al post nel feed, dove la discussione vive.
+let videoObserver = null;
+function stopVideoFeedPlayback() {
+  if (videoObserver) { videoObserver.disconnect(); videoObserver = null; }
+  document.querySelectorAll('#video-feed video').forEach(v => { try { v.pause(); } catch { /* video già fermo */ } });
+}
+
+async function renderVideoFeed() {
+  const feed = $('#video-feed');
+  if (!feed) return;
+  const scrollTop = feed.scrollTop;
+  let videos = [];
+  let lives = [];
+  try { videos = await mediaService.listVideos(); } catch { videos = []; }
+  try { lives = await liveService.listLives('in-diretta'); } catch { lives = []; }
+  const moments = allMoments();
+  const withVideo = moments.filter(m => m.videoId);
+  const withoutVideo = moments.filter(m => !m.videoId);
+  const ordered = [
+    ...lives.map(live => ({ kind: 'live', live })),
+    ...withVideo.map(moment => ({ kind: 'moment', moment })),
+    ...withoutVideo.map(moment => ({ kind: 'moment', moment }))
+  ];
+  if (!ordered.length) {
+    feed.innerHTML = '<p class="muted video-empty">Nessun video ancora: pubblica il primo dal pulsante + qui sotto.</p>';
+    return;
+  }
+  feed.innerHTML = ordered.map(slide => {
+    if (slide.kind === 'live') {
+      const l = slide.live;
+      return `<article class="vslide vslide-live">
+        <div class="vscene"><div class="vscene-big">🔴 Diretta in corso</div><div class="vscene-small">${escapeHtml(l.title || '')}</div></div>
+        <div class="vrail">
+          <span class="vavatar">${escapeHtml(avatarInitials(l.hostName))}</span>
+          <button type="button" data-live-open="${escapeHtml(l.id)}">👁<span>Guarda</span></button>
+          <button type="button" data-live-open="${escapeHtml(l.id)}">🎁<span>Regalo</span></button>
+        </div>
+        <div class="vcaption">
+          <div class="vname">@${escapeHtml(l.hostName || 'collega')}<span class="live-tag">LIVE</span>${l.saleLive ? '<span class="auction-tag">ASTA</span>' : ''}</div>
+          <p class="vtext">${escapeHtml(l.title || '')}</p>
+          <p class="vtext muted-light">${escapeHtml(l.occupation || '')}${l.country ? ` · ${escapeHtml(l.country)}` : ''} — tocca «Guarda» per entrare nella diretta: commenti, filtri e regali sono lì.</p>
+        </div>
+      </article>`;
+    }
+    const moment = slide.moment;
+    const reacted = state.reactedIds.includes(moment.id);
+    const count = Number(moment.reactions || 0) + (reacted ? 1 : 0);
+    const complimenti = complimentiCount(moment, state);
+    const complimented = (state.complimentiIds || []).includes(moment.id);
+    const comments = state.comments[moment.id] || [];
+    const videoRecord = moment.videoId ? videos.find(v => v.id === moment.videoId) || null : null;
+    const videoUrl = videoRecord ? mediaService.playbackUrl(videoRecord) : null;
+    const track = videoRecord?.musicTrackId ? musicTrackById(videoRecord.musicTrackId) : null;
+    return `<article class="vslide">
+      ${videoUrl
+        ? `<video playsinline loop preload="metadata" src="${escapeHtml(videoUrl)}"${track ? ` data-music-track="${escapeHtml(track.id)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video>`
+        : `<div class="vscene"><div class="vscene-big">${escapeHtml(moment.title || moment.story)}</div><div class="vscene-small">${escapeHtml(moment.scene || '')} · ${escapeHtml(moment.emotion || '')}</div></div>`}
+      <div class="vrail">
+        <span class="vavatar">${escapeHtml(avatarInitials(moment.name))}</span>
+        <button type="button" class="${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}">👏<span>Complimenti</span><strong>${complimenti}</strong></button>
+        <button type="button" data-react="${escapeHtml(moment.id)}">${reacted ? '❤️' : '🤍'}<span>Mi piace</span><strong>${count}</strong></button>
+        <button type="button" data-video-comment="${escapeHtml(moment.id)}">💬<span>Commenti</span><strong>${comments.length}</strong></button>
+        <button type="button" data-share="${escapeHtml(moment.id)}">↗<span>Condividi</span></button>
+        ${track ? `<button type="button" class="disc" data-music-toggle="${escapeHtml(moment.id)}" aria-label="Musica del video: ${escapeHtml(track.title)}">🎵</button>` : ''}
+      </div>
+      <div class="vcaption">
+        <div class="vname">@${escapeHtml(moment.name || '')} · ${escapeHtml(moment.occupation || '')}</div>
+        <p class="vtext">${hashtagHtml(moment.title || moment.story)}</p>
+        ${track ? `<div class="vmusic">🎵 ${escapeHtml(track.title)}</div>` : ''}
+      </div>
+    </article>`;
+  }).join('');
+  feed.scrollTop = scrollTop;
+  // Azioni laterali: stesse funzioni del feed, legate qui perché
+  // le slide nascono dopo il disegno del feed.
+  feed.querySelectorAll('[data-live-open]').forEach(btn => btn.addEventListener('click', () => navigateTo({ view: 'live', catalogMode, modal: null })));
+  feed.querySelectorAll('[data-complimenti]').forEach(btn => btn.addEventListener('click', () => {
+    const wasGiven = (state.complimentiIds || []).includes(btn.dataset.complimenti);
+    state = toggleComplimenti(state, btn.dataset.complimenti); saveState();
+    renderVideoFeed(); renderFeed();
+    toast(wasGiven ? 'Complimenti rimossi.' : '👏 Complimenti inviati!');
+  }));
+  feed.querySelectorAll('[data-react]').forEach(btn => btn.addEventListener('click', () => {
+    state = toggleReaction(state, btn.dataset.react); saveState();
+    renderVideoFeed(); renderFeed();
+  }));
+  feed.querySelectorAll('[data-share]').forEach(btn => btn.addEventListener('click', async () => {
+    const moment = allMoments().find(m => m.id === btn.dataset.share);
+    const text = moment ? `${moment.name} · ${moment.occupation}: ${moment.title || moment.story} — Mani nel Mondo` : 'Mani nel Mondo';
+    if (navigator.share) { try { await navigator.share({ title: 'Mani nel Mondo', text }); } catch { /* condivisione annullata */ } }
+    else if (navigator.clipboard) { await navigator.clipboard.writeText(text).catch(() => {}); toast('Testo del momento copiato: incollalo dove vuoi.'); }
+    else toast('Condivisione non disponibile su questo dispositivo.');
+  }));
+  feed.querySelectorAll('[data-video-comment]').forEach(btn => btn.addEventListener('click', () => {
+    navigateTo({ view: 'feed', catalogMode, modal: null });
+    toast('I commenti sono sotto il post, nel feed Home.');
+  }));
+  feed.querySelectorAll('[data-hashtag]').forEach(btn => btn.addEventListener('click', () => {
+    activeHashtag = btn.dataset.hashtag || '';
+    navigateTo({ view: 'feed', catalogMode, modal: null });
+    renderFeed();
+  }));
+  // Musica sotto i video, come nel feed: parte e si ferma col
+  // video; il disco la spegne senza fermare il video.
+  feed.querySelectorAll('video[data-music-track]').forEach(video => {
+    const audio = document.createElement('audio');
+    const handle = attachMusicToVideo(video, audio, video.dataset.musicTrack);
+    if (!handle) return;
+    const disc = feed.querySelector(`[data-music-toggle="${CSS.escape(video.dataset.musicFor || '')}"]`);
+    disc?.addEventListener('click', () => {
+      const muted = handle.toggleMusicMute();
+      disc.classList.toggle('muted', muted);
+    });
+  });
+  // Riproduzione automatica della slide visibile, pausa delle
+  // altre: il comportamento dei Video di TikTok.
+  if (typeof IntersectionObserver === 'function') {
+    if (videoObserver) videoObserver.disconnect();
+    videoObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const video = entry.target.querySelector('video');
+        if (!video) continue;
+        if (entry.intersectionRatio >= 0.6) video.play?.().catch(() => {});
+        else video.pause?.();
+      }
+    }, { root: feed, threshold: [0, 0.6, 1] });
+    feed.querySelectorAll('.vslide').forEach(slideEl => videoObserver.observe(slideEl));
+  }
+}
+
+// --- Esplora -------------------------------------------------------
+const ESPLORA_GRADIENTS = [
+  'linear-gradient(160deg,#123c69,#38bdf8)', 'linear-gradient(160deg,#7c2d12,#f59e0b)',
+  'linear-gradient(160deg,#14532d,#22c55e)', 'linear-gradient(160deg,#6d28d9,#a78bfa)',
+  'linear-gradient(160deg,#0e7490,#67e8f9)', 'linear-gradient(160deg,#9f1239,#fb7185)'
+];
+function esploraTile(moment, index, dataAttr) {
+  return `<button class="etile" type="button" ${dataAttr}="${escapeHtml(moment.id)}" style="background:${ESPLORA_GRADIENTS[index % ESPLORA_GRADIENTS.length]}">
+    <span class="etile-title">${escapeHtml(moment.title || moment.story || '')}</span>
+    ${moment.videoId ? '<span class="etile-plays">▶ Video</span>' : ''}
+  </button>`;
+}
+
+function renderEsploraGrid() {
+  const grid = $('#esplora-grid');
+  if (!grid) return;
+  const query = $('#esplora-search')?.value || '';
+  const moments = searchMoments(allMoments(), query, ['name', 'occupation', 'country', 'city', 'scene', 'emotion', 'title', 'story']);
+  grid.innerHTML = moments.length
+    ? moments.map((m, i) => esploraTile(m, i, 'data-esplora-open')).join('')
+    : '<div class="card">Nessun contenuto da esplorare per questa ricerca.</div>';
+  grid.querySelectorAll('[data-esplora-open]').forEach(btn => btn.addEventListener('click', () => {
+    const moment = allMoments().find(m => m.id === btn.dataset.esploraOpen);
+    navigateTo({ view: moment && moment.videoId ? 'video' : 'feed', catalogMode, modal: null });
+  }));
+}
+
+// Mappa dei Mestieri dentro Esplora: stessa mappa del mondo e
+// stessi segnaposto della funzione nel Menù (dati e regole in
+// src/data.js), con ricerca, dettaglio zona e «Scrivi» che apre
+// la chat vera.
+let esploraMappaSelectedKey = null;
+async function renderEsploraMappa() {
+  const root = $('#esplora-mappa-root');
+  if (!root) return;
+  const people = await novitaPeople();
+  root.innerHTML = `
+    <label class="search">Cerca per mestiere, città o Paese
+      <input id="esplora-mappa-search" type="search" placeholder="Esempio: saldatore, Siracusa, Francia">
+    </label>
+    <div class="novita-world" id="esplora-mappa-map">
+      <svg class="novita-world-svg" viewBox="${WORLD_MAP_VIEWBOX}" role="img" aria-label="Mappa del mondo con i segnaposto dei lavoratori">
+        ${WORLD_MAP_LAND.map(land => `<path class="novita-world-land" data-land="${land.name}" d="${land.d}"></path>`).join('')}
+        <g id="esplora-mappa-markers"></g>
+      </svg>
+      <p class="muted novita-world-note" id="esplora-mappa-note"></p>
+    </div>
+    <div id="esplora-mappa-detail"></div>
+    <div id="esplora-mappa-list"></div>`;
+  const listEl = root.querySelector('#esplora-mappa-list');
+  const detailEl = root.querySelector('#esplora-mappa-detail');
+  const searchEl = root.querySelector('#esplora-mappa-search');
+  const markersEl = root.querySelector('#esplora-mappa-markers');
+  const noteEl = root.querySelector('#esplora-mappa-note');
+  let focusKey = null;
+  const personCard = p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}${p.id && p.id !== currentAccountId() ? `<div class="actions"><button class="secondary" type="button" data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi a ${escapeHtml(p.name)}</button></div>` : ''}</div>`;
+  const draw = () => {
+    const q = (searchEl.value || '').toLowerCase();
+    const found = people.filter(p => !q || [p.name, p.occupation, p.country, p.city].join(' ').toLowerCase().includes(q));
+    const markers = worldMapMarkers(found);
+    if (esploraMappaSelectedKey && !markers.some(m => m.key === esploraMappaSelectedKey)) esploraMappaSelectedKey = null;
+    markersEl.innerHTML = markers.map(m => `
+      <g class="novita-map-marker${m.key === esploraMappaSelectedKey ? ' novita-map-marker-selected' : ''}" data-marker-key="${m.key}" tabindex="0" role="button" aria-pressed="${m.key === esploraMappaSelectedKey ? 'true' : 'false'}" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">
+        <circle class="novita-map-marker-hit" cx="${m.x}" cy="${m.y}" r="22"></circle>
+        <circle class="novita-map-marker-dot" cx="${m.x}" cy="${m.y}" r="${m.count > 1 ? 13 : 10}"></circle>
+        <text x="${m.x}" y="${m.y + 4}" text-anchor="middle">${m.count}</text>
+        <title>${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}</title>
+      </g>`).join('');
+    markersEl.querySelectorAll('.novita-map-marker').forEach(markerEl => {
+      const toggle = () => {
+        esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, markerEl.dataset.markerKey);
+        focusKey = markerEl.dataset.markerKey;
+        draw();
+      };
+      markerEl.addEventListener('click', toggle);
+      markerEl.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') { event.preventDefault(); toggle(); }
+      });
+    });
+    noteEl.textContent = markers.length
+      ? `${found.length} lavoratori in ${markers.length} zone del mondo: tocca un segnaposto per vedere chi c’è.`
+      : 'Nessun lavoratore da mostrare sulla mappa per questa ricerca.';
+    const zonePeople = worldMapZonePeople(markers, esploraMappaSelectedKey);
+    if (esploraMappaSelectedKey && zonePeople.length) {
+      const zone = markers.find(m => m.key === esploraMappaSelectedKey);
+      detailEl.innerHTML = `
+        <div class="novita-map-detail">
+          <div class="novita-map-detail-head">
+            <strong>${escapeHtml(zone.place || zone.label)}</strong>
+            <button class="secondary" type="button" data-esplora-mappa-close aria-label="Chiudi il dettaglio della zona">✕ Chiudi</button>
+          </div>
+          ${zonePeople.map(personCard).join('')}
+        </div>`;
+      detailEl.querySelector('[data-esplora-mappa-close]').addEventListener('click', () => { esploraMappaSelectedKey = null; draw(); });
+    } else {
+      detailEl.innerHTML = '';
+    }
+    listEl.innerHTML = found.length
+      ? found.map(personCard).join('')
+      : '<p class="muted">Nessun lavoratore trovato: prova con un altro mestiere o un’altra zona.</p>';
+    if (focusKey) {
+      const toFocus = markersEl.querySelector(`[data-marker-key="${focusKey}"]`);
+      focusKey = null;
+      if (toFocus) toFocus.focus();
+    }
+  };
+  searchEl.addEventListener('input', draw);
+  draw();
+}
+
+function applyEsploraTab() {
+  document.querySelectorAll('[data-esplora-tab]').forEach(btn => btn.classList.toggle('on', btn.dataset.esploraTab === esploraTab));
+  const panes = { grid: $('#esplora-pane-grid'), people: $('#esplora-pane-people'), mappa: $('#esplora-pane-mappa') };
+  for (const [key, pane] of Object.entries(panes)) if (pane) pane.hidden = key !== esploraTab;
+  if (esploraTab === 'grid') renderEsploraGrid();
+  if (esploraTab === 'people') renderCatalog();
+  if (esploraTab === 'mappa') renderEsploraMappa();
+}
+
+// --- Profilo: testata social e griglia dei propri contenuti -------
+async function renderProfileHeader() {
+  const nameEl = $('#profile-display-name');
+  if (!nameEl) return;
+  const user = accountService.currentUser();
+  const name = currentDisplayName();
+  nameEl.textContent = name;
+  const avatar = $('#profile-avatar');
+  if (avatar) avatar.textContent = avatarInitials(name);
+  const sub = $('#profile-display-sub');
+  if (sub) sub.textContent = [currentOccupation(), currentCountry()].filter(Boolean).join(' · ');
+  const bio = $('#profile-display-bio');
+  if (bio) bio.textContent = user?.bio || state.profile?.bio || '';
+  const posts = $('#profile-posts-count');
+  if (posts) posts.textContent = String(myMoments().length);
+  const coins = $('#profile-coins-count');
+  if (coins) {
+    try { coins.textContent = String(await giftService.ensureWallet(currentAccountId())); }
+    catch { coins.textContent = '…'; }
+  }
+}
+
+function renderProfileGrid() {
+  const grid = $('#profile-grid');
+  if (!grid) return;
+  const mine = myMoments();
+  grid.innerHTML = mine.length
+    ? mine.map((m, i) => esploraTile(m, i, 'data-profile-open')).join('')
+    : '<div class="card">Ancora nessun contenuto tuo: pubblica il primo dal pulsante + qui sotto.</div>';
+  grid.querySelectorAll('[data-profile-open]').forEach(btn => btn.addEventListener('click', () => {
+    const moment = allMoments().find(m => m.id === btn.dataset.profileOpen);
+    navigateTo({ view: moment && moment.videoId ? 'video' : 'feed', catalogMode, modal: null });
+  }));
+}
+
+// --- Foglio Crea e aperture mirate del Menù ------------------------
+function openCreateSheet() {
+  const wrap = $('#create-sheet-wrap');
+  if (wrap) wrap.hidden = false;
+}
+function closeCreateSheet() {
+  const wrap = $('#create-sheet-wrap');
+  if (wrap) wrap.hidden = true;
+}
+
+// Apertura mirata di una funzione del Menù «Tutte le funzioni»:
+// la vista Novità resta la casa delle 30 funzioni; qui si imposta
+// quale pannello aprire e ci si naviga.
+function openNovitaFeature(key) {
+  novitaOpenKey = key;
+  aiPanelOpen = false;
+  navigateTo({ view: 'novita', catalogMode, modal: null });
+  renderNovita();
+}
+function openAiPanel() {
+  aiPanelOpen = true;
+  novitaOpenKey = null;
+  navigateTo({ view: 'novita', catalogMode, modal: null });
+  renderNovita();
 }
 
 function renderProfile() {
@@ -762,6 +1141,8 @@ async function renderNotifications() {
   const unread = await liveService.unreadNotificationCount(me);
   const badge = $('#notification-badge');
   if (badge) { badge.hidden = unread === 0; badge.textContent = t('notif.new', { count: unread }); }
+  const topBadge = $('#topbar-notifications-badge');
+  if (topBadge) { topBadge.hidden = unread === 0; topBadge.textContent = unread > 0 ? String(unread) : ''; }
   list.innerHTML = notifications.length ? `
     ${notifications.map(n => `<p class="comment ${n.read ? '' : 'unread'}">${n.type === 'collega-in-diretta' ? '🔴 ' : ''}${escapeHtml(n.text)} <span class="muted">${new Date(n.createdAt).toLocaleString(uiLang === 'it' ? 'it-IT' : uiLang)}</span></p>`).join('')}
     ${unread ? `<button class="secondary" type="button" id="notifications-read-all">${t('notif.markAll')}</button>` : ''}`
@@ -1134,7 +1515,7 @@ async function renderAll() {
   // con iscrizione»): si aggiorna solo l'area account, che invita ad
   // accedere o a registrarsi.
   const steps = isAuthenticated()
-    ? [renderStats, renderStories, renderVetrina, renderFeed, renderCatalog, renderProfile, renderProfileGifts, renderAccount, renderNotifications, renderLive, renderNovita, updateMessagesBadge, renderShopSection, renderOrders]
+    ? [renderStats, renderStories, renderVetrina, renderFeed, renderLiveStrip, renderCatalog, renderProfile, renderProfileHeader, renderProfileGrid, renderProfileGifts, renderAccount, renderNotifications, renderLive, renderNovita, updateMessagesBadge, updateTopbar, renderShopSection, renderOrders]
     : [renderAccount];
   for (const step of steps) {
     try { await step(); } catch (error) { console.warn('Aggiornamento schermata non riuscito:', error); }
@@ -1973,18 +2354,14 @@ document.querySelectorAll('[data-welcome-go]').forEach(btn => btn.addEventListen
   const target = btn.dataset.welcomeGo;
   dismissWelcome();
   if (target === 'live') {
-    document.querySelector('button[data-view="live"]')?.click();
+    navigateTo({ view: 'live', catalogMode, modal: null });
     return;
   }
-  document.querySelector('button[data-view="novita"]')?.click();
-  const featureKey = target === 'map' ? 'mappa' : 'sfida-nazioni';
-  let tries = 0;
-  const timer = setInterval(() => {
-    tries += 1;
-    const toggle = document.querySelector(`[data-novita-toggle="${featureKey}"]`);
-    if (toggle) { toggle.click(); clearInterval(timer); }
-    else if (tries > 24) clearInterval(timer);
-  }, 250);
+  if (target === 'map') {
+    navigateTo({ view: 'esplora', catalogMode, esploraTab: 'mappa', modal: null });
+    return;
+  }
+  openNovitaFeature('sfida-nazioni');
 }));
 
 // ------------------------------------------------------------------
@@ -4793,16 +5170,66 @@ function fillDatalists() {
 document.querySelector('#backend-retry')?.addEventListener('click', () => { bootBackend(); });
 
 document.querySelectorAll('.bottom-nav button').forEach(btn => btn.addEventListener('click', () => {
+  if (!btn.dataset.view) return; // il «+» centrale apre il foglio Crea, non una vista
   if (btn.dataset.view === currentView && !$('#report-dialog').open) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
   navigateTo({ view: btn.dataset.view, catalogMode, modal: null });
 }));
+$('#create-nav-button')?.addEventListener('click', openCreateSheet);
 document.querySelectorAll('[data-catalog]').forEach(btn => btn.addEventListener('click', () => {
   if (btn.dataset.catalog === catalogMode) return;
-  navigateTo({ view: 'people', catalogMode: btn.dataset.catalog, modal: null });
+  navigateTo({ view: 'esplora', catalogMode: btn.dataset.catalog, esploraTab: 'people', modal: null });
 }));
+
+// Barra alta: monete → Profilo, lente → Esplora, campanella →
+// Notifiche. Compositore in Home e scorciatoie varie portano alle
+// viste vere.
+$('#topbar-coins')?.addEventListener('click', () => navigateTo({ view: 'profile', catalogMode, modal: null }));
+$('#topbar-search')?.addEventListener('click', () => navigateTo({ view: 'esplora', catalogMode, modal: null }));
+$('#topbar-notifications')?.addEventListener('click', () => navigateTo({ view: 'notifiche', catalogMode, modal: null }));
+document.querySelectorAll('[data-composer-go]').forEach(btn => btn.addEventListener('click', () => {
+  navigateTo({ view: btn.dataset.composerGo === 'live' ? 'live' : 'create', catalogMode, modal: null });
+}));
+document.querySelectorAll('[data-goto-live]').forEach(btn => btn.addEventListener('click', () => navigateTo({ view: 'live', catalogMode, modal: null })));
+document.querySelectorAll('[data-goto-profile]').forEach(btn => btn.addEventListener('click', () => navigateTo({ view: 'profile', catalogMode, modal: null })));
+
+// Schede di Esplora e ricerca nella griglia.
+document.querySelectorAll('[data-esplora-tab]').forEach(btn => btn.addEventListener('click', () => {
+  if (btn.dataset.esploraTab === esploraTab) return;
+  navigateTo({ view: 'esplora', catalogMode, esploraTab: btn.dataset.esploraTab, modal: null });
+}));
+$('#esplora-search')?.addEventListener('input', () => { if (esploraTab === 'grid') renderEsploraGrid(); });
+
+// Foglio Crea: ogni voce chiude il foglio e apre la funzione vera.
+$('#create-sheet-close')?.addEventListener('click', closeCreateSheet);
+$('#create-sheet-wrap')?.addEventListener('click', event => { if (event.target === event.currentTarget) closeCreateSheet(); });
+document.querySelectorAll('[data-create-go]').forEach(btn => btn.addEventListener('click', () => {
+  const target = btn.dataset.createGo;
+  closeCreateSheet();
+  if (target === 'live') { navigateTo({ view: 'live', catalogMode, modal: null }); return; }
+  if (target === 'ai') { openAiPanel(); return; }
+  if (target === 'sos') { openNovitaFeature('sos'); return; }
+  navigateTo({ view: 'create', catalogMode, modal: null });
+  const form = target === 'story' ? $('#story-form') : $('#moment-form');
+  if (form) setTimeout(() => form.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+}));
+
+// Scorciatoie del Menù «Tutte le funzioni».
+document.querySelectorAll('[data-menu-go]').forEach(btn => btn.addEventListener('click', () => {
+  const target = btn.dataset.menuGo;
+  if (target === 'games') { openNovitaFeature('sfida-nazioni'); return; }
+  if (target === 'ai') { openAiPanel(); return; }
+  navigateTo({ view: 'profile', catalogMode, modal: null });
+  const anchor = target === 'shop' ? $('#shop-card') : target === 'orders' ? $('#orders-root') : $('#account-card');
+  if (anchor) setTimeout(() => anchor.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+}));
+
+// Pulsanti della testata del Profilo.
+$('#profile-menu-btn')?.addEventListener('click', () => navigateTo({ view: 'novita', catalogMode, modal: null }));
+$('#profile-cv-btn')?.addEventListener('click', () => openNovitaFeature('cv'));
+$('#profile-edit-btn')?.addEventListener('click', () => $('#account-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 $('#back-button').addEventListener('click', () => { goBackInternal(); });
 $('#report-cancel').addEventListener('click', () => { goBackInternal(); });
 $('#report-dialog').addEventListener('cancel', event => {
@@ -4858,11 +5285,19 @@ function syncPreviewMusic() {
 {
   const select = $('#music-select');
   if (select) {
-    for (const track of MUSIC_TRACKS) {
-      const option = document.createElement('option');
-      option.value = track.id;
-      option.textContent = `🎵 ${track.title} — ${track.mood}`;
-      select.appendChild(option);
+    // Selettore raggruppato per atmosfera (optgroup): con 20 brani
+    // l'elenco piatto sarebbe illeggibile; ogni gruppo è un'atmosfera
+    // e ogni brano si può sentire in anteprima col video.
+    for (const { group, tracks } of musicTracksByGroup()) {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = group;
+      for (const track of tracks) {
+        const option = document.createElement('option');
+        option.value = track.id;
+        option.textContent = `🎵 ${track.title} — ${track.mood}`;
+        optgroup.appendChild(option);
+      }
+      select.appendChild(optgroup);
     }
     select.addEventListener('change', syncPreviewMusic);
   }

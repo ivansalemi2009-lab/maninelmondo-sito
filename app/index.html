@@ -11,14 +11,22 @@
   <title>Mani nel Mondo</title>
 </head>
 <body>
+  <!-- Barra alta da social vero (redesign 2026-12-29, modello
+       Facebook/Instagram approvato da Ivan): logo e nome, pillola
+       monete, lente per Esplora e campanella Notifiche con badge.
+       Il pulsante Indietro resta: è la cronologia dell'app. -->
   <header class="topbar">
     <button id="back-button" class="back-button" type="button" aria-label="Torna alla schermata precedente" disabled data-i18n="common.back">← Indietro</button>
     <img class="topbar-logo" src="assets/logo.webp" alt="Logo di Mani nel Mondo: due mani che tengono il mondo" width="52" height="52">
     <div class="topbar-title">
-      <p class="eyebrow" data-i18n="app.tagline">Tutti i mestieri · Tutti i Paesi</p>
       <h1>Mani nel Mondo</h1>
     </div>
     <span class="badge" id="mode-badge" data-i18n="app.connecting">Connessione…</span>
+    <div class="topbar-actions">
+      <button id="topbar-coins" class="coins-pill" type="button" aria-label="Le tue monete: vai al Profilo">🪙 <span id="topbar-coins-value">…</span></button>
+      <button id="topbar-search" class="icon-btn" type="button" aria-label="Cerca in Esplora"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 1 0 4.9 14.3l5 5 1.5-1.4-5-5A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg></button>
+      <button id="topbar-notifications" class="icon-btn" type="button" aria-label="Notifiche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6v3.5L4 15v2h16v-2l-2-3.5V8a6 6 0 0 0-6-6zM9.5 19a2.5 2.5 0 0 0 5 0z"/></svg><span id="topbar-notifications-badge" class="top-badge" hidden></span></button>
+    </div>
   </header>
 
   <div id="backend-banner" class="backend-banner" hidden>
@@ -37,42 +45,87 @@
         <button class="secondary" type="button" id="welcome-close">Ho capito, chiudi</button>
       </div>
     </div>
+
+    <!-- HOME: il feed sociale. Storie in alto, compositore
+         «A cosa stai pensando?», striscia delle dirette in corso,
+         scheda Scopri (la Vetrina-globo vive come copertina del
+         Profilo) e i post con reazioni, complimenti, commenti,
+         condivisioni e hashtag cliccabili. -->
     <section id="view-feed" class="view active" aria-labelledby="feed-title">
-      <div class="hero">
-        <h2 id="feed-title" data-i18n="feed.title">Momenti dal lavoro</h2>
-        <p class="view-guide">👉 Qui vedi i momenti di lavoro da tutto il mondo. Primo passo: scorri il feed, oppure cerca un mestiere o un Paese nella casella sotto.</p>
-        <p data-i18n="feed.intro">Piccoli video, emozioni e giornate vere. Con il tuo account Mani nel Mondo i tuoi contenuti sono sincronizzati nel cloud: non restano solo su questo telefono.</p>
-        <div class="stats" id="stats"></div>
-      </div>
-      <div class="vetrina-head">
-        <h3 data-i18n="feed.showcase">Vetrina</h3>
-        <span class="muted" data-i18n="feed.showcaseSub">Il mondo di Mani nel Mondo, con le funzioni in orbita</span>
-      </div>
-      <div id="vetrina-strip" class="vetrina" aria-label="Vetrina dei video ufficiali"></div>
-      <div class="stories-head">
-        <h3 data-i18n="feed.stories">Storie</h3>
-        <span class="muted" data-i18n="feed.storiesSub">Foto e video brevi: spariscono dopo 24 ore</span>
-      </div>
+      <h2 id="feed-title" class="sr-only" data-i18n="feed.title">Momenti dal lavoro</h2>
       <div id="stories-strip" class="stories" aria-label="Storie delle ultime 24 ore"></div>
+      <div class="card composer-card">
+        <div class="composer-row">
+          <span class="avatar-chip" id="composer-avatar" aria-hidden="true">?</span>
+          <button class="composer-input" type="button" data-composer-go="create">A cosa stai pensando?</button>
+        </div>
+        <div class="composer-actions">
+          <button type="button" data-composer-go="live"><span class="dot dot-live"></span>Diretta</button>
+          <button type="button" data-composer-go="create"><span class="dot dot-media"></span>Foto/Video</button>
+          <button type="button" data-composer-go="create"><span class="dot dot-music"></span>Video con musica</button>
+        </div>
+      </div>
+      <h3 class="strip-title" id="live-strip-title" hidden>🔴 In diretta ora</h3>
+      <div id="live-strip" class="live-strip"></div>
+      <div class="card scopri-card">
+        <div class="scopri-globe" aria-hidden="true">🌍</div>
+        <div class="scopri-text">
+          <h3>Scopri Mani nel Mondo</h3>
+          <p class="muted">Il globo con i video dei lavoratori di tutto il mondo: è la copertina del tuo Profilo.</p>
+          <div class="stats" id="stats"></div>
+        </div>
+        <button class="secondary" type="button" data-goto-profile>Vai al Profilo</button>
+      </div>
       <label class="search"><span data-i18n="feed.search">Cerca nel feed</span>
         <input id="feed-search" type="search" placeholder="Mestiere, Paese, città o emozione" data-i18n-ph="feed.searchPh">
       </label>
       <div id="feed" class="feed"><p class="muted" id="feed-loading" data-i18n="feed.loading">Caricamento di Mani nel Mondo…</p></div>
     </section>
 
-    <section id="view-people" class="view" aria-labelledby="people-title">
-      <h2 id="people-title" data-i18n="people.title">Persone e cataloghi</h2>
-      <p class="view-guide">👉 Qui trovi le persone iscritte e i cataloghi di mestieri e Paesi. Primo passo: cerca una persona o un mestiere nella casella sotto.</p>
-      <p class="muted" data-i18n="people.intro">Cerca tra profili di esempio, mestieri e Paesi. Se il tuo lavoro non c’è, potrai scriverlo in “Altro mestiere”.</p>
-      <label class="search"><span data-i18n="people.search">Cerca persone, mestieri o Paesi</span>
-        <input id="people-search" type="search" placeholder="Esempio: benzinaio, Italia, marinaio" data-i18n-ph="people.searchPh">
-      </label>
-      <div class="segmented" role="tablist" aria-label="Cataloghi">
-        <button data-catalog="people" class="selected" data-i18n="people.tabPeople">Persone</button>
-        <button data-catalog="occupations" data-i18n="people.tabOccupations">Mestieri</button>
-        <button data-catalog="countries" data-i18n="people.tabCountries">Paesi</button>
+    <!-- VIDEO: flusso verticale a tutto schermo stile TikTok.
+         Scorri su e giù; di lato complimenti, mi piace, commenti,
+         condivisione e il disco della musica. Le dirette in corso
+         compaiono nel flusso con il badge LIVE. -->
+    <section id="view-video" class="view" aria-labelledby="video-title">
+      <h2 id="video-title" class="sr-only">Video</h2>
+      <div class="video-top">
+        <div class="vtabs"><span class="on">Video per te</span></div>
+        <button class="golive-btn" type="button" data-goto-live>🔴 Vai in diretta</button>
       </div>
-      <div id="catalog" class="catalog"></div>
+      <div id="video-feed" class="video-feed"><p class="muted video-empty">Caricamento dei video…</p></div>
+    </section>
+
+    <!-- ESPLORA: griglia stile Instagram, con le schede Persone
+         (cataloghi persone/mestieri/Paesi) e Mappa dei Mestieri. -->
+    <section id="view-esplora" class="view" aria-labelledby="esplora-title">
+      <h2 id="esplora-title">Esplora</h2>
+      <label class="search"><span>Cerca persone, mestieri, #hashtag</span>
+        <input id="esplora-search" type="search" placeholder="Cerca persone, mestieri, #hashtag…">
+      </label>
+      <div class="tabs esplora-tabs" role="tablist" aria-label="Sezioni di Esplora">
+        <button type="button" data-esplora-tab="grid" class="on">Esplora</button>
+        <button type="button" data-esplora-tab="people">Persone</button>
+        <button type="button" data-esplora-tab="mappa">Mappa</button>
+      </div>
+      <div id="esplora-pane-grid" class="esplora-pane">
+        <div id="esplora-grid" class="esplora-grid"></div>
+      </div>
+      <div id="esplora-pane-people" class="esplora-pane" hidden>
+        <p class="view-guide">👉 Qui trovi le persone iscritte e i cataloghi di mestieri e Paesi. Primo passo: cerca una persona o un mestiere nella casella sotto.</p>
+        <p class="muted" data-i18n="people.intro">Cerca tra profili di esempio, mestieri e Paesi. Se il tuo lavoro non c’è, potrai scriverlo in “Altro mestiere”.</p>
+        <label class="search"><span data-i18n="people.search">Cerca persone, mestieri o Paesi</span>
+          <input id="people-search" type="search" placeholder="Esempio: benzinaio, Italia, marinaio" data-i18n-ph="people.searchPh">
+        </label>
+        <div class="segmented" role="tablist" aria-label="Cataloghi">
+          <button data-catalog="people" class="selected" data-i18n="people.tabPeople">Persone</button>
+          <button data-catalog="occupations" data-i18n="people.tabOccupations">Mestieri</button>
+          <button data-catalog="countries" data-i18n="people.tabCountries">Paesi</button>
+        </div>
+        <div id="catalog" class="catalog"></div>
+      </div>
+      <div id="esplora-pane-mappa" class="esplora-pane" hidden>
+        <div id="esplora-mappa-root"></div>
+      </div>
     </section>
 
     <section id="view-live" class="view" aria-labelledby="live-title">
@@ -186,23 +239,67 @@
       </form>
     </section>
 
+    <!-- MENÙ «Tutte le funzioni»: l'unico elenco rimasto, e sta
+         solo qui, raggiunto dal Profilo. Dentro ci sono le 30
+         Novità raggruppate e le scorciatoie per giochi, Shop,
+         ordini, Video AI e impostazioni. -->
     <section id="view-novita" class="view" aria-labelledby="novita-title">
-      <h2 id="novita-title" data-i18n="novita.title">Novità — le 30 funzioni in più</h2>
-      <p class="view-guide">👉 Qui ci sono i servizi dei mestieri, la mappa del mondo e tutti i giochi con le sfide. Primo passo: tocca una funzione per aprirla; i giochi sono in «Sfida tra Nazioni».</p>
+      <h2 id="novita-title" data-i18n="novita.title">Menù — Tutte le funzioni</h2>
+      <p class="view-guide">👉 Questo è il menù completo di Mani nel Mondo: i servizi dei mestieri, la mappa del mondo, i giochi con le sfide e lo Shop. Primo passo: tocca una funzione per aprirla.</p>
       <p class="muted" data-i18n="novita.intro">Mani nel Mondo non è solo video e dirette: qui ci sono i servizi dei mestieri. Tocca una funzione per aprirla; i contenuti che pubblichi sono sincronizzati nel cloud per tutti gli iscritti.</p>
+      <div class="menu-shortcuts">
+        <button type="button" data-menu-go="games"><span class="menu-shortcut-icon">🎮</span>Giochi e sfide</button>
+        <button type="button" data-menu-go="shop"><span class="menu-shortcut-icon">🛍️</span>Mani nel Mondo Shop</button>
+        <button type="button" data-menu-go="orders"><span class="menu-shortcut-icon">📦</span>I miei ordini</button>
+        <button type="button" data-menu-go="ai"><span class="menu-shortcut-icon">🎬</span>Video AI</button>
+        <button type="button" data-menu-go="settings"><span class="menu-shortcut-icon">⚙️</span>Impostazioni e aiuto</button>
+      </div>
       <div id="novita-root"><p class="muted" data-i18n="novita.loading">Caricamento delle Novità…</p></div>
     </section>
 
     <section id="view-messages" class="view" aria-labelledby="messages-title">
       <h2 id="messages-title">Messaggi</h2>
       <p class="view-guide">👉 Qui parli in privato con le persone: scegli una persona e scrivi.</p>
-      <p class="muted">Le videochiamate suonano solo se l'altra persona ha l'app aperta in quel momento: le notifiche push non ci sono ancora.</p>
+      <p class="muted">Le videochiamate suonano solo se l'altra persona ha l'app aperta in quel momento.</p>
       <div id="messages-root"><p class="muted">Caricamento delle conversazioni…</p></div>
     </section>
 
+    <!-- NOTIFICHE: si aprono dalla campanella nella barra alta. -->
+    <section id="view-notifiche" class="view" aria-labelledby="notifiche-title">
+      <h2 id="notifiche-title">Notifiche</h2>
+      <div class="card" id="notifications-card">
+        <h3><span data-i18n="profile.notifications">Notifiche</span> <span id="notification-badge" class="badge" hidden></span></h3>
+        <div id="notifications-list"></div>
+      </div>
+    </section>
+
+    <!-- PROFILO: la Vetrina-globo è la copertina (scelta di Ivan),
+         poi scheda personale, griglia dei propri contenuti e —
+         sotto — account, Shop, regali, lingua e sicurezza. Il
+         Menù completo si apre da «☰ Tutte le funzioni». -->
     <section id="view-profile" class="view" aria-labelledby="profile-title">
-      <h2 id="profile-title" data-i18n="profile.title">Io e sicurezza</h2>
-      <p class="view-guide">👉 Qui gestisci il tuo account, il profilo, le notifiche e il portafoglio monete. Primo passo: controlla che nome e mestiere siano quelli giusti.</p>
+      <h2 id="profile-title" class="sr-only" data-i18n="profile.title">Io e sicurezza</h2>
+      <div class="profile-cover">
+        <div id="vetrina-strip" class="vetrina" aria-label="Vetrina dei video ufficiali"></div>
+      </div>
+      <div class="card profile-head-card">
+        <span class="profile-avatar" id="profile-avatar" aria-hidden="true">?</span>
+        <h3 id="profile-display-name">Il tuo profilo</h3>
+        <p class="muted" id="profile-display-sub"></p>
+        <p id="profile-display-bio"></p>
+        <div class="profile-stats">
+          <div><strong id="profile-posts-count">0</strong><span>Post</span></div>
+          <div><strong id="profile-coins-count">…</strong><span>Monete</span></div>
+        </div>
+        <div class="actions profile-actions">
+          <button class="primary" type="button" id="profile-edit-btn">Modifica profilo</button>
+          <button class="secondary" type="button" id="profile-cv-btn">📄 CV del Lavoratore</button>
+          <button class="secondary" type="button" id="profile-menu-btn">☰ Tutte le funzioni</button>
+        </div>
+      </div>
+      <h3 class="strip-title">I tuoi contenuti</h3>
+      <div id="profile-grid" class="esplora-grid"></div>
+
       <div class="card" id="account-card">
         <h3 data-i18n="profile.account">Il tuo account</h3>
         <div id="account-area"></div>
@@ -214,11 +311,6 @@
         <label><span data-i18n="profile.language">Lingua dell’app</span>
           <select id="ui-lang-select"></select>
         </label>
-      </div>
-
-      <div class="card" id="notifications-card">
-        <h3><span data-i18n="profile.notifications">Notifiche</span> <span id="notification-badge" class="badge" hidden></span></h3>
-        <div id="notifications-list"></div>
       </div>
 
       <div class="card" id="profile-gifts-card">
@@ -261,15 +353,33 @@
     </section>
   </main>
 
+  <!-- Barra bassa da social vero: Home, Video, «+» centrale che
+       apre il foglio Crea, Esplora, Messaggi (con badge), Profilo.
+       Nei Video a tutto schermo la barra diventa scura/trasparente
+       (classe in-video sul body, regola in styles.css). -->
   <nav class="bottom-nav" aria-label="Sezioni principali">
-    <button data-view="feed" class="selected" data-i18n="nav.moments">Momenti</button>
-    <button data-view="live" data-i18n="nav.live">Dirette</button>
-    <button data-view="people" data-i18n="nav.people">Persone</button>
-    <button data-view="create" data-i18n="nav.create">Pubblica</button>
-    <button data-view="novita" data-i18n="nav.novita">Novità</button>
-    <button data-view="messages">Messaggi <span id="messages-badge" class="nav-badge" hidden></span></button>
-    <button data-view="profile" data-i18n="nav.profile">Io</button>
+    <button type="button" data-view="feed" class="selected nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8h-3v9a1 1 0 0 1-1 1h-4v-6H11v6H7a1 1 0 0 1-1-1v-9H3z"/></svg><span>Home</span></button>
+    <button type="button" data-view="video" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Video</span></button>
+    <button type="button" id="create-nav-button" class="create-btn" aria-label="Crea">+</button>
+    <button type="button" data-view="esplora" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 1 0 4.9 14.3l5 5 1.5-1.4-5-5A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg><span>Esplora</span></button>
+    <button type="button" data-view="messages" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2z"/></svg><span>Messaggi</span><span id="messages-badge" class="nav-badge" hidden></span></button>
+    <button type="button" data-view="profile" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.4 0-8 2.2-8 5v3h16v-3c0-2.8-3.6-5-8-5z"/></svg><span>Profilo</span></button>
   </nav>
+
+  <!-- Foglio CREA: si apre dal «+» centrale e dal compositore.
+       Ogni voce porta alla funzione vera esistente. -->
+  <div id="create-sheet-wrap" class="sheet-wrap" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="Crea">
+      <h3>Crea</h3>
+      <button class="opt" type="button" data-create-go="moment"><span class="oicon" style="background:#123c69">✏️</span>Scrivi un momento</button>
+      <button class="opt" type="button" data-create-go="story"><span class="oicon" style="background:#7c3aed">📸</span>Crea una storia (24 ore)</button>
+      <button class="opt" type="button" data-create-go="video"><span class="oicon" style="background:#db2777">🎵</span>Video con musica</button>
+      <button class="opt" type="button" data-create-go="live"><span class="oicon" style="background:#d21f3c">🔴</span>Vai in diretta</button>
+      <button class="opt" type="button" data-create-go="ai"><span class="oicon" style="background:#0e7490">🎬</span>Crea video con l'AI</button>
+      <button class="opt" type="button" data-create-go="sos"><span class="oicon" style="background:#b45309">🆘</span>SOS Mestiere</button>
+      <button class="close-sheet" type="button" id="create-sheet-close">Chiudi</button>
+    </div>
+  </div>
 
   <div id="incoming-call-overlay" class="call-overlay" hidden>
     <div class="card call-card">
