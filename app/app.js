@@ -1,5 +1,7 @@
 import { COUNTRIES, EXAMPLE_PROFILES, OCCUPATIONS, SAFETY_RULES, TRADE_JOKES, VETRINA_CARRELLATA, VETRINA_VIDEOS, WORLD_MAP_LAND, WORLD_MAP_VIEWBOX, toggleWorldMapSelection, worldMapMarkers, worldMapZonePeople } from './data.js';
-import { addComment, blockProfile, complimentiCount, createMoment, createNavigation, deleteComment, deleteMoment, normalize, popNavigation, pushNavigation, reportContent, sanitizeState, searchItems, toggleComplimenti, togglePasswordVisibility, toggleReaction, validateMoment, visibleProfiles } from './core.js';
+import { addComment, blockProfile, complimentiCount, createMoment, createNavigation, deleteComment, deleteMoment, extractHashtags, filterByHashtag, hashtagsOf, normalize, popNavigation, pushNavigation, reportContent, sanitizeState, searchItems, searchMoments, toggleComplimenti, togglePasswordVisibility, toggleReaction, validateMoment, visibleProfiles } from './core.js';
+import { MUSIC_TRACKS, attachMusicToVideo, musicCredits, musicTrackById } from './music.js';
+import { pushTokensOf, registerPushToken, sendPushViaServer } from './push.js';
 import { ACCOUNT_STORAGE_KEY, createAccountService } from './account.js';
 import { createDataStore } from './store.js';
 import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured } from './media.js';
@@ -74,8 +76,8 @@ const mediaStorageAdapter = (() => {
 let accountService = createAccountService();
 let mediaService = createMediaService(localDataStore, { storageAdapter: mediaStorageAdapter });
 let storyService = createStoryService(localDataStore, { storageAdapter: mediaStorageAdapter });
-let liveService = createLiveService(localDataStore, createAgoraStreamingProvider());
-let novitaService = createNovitaService(localDataStore);
+let liveService = createLiveService(localDataStore, createAgoraStreamingProvider(), { pushSender: maniPushSender });
+let novitaService = createNovitaService(localDataStore, { pushSender: maniPushSender });
 let giftService = createGiftService(localDataStore);
 let aiVideoService = createAiVideoService(localDataStore);
 let chatService = createChatService(localDataStore);
@@ -136,6 +138,37 @@ function updateBackendUi() {
   }
 }
 
+// ---------------------------------------------------------------
+// NOTIFICHE PUSH (release 1.3.2): il mittente best-effort passato
+// ai servizi dirette/novità. Cerca il token del destinatario tra i
+// profili (campo pushToken, salvato alla registrazione del suo
+// dispositivo) e chiede al token server di spedire la push FCM.
+// Senza token o senza credenziale FCM sul server non succede nulla:
+// la notifica in app esiste già.
+// ---------------------------------------------------------------
+async function maniPushSender({ userId, title, body, data }) {
+  let profiles = [];
+  try {
+    profiles = typeof accountService.listProfiles === 'function' ? await accountService.listProfiles() : [];
+  } catch { profiles = []; }
+  const tokens = pushTokensOf((profiles || []).filter(p => p.id === userId));
+  if (!tokens.length) return { sent: 0 };
+  return sendPushViaServer({ tokens, title, body, data });
+}
+
+let pushRegistrationStarted = false;
+async function initPushRegistration() {
+  if (pushRegistrationStarted) return;
+  let user = null;
+  try { user = accountService.currentUser(); } catch { user = null; }
+  if (!user) return;
+  pushRegistrationStarted = true;
+  const result = await registerPushToken({
+    saveToken: token => accountService.updateProfile({ pushToken: token })
+  }).catch(() => ({ ok: false }));
+  if (!result || !result.ok) pushRegistrationStarted = false;
+}
+
 async function bootBackend() {
   if (!isFirebaseConfigured(FIREBASE_CONFIG)) {
     backendMode = 'locale';
@@ -149,7 +182,7 @@ async function bootBackend() {
   // probe: true = «Cloud attivo» SOLO dopo che una chiamata vera a
   // Firestore è riuscita, non basta l'inizializzazione dell'SDK
   // (regola fissata dopo il blocco registrazioni del 2026-12-28).
-  try { backend = await createBackendServices({ config: FIREBASE_CONFIG, probe: true }); }
+  try { backend = await createBackendServices({ config: FIREBASE_CONFIG, probe: true, pushSender: maniPushSender }); }
   catch { backend = null; }
   cloudBackend = backend;
   if (backend && backend.mode === 'firebase') {
@@ -158,7 +191,7 @@ async function bootBackend() {
     mediaService = backend.mediaService;
     storyService = backend.storyService;
     liveService = backend.liveService;
-    novitaService = createNovitaService(backend.dataStore);
+    novitaService = createNovitaService(backend.dataStore, { pushSender: maniPushSender });
     giftService = createGiftService(backend.dataStore);
     aiVideoService = createAiVideoService(backend.dataStore);
     chatService = createChatService(backend.dataStore);
@@ -169,7 +202,7 @@ async function bootBackend() {
     // quello recuperato al riavvio dell'app), la schermata si
     // aggiorna da sola invece di restare ferma sull'accesso.
     if (typeof accountService.onSessionChange === 'function') {
-      accountService.onSessionChange(() => { renderAll(); });
+      accountService.onSessionChange(() => { renderAll(); initPushRegistration(); });
     }
     // Prima del disegno finale si attende la PRIMA risoluzione
     // dell'autenticazione (sessione ripristinata o assente): così
@@ -193,6 +226,7 @@ async function bootBackend() {
       } catch { /* attesa interrotta: si disegna com'è */ }
       finally { if (timer) clearTimeout(timer); }
     }
+    initPushRegistration();
   } else {
     backendMode = 'error';
     backendErrorDetail = (backend && (backend.probeError || backend.fallback)) || '';
@@ -371,11 +405,23 @@ function renderStats() {
   ].map(x => `<span>${escapeHtml(x)}</span>`).join('');
 }
 
+// Hashtag cliccabili nei testi del feed (release 1.3.2): il testo
+// viene prima messo in sicurezza, poi i #tag diventano pulsanti.
+let activeHashtag = '';
+function hashtagHtml(text) {
+  return escapeHtml(text).replace(/#([\p{L}\p{N}_]{2,40})/gu,
+    (whole, tag) => `<button type="button" class="hashtag" data-hashtag="${escapeHtml(normalize(tag))}">#${escapeHtml(tag)}</button>`);
+}
+
 async function renderFeed() {
   const query = $('#feed-search').value;
-  const moments = searchItems(allMoments(), query, ['name','occupation','country','city','scene','emotion','title','story']);
+  let moments = searchMoments(allMoments(), query, ['name','occupation','country','city','scene','emotion','title','story']);
+  if (activeHashtag) moments = filterByHashtag(moments, activeHashtag);
   const videos = await mediaService.listVideos();
-  $('#feed').innerHTML = moments.length ? moments.map(moment => {
+  const hashtagBanner = activeHashtag
+    ? `<div class="card hashtag-banner">Stai vedendo i contenuti con <strong>#${escapeHtml(activeHashtag)}</strong> (${moments.length}) <button type="button" class="secondary" data-hashtag-clear>Mostra tutto</button></div>`
+    : '';
+  $('#feed').innerHTML = hashtagBanner + (moments.length ? moments.map(moment => {
     const reacted = state.reactedIds.includes(moment.id);
     const count = Number(moment.reactions || 0) + (reacted ? 1 : 0);
     const complimenti = complimentiCount(moment, state);
@@ -386,7 +432,7 @@ async function renderFeed() {
     return `<article class="moment reel">
       <div class="reel-media">
         ${videoUrl
-          ? `<video controls playsinline preload="metadata" src="${escapeHtml(videoUrl)}"></video><span class="simulated">Video locale</span>`
+          ? `<video controls playsinline preload="metadata" src="${escapeHtml(videoUrl)}"${videoRecord?.musicTrackId ? ` data-music-track="${escapeHtml(videoRecord.musicTrackId)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video><span class="simulated">Video locale</span>${videoRecord?.musicTrackId ? `<button type="button" class="music-toggle" data-music-toggle="${escapeHtml(moment.id)}">🎵 ${escapeHtml(videoRecord.musicTitle || 'Musica')} · attiva</button>` : ''}`
           : `<div class="video-sim">
         ${moment.simulated ? '<span class="simulated">Profilo e video simulati</span>' : '<span class="simulated">Momento locale</span>'}
         <button class="play" data-play="${escapeHtml(moment.id)}" aria-label="Anteprima momento">▶</button>
@@ -394,7 +440,7 @@ async function renderFeed() {
       </div>`}
         <div class="reel-caption">
           <strong>${escapeHtml(moment.name)} · ${escapeHtml(moment.occupation)}</strong>
-          <p>${escapeHtml(moment.title || moment.story)}</p>
+          <p>${hashtagHtml(moment.title || moment.story)}</p>
         </div>
         <div class="reel-rail">
           <button class="rail-complimenti ${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}" aria-label="Fai i complimenti">👏<span>Complimenti</span><strong>${complimenti}</strong></button>
@@ -403,7 +449,8 @@ async function renderFeed() {
         </div>
       </div>
       <h3>${escapeHtml(moment.name)} · ${escapeHtml(moment.occupation)}</h3>
-      <p>${escapeHtml(moment.story)}</p>
+      <p>${hashtagHtml(moment.story)}</p>
+      ${hashtagsOf(moment).length ? `<p class="hashtag-row">${hashtagsOf(moment).map(tag => `<button type="button" class="hashtag" data-hashtag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`).join(' ')}</p>` : ''}
       <div class="meta"><span>${escapeHtml(moment.country)}</span>${moment.city ? `<span>${escapeHtml(moment.city)}</span>` : ''}<span>${escapeHtml(moment.emotion)}</span></div>
       <div class="actions">
         <button data-report="${escapeHtml(moment.id)}">Segnala</button>
@@ -418,8 +465,26 @@ async function renderFeed() {
         </form>
       </div>
     </article>`;
-  }).join('') : '<div class="card">Nessun momento trovato. Prova un altro mestiere o Paese.</div>';
+  }).join('') : '<div class="card">Nessun momento trovato. Prova un altro mestiere o Paese.</div>');
 
+  document.querySelectorAll('[data-hashtag]').forEach(btn => btn.addEventListener('click', () => {
+    activeHashtag = btn.dataset.hashtag || '';
+    renderFeed();
+    document.querySelector('#feed')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  document.querySelectorAll('[data-hashtag-clear]').forEach(btn => btn.addEventListener('click', () => { activeHashtag = ''; renderFeed(); }));
+  // Musica sotto i video del feed: traccia in loop sincronizzata
+  // con play/pausa del video; il pulsante spegne solo la musica.
+  document.querySelectorAll('#feed video[data-music-track]').forEach(video => {
+    const audio = document.createElement('audio');
+    const handle = attachMusicToVideo(video, audio, video.dataset.musicTrack);
+    if (!handle) return;
+    const btn = document.querySelector(`[data-music-toggle="${CSS.escape(video.dataset.musicFor || '')}"]`);
+    btn?.addEventListener('click', () => {
+      const muted = handle.toggleMusicMute();
+      btn.textContent = `🎵 ${handle.track.title} · ${muted ? 'spenta' : 'attiva'}`;
+    });
+  });
   document.querySelectorAll('[data-play]').forEach(btn => btn.addEventListener('click', () => toast('Anteprima simulata: i video reali richiedono backend, storage e moderazione.')));
   document.querySelectorAll('[data-react]').forEach(btn => btn.addEventListener('click', () => { state = toggleReaction(state, btn.dataset.react); saveState(); renderFeed(); }));
   document.querySelectorAll('[data-complimenti]').forEach(btn => btn.addEventListener('click', () => {
@@ -4769,8 +4834,41 @@ $('#video-input').addEventListener('change', event => {
   videoObjectUrl = URL.createObjectURL(file);
   preview.src = videoObjectUrl;
   preview.hidden = false;
+  syncPreviewMusic();
   toast('Video in anteprima locale: non è stato caricato online.');
 });
+
+// ---------------------------------------------------------------
+// MUSICA NEL MONTAGGIO/CREAZIONE (release 1.3.2): il selettore
+// «Aggiungi musica» sta nel modulo del momento, accanto alla
+// scelta del video. L'anteprima fa sentire il video CON la musica
+// scelta; alla pubblicazione la scheda video salva musicTrackId e
+// musicTitle e il player del feed riproduce video + musica.
+// ---------------------------------------------------------------
+let previewMusicHandle = null;
+function syncPreviewMusic() {
+  const select = $('#music-select');
+  const preview = $('#video-preview');
+  const audio = $('#music-preview');
+  if (!select || !preview || !audio) return;
+  if (previewMusicHandle) { previewMusicHandle.detach(); previewMusicHandle = null; }
+  const trackId = select.value || '';
+  if (trackId && !preview.hidden) previewMusicHandle = attachMusicToVideo(preview, audio, trackId);
+}
+{
+  const select = $('#music-select');
+  if (select) {
+    for (const track of MUSIC_TRACKS) {
+      const option = document.createElement('option');
+      option.value = track.id;
+      option.textContent = `🎵 ${track.title} — ${track.mood}`;
+      select.appendChild(option);
+    }
+    select.addEventListener('change', syncPreviewMusic);
+  }
+  const credits = $('#music-credits');
+  if (credits) credits.textContent = `Brani liberi da diritti (CC BY 4.0): ${musicCredits().join(' ')}`;
+}
 
 $('#moment-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -4784,7 +4882,7 @@ $('#moment-form').addEventListener('submit', async event => {
   const moment = createMoment(input);
   if (selectedVideoFile && videoObjectUrl) {
     const registered = await mediaService.registerVideo(
-      { title: input.title, ownerId: currentAccountId(), ownerName: input.name, occupation, country: input.country },
+      { title: input.title, ownerId: currentAccountId(), ownerName: input.name, occupation, country: input.country, hashtags: moment.hashtags, musicTrackId: String(data.musicTrackId || '') },
       { type: selectedVideoFile.type, size: selectedVideoFile.size }
     );
     if (registered.ok) {
@@ -4794,6 +4892,7 @@ $('#moment-form').addEventListener('submit', async event => {
     }
   }
   selectedVideoFile = null;
+  if (previewMusicHandle) { previewMusicHandle.detach(); previewMusicHandle = null; }
   state.moments = [moment, ...state.moments];
   saveState(); event.currentTarget.reset(); $('#video-preview').hidden = true; if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl); videoObjectUrl = null; renderAll();
   navigateTo({ view: 'feed', catalogMode, modal: null });

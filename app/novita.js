@@ -744,9 +744,13 @@ export async function fetchWeather(city, fetchImpl) {
 
 // --- Servizio Novità sull'archivio dati ---------------------------------
 
-export function createNovitaService(store) {
+export function createNovitaService(store, options = {}) {
   if (!store) throw new Error('createNovitaService richiede l’archivio dati unico.');
   const asArray = value => (Array.isArray(value) ? value : []);
+  // Push best-effort (release 1.3.2): se l'app passa un pushSender,
+  // la notifica «sfida ricevuta» viene anche spedita come push FCM
+  // tramite il token server. Senza, solo notifica in app.
+  const pushSender = typeof options.pushSender === 'function' ? options.pushSender : null;
 
   return {
     async list(collection) {
@@ -875,6 +879,14 @@ export function createNovitaService(store) {
           text: `${String(input?.challengerName || 'Un collega')} ti ha sfidato a «${def.name}»: apri Novità, sezione Sfida tra Nazioni, e gioca la tua partita da «Le tue sfide».`,
           read: false
         });
+        if (pushSender) {
+          await pushSender({
+            userId: opponentId,
+            title: 'Mani nel Mondo — nuova sfida',
+            body: `${String(input?.challengerName || 'Un collega')} ti ha sfidato a «${def.name}».`,
+            data: { type: 'sfida-ricevuta', challengeId: inserted.item.id }
+          });
+        }
       } catch { /* notifica mancata: la sfida resta valida */ }
       return inserted;
     },

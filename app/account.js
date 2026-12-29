@@ -131,13 +131,14 @@ export function validateProfileUpdate(input) {
   if (data.sellerActive !== undefined && typeof data.sellerActive !== 'boolean') errors.push('Stato commerciante non valido.');
   if (data.stripeAccountId !== undefined && String(data.stripeAccountId).length > 100) errors.push('Account Stripe non valido.');
   if (data.stripeOnboarded !== undefined && typeof data.stripeOnboarded !== 'boolean') errors.push('Stato pagamenti Stripe non valido.');
+  if (data.pushToken !== undefined && String(data.pushToken).length > 4096) errors.push('Token notifiche push non valido.');
   return errors;
 }
 
 function accountCleanUser(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const strings = {};
-  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
+  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken']) {
     if (typeof raw[key] === 'string') strings[key] = raw[key];
   }
   if (!strings.id || !strings.email || !strings.passwordHash || !strings.salt) return null;
@@ -244,7 +245,7 @@ export function createAccountService(storage = accountDefaultStorage()) {
       const store = load();
       const user = sessionUser(store);
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
-      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken']) {
         if (patch[key] !== undefined) user[key] = String(patch[key]).trim();
       }
       if (patch.sellerActive !== undefined) user.sellerActive = patch.sellerActive === true;

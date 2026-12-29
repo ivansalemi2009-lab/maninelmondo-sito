@@ -1848,6 +1848,58 @@ function searchItems(items, query, fields) {
   return items.filter(item => fields.some(field => normalize(item[field]).includes(q)));
 }
 
+// ---------------------------------------------------------------
+// HASHTAG (release 1.3.2, richiesta di Ivan e Laura 2026-12-29).
+// Le parole #tag in titoli e racconti vengono riconosciute alla
+// creazione, salvate nel campo hashtags del contenuto e mostrate
+// cliccabili nel feed: toccando un tag si vedono tutti i contenuti
+// con quel tag, e la ricerca del feed trova anche per hashtag.
+// Un hashtag è # seguito da lettere (anche accentate), cifre o _,
+// da 2 a 40 caratteri: «#» da solo o seguito da punteggiatura non
+// è un hashtag. I tag salvati sono normalizzati (minuscole, senza
+// accenti) e senza duplicati.
+// ---------------------------------------------------------------
+const HASHTAG_PATTERN = /#([\p{L}\p{N}_]{2,40})/gu;
+
+function extractHashtags(...texts) {
+  const found = [];
+  const seen = new Set();
+  for (const text of texts) {
+    for (const match of String(text ?? '').matchAll(HASHTAG_PATTERN)) {
+      const tag = normalize(match[1]);
+      if (tag && !seen.has(tag)) { seen.add(tag); found.push(tag); }
+    }
+  }
+  return found;
+}
+
+// Tag di un contenuto: il campo hashtags salvato alla creazione;
+// per i contenuti vecchi (senza campo) si estrae al volo da
+// titolo e racconto, così nulla resta fuori dalla ricerca.
+function hashtagsOf(item) {
+  if (Array.isArray(item?.hashtags) && item.hashtags.length) {
+    return item.hashtags.map(t => normalize(t)).filter(Boolean);
+  }
+  return extractHashtags(item?.title, item?.story, item?.caption);
+}
+
+function filterByHashtag(items, tag) {
+  const wanted = normalize(String(tag ?? '').replace(/^#/, ''));
+  if (!wanted) return [...items];
+  return items.filter(item => hashtagsOf(item).includes(wanted));
+}
+
+// La query di ricerca è un hashtag se inizia con # (o è un tag
+// esatto di un contenuto): in quel caso il feed filtra per tag.
+function searchMoments(items, query, fields) {
+  const q = String(query ?? '').trim();
+  if (q.startsWith('#')) return filterByHashtag(items, q);
+  const byText = searchItems(items, q, fields);
+  if (!q) return byText;
+  const byTag = filterByHashtag(items, q).filter(item => !byText.includes(item));
+  return [...byText, ...byTag];
+}
+
 function validateMoment(input) {
   const errors = [];
   if (!String(input.title ?? '').trim()) errors.push('Inserisci un titolo.');
@@ -1902,6 +1954,7 @@ function createMoment(input, now = new Date()) {
     emotion: String(input.emotion || 'Orgoglio').trim(),
     title: String(input.title).trim(),
     story: String(input.story || '').trim(),
+    hashtags: extractHashtags(input.title, input.story),
     reactions: 0,
     simulated: false,
     localOnly: true,
@@ -2927,13 +2980,14 @@ function validateProfileUpdate(input) {
   if (data.sellerActive !== undefined && typeof data.sellerActive !== 'boolean') errors.push('Stato commerciante non valido.');
   if (data.stripeAccountId !== undefined && String(data.stripeAccountId).length > 100) errors.push('Account Stripe non valido.');
   if (data.stripeOnboarded !== undefined && typeof data.stripeOnboarded !== 'boolean') errors.push('Stato pagamenti Stripe non valido.');
+  if (data.pushToken !== undefined && String(data.pushToken).length > 4096) errors.push('Token notifiche push non valido.');
   return errors;
 }
 
 function accountCleanUser(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const strings = {};
-  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
+  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken']) {
     if (typeof raw[key] === 'string') strings[key] = raw[key];
   }
   if (!strings.id || !strings.email || !strings.passwordHash || !strings.salt) return null;
@@ -3040,7 +3094,7 @@ function createAccountService(storage = accountDefaultStorage()) {
       const store = load();
       const user = sessionUser(store);
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
-      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken']) {
         if (patch[key] !== undefined) user[key] = String(patch[key]).trim();
       }
       if (patch.sellerActive !== undefined) user.sellerActive = patch.sellerActive === true;
@@ -3079,6 +3133,8 @@ function createAccountService(storage = accountDefaultStorage()) {
 }
 
 ;
+
+
 // Livello servizi VIDEO — fondamenta Blocco 2 della versione definitiva.
 //
 // Struttura di caricamento e riproduzione dei video degli utenti:
@@ -3315,6 +3371,7 @@ function validateVideoRecord(input) {
   if (!String(data.title ?? '').trim()) errors.push('Inserisci un titolo per il video.');
   if (String(data.title ?? '').length > 90) errors.push('Titolo troppo lungo: massimo 90 caratteri.');
   if (data.state !== undefined && !VIDEO_STATES.includes(data.state)) errors.push('Stato video non valido.');
+  if (data.hashtags !== undefined && !Array.isArray(data.hashtags)) errors.push('Hashtag del video non validi.');
   return errors;
 }
 
@@ -3328,7 +3385,10 @@ function createMediaService(dataStore, options = {}) {
 
   return {
     registerVideo(input, fileMeta) {
-      const errors = [...validateVideoRecord(input), ...validateVideoFile(fileMeta || {})];
+      // Musica scelta nel montaggio/creazione (catalogo in music.js):
+      // id vuoto = nessuna musica; id sconosciuto = errore.
+      const music = normalizeMusicSelection(input?.musicTrackId);
+      const errors = [...validateVideoRecord(input), ...validateVideoFile(fileMeta || {}), ...(music.ok ? [] : music.errors)];
       if (errors.length) return { ok: false, errors };
       const record = {
         title: String(input.title).trim(),
@@ -3336,6 +3396,9 @@ function createMediaService(dataStore, options = {}) {
         ownerName: String(input.ownerName || ''),
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
+        hashtags: Array.isArray(input.hashtags) ? input.hashtags.map(t => String(t)).filter(Boolean) : extractHashtags(input.title),
+        musicTrackId: music.musicTrackId,
+        musicTitle: music.musicTitle,
         mimeType: String(fileMeta?.type || ''),
         sizeBytes: Number(fileMeta?.size || 0),
         durationSec: Number.isFinite(Number(fileMeta?.durationSec)) ? Number(fileMeta.durationSec) : null,
@@ -3385,6 +3448,231 @@ function createMediaService(dataStore, options = {}) {
       return dataStore.remove('videos', videoId);
     }
   };
+}
+
+;
+// ------------------------------------------------------------------
+// MUSICA NEI VIDEO — catalogo di sottofondi liberi (release 1.3.2,
+// richiesta di Ivan e Laura del 2026-12-29).
+//
+// Come funziona, in breve:
+// - nel flusso di creazione/montaggio del video l'utente sceglie
+//   «Aggiungi musica» e uno dei brani del catalogo (o nessuno);
+// - i brani sono file dell'app (assets/music/), loop brevi di 24 s,
+//   liberi da diritti con attribuzione CC BY 4.0 (Kevin MacLeod,
+//   incompetech.com — licenze in assets/music/LICENZE.md);
+// - la scheda video salva musicTrackId e musicTitle; nel player del
+//   feed la traccia suona sotto il video (elemento audio in loop
+//   sincronizzato con play/pausa del video), con pulsante dedicato
+//   per silenziare SOLO la musica;
+// - il mix avviene nel player, non riscrive il file video: il video
+//   originale resta intatto e la scelta si può cambiare/togliere.
+//
+// Modulo puro + funzioni di appoggio al player: collaudabile senza
+// rete né DOM vero (gli elementi audio/video sono iniettabili).
+// ------------------------------------------------------------------
+
+const MUSIC_TRACKS = [
+  {
+    id: 'turno-calmo',
+    title: 'Turno calmo',
+    originalTitle: 'Local Forecast - Elevator',
+    mood: 'Calma, da sottofondo di lavoro',
+    src: 'assets/music/turno-calmo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'atmosfera',
+    title: 'Atmosfera',
+    originalTitle: 'Wallpaper',
+    mood: 'Leggera e moderna',
+    src: 'assets/music/atmosfera.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'energia-giocosa',
+    title: 'Energia giocosa',
+    originalTitle: 'Itty Bitty 8 Bit',
+    mood: 'Allegra, stile videogioco',
+    src: 'assets/music/energia-giocosa.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'positiva',
+    title: 'Positiva',
+    originalTitle: 'Carefree',
+    mood: 'Serena e positiva',
+    src: 'assets/music/positiva.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  }
+];
+
+function musicTrackById(trackId) {
+  return MUSIC_TRACKS.find(t => t.id === String(trackId || '')) || null;
+}
+
+// Normalizza la scelta musicale di un video: id vuoto/null = nessuna
+// musica (scelta valida); id presente ma sconosciuto = errore, così
+// un catalogo cambiato non salva mai riferimenti rotti.
+function normalizeMusicSelection(trackId) {
+  if (trackId === undefined || trackId === null || String(trackId).trim() === '') {
+    return { ok: true, errors: [], musicTrackId: '', musicTitle: '' };
+  }
+  const track = musicTrackById(trackId);
+  if (!track) return { ok: false, errors: ['Brano musicale non presente nel catalogo dell’app.'] };
+  return { ok: true, errors: [], musicTrackId: track.id, musicTitle: track.title };
+}
+
+// Crediti obbligatori della licenza CC BY, da mostrare dove l'app
+// elenca i brani.
+function musicCredits() {
+  return MUSIC_TRACKS.map(t => `«${t.originalTitle}» di ${t.attribution} — Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)`);
+}
+
+// Collega una traccia musicale a un elemento video: la musica parte
+// e si ferma con il video, ricomincia da capo a ogni play e va in
+// loop. Ritorna il comando per silenziare/riattivare solo la musica.
+// Funziona con elementi veri del DOM e con doppi di test.
+function attachMusicToVideo(videoEl, audioEl, trackId) {
+  const track = musicTrackById(trackId);
+  if (!videoEl || !audioEl || !track) return null;
+  audioEl.src = track.src;
+  audioEl.loop = true;
+  audioEl.preload = 'metadata';
+  const onPlay = () => { audioEl.play?.()?.catch?.(() => {}); };
+  const onPause = () => { audioEl.pause?.(); };
+  const onEnded = () => { audioEl.pause?.(); if ('currentTime' in audioEl) audioEl.currentTime = 0; };
+  videoEl.addEventListener?.('play', onPlay);
+  videoEl.addEventListener?.('pause', onPause);
+  videoEl.addEventListener?.('ended', onEnded);
+  return {
+    track,
+    isMusicMuted: () => Boolean(audioEl.muted),
+    toggleMusicMute() {
+      audioEl.muted = !audioEl.muted;
+      return audioEl.muted;
+    },
+    detach() {
+      videoEl.removeEventListener?.('play', onPlay);
+      videoEl.removeEventListener?.('pause', onPause);
+      videoEl.removeEventListener?.('ended', onEnded);
+      audioEl.pause?.();
+    }
+  };
+}
+
+;
+// ------------------------------------------------------------------
+// NOTIFICHE PUSH (FCM) — release 1.3.2, richiesta esplicita di Ivan
+// del 2026-12-29.
+//
+// Lato app (questo modulo):
+// - sull'app Android (Capacitor) chiede il permesso notifiche e
+//   registra il dispositivo con il plugin Push Notifications;
+// - il token del dispositivo viene salvato sul PROPRIO profilo
+//   (campo pushToken): le regole Firestore permettono a ciascuno di
+//   aggiornare solo il proprio profilo, quindi nessun cambio regole;
+// - sul web o senza plugin non fa nulla e lo dichiara (best-effort:
+//   le notifiche in app continuano a funzionare comunque).
+//
+// Lato server (token-server, rotta /push/send):
+// - quando nasce una notifica in app (diretta che parte → seguaci;
+//   sfida ricevuta → sfidato) l'app chiede al server di spedirla
+//   anche come push ai token dei destinatari;
+// - il server invia via FCM SOLO se è configurata la credenziale
+//   Firebase Admin (variabile d'ambiente FIREBASE_SERVICE_ACCOUNT_JSON
+//   su Render): senza, risponde available:false e non invia nulla
+//   (gate pulito, nessun errore per l'utente).
+//
+// Il plugin è raggiunto in modo dinamico da window.Capacitor.Plugins:
+// se in una build il plugin nativo non c'è, la registrazione si
+// chiude in silenzio con motivo «plugin-assente».
+// ------------------------------------------------------------------
+
+const PUSH_SERVER_BASE = 'https://mani-token-server.onrender.com';
+
+function capacitorPushPlugin(globalRef = globalThis) {
+  try {
+    return globalRef?.Capacitor?.Plugins?.PushNotifications || null;
+  } catch { return null; }
+}
+
+function isNativeCapacitor(globalRef = globalThis) {
+  try {
+    return Boolean(globalRef?.Capacitor?.isNativePlatform?.());
+  } catch { return false; }
+}
+
+// Registra il dispositivo per le push e salva il token sul profilo.
+// Dipendenze iniettabili per i test: plugin, salvataggio token.
+// Non lancia mai: ogni fallimento ritorna { ok:false, reason }.
+async function registerPushToken({ plugin, saveToken, requestPermission = true } = {}) {
+  const push = plugin || capacitorPushPlugin();
+  if (!push) return { ok: false, reason: 'plugin-assente' };
+  if (typeof saveToken !== 'function') return { ok: false, reason: 'salvataggio-mancante' };
+  try {
+    if (requestPermission && typeof push.requestPermissions === 'function') {
+      const permission = await push.requestPermissions();
+      if (permission && permission.receive && permission.receive !== 'granted') {
+        return { ok: false, reason: 'permesso-negato' };
+      }
+    }
+    const tokenPromise = new Promise(resolve => {
+      let settled = false;
+      const done = value => { if (!settled) { settled = true; resolve(value); } };
+      push.addListener?.('registration', async token => {
+        const value = typeof token === 'string' ? token : token?.value;
+        if (!value) { done({ ok: false, reason: 'token-vuoto' }); return; }
+        try {
+          await saveToken(String(value));
+          done({ ok: true, token: String(value) });
+        } catch { done({ ok: false, reason: 'salvataggio-fallito' }); }
+      });
+      push.addListener?.('registrationError', () => done({ ok: false, reason: 'registrazione-fallita' }));
+      setTimeout(() => done({ ok: false, reason: 'tempo-scaduto' }), 15000);
+    });
+    await push.register();
+    return await tokenPromise;
+  } catch {
+    return { ok: false, reason: 'registrazione-fallita' };
+  }
+}
+
+// Chiede al token server di spedire una push ai token indicati.
+// Best-effort: rete assente, server senza credenziale FCM o errore
+// qualsiasi → { sent: 0 } senza mai lanciare, perché la notifica
+// in app esiste già e non deve dipendere dalla push.
+async function sendPushViaServer({ tokens, title, body, data = {} }, { serverBase = PUSH_SERVER_BASE, fetchFn } = {}) {
+  const list = [...new Set((tokens || []).map(t => String(t || '').trim()).filter(Boolean))];
+  if (!list.length || !String(title || '').trim()) return { sent: 0, reason: 'dati-mancanti' };
+  const doFetch = fetchFn || (typeof globalThis !== 'undefined' ? globalThis.fetch : null);
+  if (!doFetch) return { sent: 0, reason: 'rete-non-disponibile' };
+  try {
+    const res = await doFetch(`${String(serverBase).replace(/\/+$/, '')}/push/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tokens: list, title: String(title), body: String(body || ''), data })
+    });
+    if (!res || !res.ok) return { sent: 0, reason: 'server-non-pronto' };
+    const payload = await res.json().catch(() => null);
+    return { sent: Number(payload?.sent) || 0, available: Boolean(payload?.available) };
+  } catch {
+    return { sent: 0, reason: 'server-non-raggiungibile' };
+  }
+}
+
+// Token push dai profili dei destinatari (campo pushToken salvato
+// alla registrazione): profili senza token vengono saltati.
+function pushTokensOf(profiles) {
+  return [...new Set((profiles || []).map(p => String(p?.pushToken || '').trim()).filter(Boolean))];
 }
 
 ;
@@ -4035,9 +4323,13 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
   };
 }
 
-function createLiveService(dataStore, streamingProvider = createLocalStreamingProvider()) {
+function createLiveService(dataStore, streamingProvider = createLocalStreamingProvider(), options = {}) {
   if (!dataStore) throw new Error('createLiveService richiede l’archivio dati unico (Blocco 4).');
   const provider = streamingProvider || createLocalStreamingProvider();
+  // Push best-effort (release 1.3.2): se l'app passa un pushSender,
+  // ogni notifica «collega in diretta» viene anche spedita come
+  // push FCM tramite il token server. Senza, solo notifica in app.
+  const pushSender = typeof options.pushSender === 'function' ? options.pushSender : null;
 
   return {
     providerName: provider.name,
@@ -4095,6 +4387,16 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
           text: `${live.hostName} è in diretta ora: «${live.title}».`,
           read: false
         });
+        if (pushSender) {
+          try {
+            await pushSender({
+              userId: follow.followerId,
+              title: 'Mani nel Mondo — diretta ora',
+              body: `${live.hostName} è in diretta ora: «${live.title}».`,
+              data: { type: 'collega-in-diretta', liveId: live.id }
+            });
+          } catch { /* push mancata: la notifica in app resta */ }
+        }
       }
       // streamMode e streamFallback viaggiano nel risultato: la
       // schermata deve poter dire all'utente se è davvero in onda
@@ -4324,6 +4626,8 @@ function firebaseConfigStatus(config) {
 
 
 
+
+
 const FIREBASE_SDK_VERSION = '10.12.5';
 
 const FIREBASE_SDK_URLS = [
@@ -4433,6 +4737,7 @@ function fbPublicProfile(uid, data, authUser) {
     sellerPlan: source.sellerPlan || '',
     stripeAccountId: source.stripeAccountId || '',
     stripeOnboarded: source.stripeOnboarded === true,
+    pushToken: source.pushToken || '',
     createdAt: source.createdAt || '',
     updatedAt: source.updatedAt || ''
   };
@@ -4529,7 +4834,7 @@ function createFirebaseAccountService(auth, db) {
       const user = authUser();
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
       const clean = {};
-      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken']) {
         if (patch[key] !== undefined) clean[key] = String(patch[key]).trim();
       }
       if (patch.sellerActive !== undefined) clean.sellerActive = patch.sellerActive === true;
@@ -4793,7 +5098,8 @@ function createCloudMediaService(store, options = {}) {
 
   return {
     async registerVideo(input, fileMeta) {
-      const errors = [...validateVideoRecord(input), ...validateVideoFile(fileMeta || {})];
+      const music = normalizeMusicSelection(input?.musicTrackId);
+      const errors = [...validateVideoRecord(input), ...validateVideoFile(fileMeta || {}), ...(music.ok ? [] : music.errors)];
       if (errors.length) return { ok: false, errors };
       const record = {
         title: String(input.title).trim(),
@@ -4801,6 +5107,9 @@ function createCloudMediaService(store, options = {}) {
         ownerName: String(input.ownerName || ''),
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
+        hashtags: Array.isArray(input.hashtags) ? input.hashtags.map(t => String(t)).filter(Boolean) : extractHashtags(input.title),
+        musicTrackId: music.musicTrackId,
+        musicTitle: music.musicTitle,
         mimeType: String(fileMeta?.type || ''),
         sizeBytes: Number(fileMeta?.size || 0),
         durationSec: Number.isFinite(Number(fileMeta?.durationSec)) ? Number(fileMeta.durationSec) : null,
@@ -4937,9 +5246,11 @@ function createCloudStoryService(store, options = {}) {
   };
 }
 
-function createCloudLiveService(store, streamingProvider = createLocalStreamingProvider()) {
+function createCloudLiveService(store, streamingProvider = createLocalStreamingProvider(), options = {}) {
   if (!store) throw new Error('createCloudLiveService richiede l’archivio dati cloud (Firestore).');
   const provider = streamingProvider || createLocalStreamingProvider();
+  // Push best-effort (release 1.3.2): come nel servizio locale.
+  const pushSender = typeof options.pushSender === 'function' ? options.pushSender : null;
 
   return {
     providerName: provider.name,
@@ -4999,6 +5310,16 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
           text: `${live.hostName} è in diretta ora: «${live.title}».`,
           read: false
         });
+        if (pushSender) {
+          try {
+            await pushSender({
+              userId: follow.followerId,
+              title: 'Mani nel Mondo — diretta ora',
+              body: `${live.hostName} è in diretta ora: «${live.title}».`,
+              data: { type: 'collega-in-diretta', liveId: live.id }
+            });
+          } catch { /* push mancata: la notifica in app resta */ }
+        }
       }
       // streamMode e streamFallback devono arrivare alla schermata
       // anche in cloud, come nel servizio locale: senza, il modulo
@@ -5226,7 +5547,7 @@ const createBackendServices = async (options = {}) => {
         dataStore: cloudStore,
         mediaService: createCloudMediaService(cloudStore, { storageAdapter }),
         storyService: createCloudStoryService(cloudStore, { storageAdapter }),
-        liveService: createCloudLiveService(cloudStore, createAgoraStreamingProvider())
+        liveService: createCloudLiveService(cloudStore, createAgoraStreamingProvider(), { pushSender: options.pushSender })
       };
     }
     if (attempt < maxAttempts && retryDelayMs > 0) await sleep(retryDelayMs * attempt);
@@ -9059,9 +9380,13 @@ async function fetchWeather(city, fetchImpl) {
 
 // --- Servizio Novità sull'archivio dati ---------------------------------
 
-function createNovitaService(store) {
+function createNovitaService(store, options = {}) {
   if (!store) throw new Error('createNovitaService richiede l’archivio dati unico.');
   const asArray = value => (Array.isArray(value) ? value : []);
+  // Push best-effort (release 1.3.2): se l'app passa un pushSender,
+  // la notifica «sfida ricevuta» viene anche spedita come push FCM
+  // tramite il token server. Senza, solo notifica in app.
+  const pushSender = typeof options.pushSender === 'function' ? options.pushSender : null;
 
   return {
     async list(collection) {
@@ -9190,6 +9515,14 @@ function createNovitaService(store) {
           text: `${String(input?.challengerName || 'Un collega')} ti ha sfidato a «${def.name}»: apri Novità, sezione Sfida tra Nazioni, e gioca la tua partita da «Le tue sfide».`,
           read: false
         });
+        if (pushSender) {
+          await pushSender({
+            userId: opponentId,
+            title: 'Mani nel Mondo — nuova sfida',
+            body: `${String(input?.challengerName || 'Un collega')} ti ha sfidato a «${def.name}».`,
+            data: { type: 'sfida-ricevuta', challengeId: inserted.item.id }
+          });
+        }
       } catch { /* notifica mancata: la sfida resta valida */ }
       return inserted;
     },
@@ -13898,6 +14231,8 @@ const UI_STRINGS = {
 
 
 
+
+
 const STORAGE_KEY = 'mani-nel-mondo-v1';
 const defaultState = { moments: [], reactedIds: [], comments: {}, reports: [], blockedIds: [], profile: {} };
 let state = loadState();
@@ -13955,8 +14290,8 @@ const mediaStorageAdapter = (() => {
 let accountService = createAccountService();
 let mediaService = createMediaService(localDataStore, { storageAdapter: mediaStorageAdapter });
 let storyService = createStoryService(localDataStore, { storageAdapter: mediaStorageAdapter });
-let liveService = createLiveService(localDataStore, createAgoraStreamingProvider());
-let novitaService = createNovitaService(localDataStore);
+let liveService = createLiveService(localDataStore, createAgoraStreamingProvider(), { pushSender: maniPushSender });
+let novitaService = createNovitaService(localDataStore, { pushSender: maniPushSender });
 let giftService = createGiftService(localDataStore);
 let aiVideoService = createAiVideoService(localDataStore);
 let chatService = createChatService(localDataStore);
@@ -14017,6 +14352,37 @@ function updateBackendUi() {
   }
 }
 
+// ---------------------------------------------------------------
+// NOTIFICHE PUSH (release 1.3.2): il mittente best-effort passato
+// ai servizi dirette/novità. Cerca il token del destinatario tra i
+// profili (campo pushToken, salvato alla registrazione del suo
+// dispositivo) e chiede al token server di spedire la push FCM.
+// Senza token o senza credenziale FCM sul server non succede nulla:
+// la notifica in app esiste già.
+// ---------------------------------------------------------------
+async function maniPushSender({ userId, title, body, data }) {
+  let profiles = [];
+  try {
+    profiles = typeof accountService.listProfiles === 'function' ? await accountService.listProfiles() : [];
+  } catch { profiles = []; }
+  const tokens = pushTokensOf((profiles || []).filter(p => p.id === userId));
+  if (!tokens.length) return { sent: 0 };
+  return sendPushViaServer({ tokens, title, body, data });
+}
+
+let pushRegistrationStarted = false;
+async function initPushRegistration() {
+  if (pushRegistrationStarted) return;
+  let user = null;
+  try { user = accountService.currentUser(); } catch { user = null; }
+  if (!user) return;
+  pushRegistrationStarted = true;
+  const result = await registerPushToken({
+    saveToken: token => accountService.updateProfile({ pushToken: token })
+  }).catch(() => ({ ok: false }));
+  if (!result || !result.ok) pushRegistrationStarted = false;
+}
+
 async function bootBackend() {
   if (!isFirebaseConfigured(FIREBASE_CONFIG)) {
     backendMode = 'locale';
@@ -14030,7 +14396,7 @@ async function bootBackend() {
   // probe: true = «Cloud attivo» SOLO dopo che una chiamata vera a
   // Firestore è riuscita, non basta l'inizializzazione dell'SDK
   // (regola fissata dopo il blocco registrazioni del 2026-12-28).
-  try { backend = await createBackendServices({ config: FIREBASE_CONFIG, probe: true }); }
+  try { backend = await createBackendServices({ config: FIREBASE_CONFIG, probe: true, pushSender: maniPushSender }); }
   catch { backend = null; }
   cloudBackend = backend;
   if (backend && backend.mode === 'firebase') {
@@ -14039,7 +14405,7 @@ async function bootBackend() {
     mediaService = backend.mediaService;
     storyService = backend.storyService;
     liveService = backend.liveService;
-    novitaService = createNovitaService(backend.dataStore);
+    novitaService = createNovitaService(backend.dataStore, { pushSender: maniPushSender });
     giftService = createGiftService(backend.dataStore);
     aiVideoService = createAiVideoService(backend.dataStore);
     chatService = createChatService(backend.dataStore);
@@ -14050,7 +14416,7 @@ async function bootBackend() {
     // quello recuperato al riavvio dell'app), la schermata si
     // aggiorna da sola invece di restare ferma sull'accesso.
     if (typeof accountService.onSessionChange === 'function') {
-      accountService.onSessionChange(() => { renderAll(); });
+      accountService.onSessionChange(() => { renderAll(); initPushRegistration(); });
     }
     // Prima del disegno finale si attende la PRIMA risoluzione
     // dell'autenticazione (sessione ripristinata o assente): così
@@ -14074,6 +14440,7 @@ async function bootBackend() {
       } catch { /* attesa interrotta: si disegna com'è */ }
       finally { if (timer) clearTimeout(timer); }
     }
+    initPushRegistration();
   } else {
     backendMode = 'error';
     backendErrorDetail = (backend && (backend.probeError || backend.fallback)) || '';
@@ -14252,11 +14619,23 @@ function renderStats() {
   ].map(x => `<span>${escapeHtml(x)}</span>`).join('');
 }
 
+// Hashtag cliccabili nei testi del feed (release 1.3.2): il testo
+// viene prima messo in sicurezza, poi i #tag diventano pulsanti.
+let activeHashtag = '';
+function hashtagHtml(text) {
+  return escapeHtml(text).replace(/#([\p{L}\p{N}_]{2,40})/gu,
+    (whole, tag) => `<button type="button" class="hashtag" data-hashtag="${escapeHtml(normalize(tag))}">#${escapeHtml(tag)}</button>`);
+}
+
 async function renderFeed() {
   const query = $('#feed-search').value;
-  const moments = searchItems(allMoments(), query, ['name','occupation','country','city','scene','emotion','title','story']);
+  let moments = searchMoments(allMoments(), query, ['name','occupation','country','city','scene','emotion','title','story']);
+  if (activeHashtag) moments = filterByHashtag(moments, activeHashtag);
   const videos = await mediaService.listVideos();
-  $('#feed').innerHTML = moments.length ? moments.map(moment => {
+  const hashtagBanner = activeHashtag
+    ? `<div class="card hashtag-banner">Stai vedendo i contenuti con <strong>#${escapeHtml(activeHashtag)}</strong> (${moments.length}) <button type="button" class="secondary" data-hashtag-clear>Mostra tutto</button></div>`
+    : '';
+  $('#feed').innerHTML = hashtagBanner + (moments.length ? moments.map(moment => {
     const reacted = state.reactedIds.includes(moment.id);
     const count = Number(moment.reactions || 0) + (reacted ? 1 : 0);
     const complimenti = complimentiCount(moment, state);
@@ -14267,7 +14646,7 @@ async function renderFeed() {
     return `<article class="moment reel">
       <div class="reel-media">
         ${videoUrl
-          ? `<video controls playsinline preload="metadata" src="${escapeHtml(videoUrl)}"></video><span class="simulated">Video locale</span>`
+          ? `<video controls playsinline preload="metadata" src="${escapeHtml(videoUrl)}"${videoRecord?.musicTrackId ? ` data-music-track="${escapeHtml(videoRecord.musicTrackId)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video><span class="simulated">Video locale</span>${videoRecord?.musicTrackId ? `<button type="button" class="music-toggle" data-music-toggle="${escapeHtml(moment.id)}">🎵 ${escapeHtml(videoRecord.musicTitle || 'Musica')} · attiva</button>` : ''}`
           : `<div class="video-sim">
         ${moment.simulated ? '<span class="simulated">Profilo e video simulati</span>' : '<span class="simulated">Momento locale</span>'}
         <button class="play" data-play="${escapeHtml(moment.id)}" aria-label="Anteprima momento">▶</button>
@@ -14275,7 +14654,7 @@ async function renderFeed() {
       </div>`}
         <div class="reel-caption">
           <strong>${escapeHtml(moment.name)} · ${escapeHtml(moment.occupation)}</strong>
-          <p>${escapeHtml(moment.title || moment.story)}</p>
+          <p>${hashtagHtml(moment.title || moment.story)}</p>
         </div>
         <div class="reel-rail">
           <button class="rail-complimenti ${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}" aria-label="Fai i complimenti">👏<span>Complimenti</span><strong>${complimenti}</strong></button>
@@ -14284,7 +14663,8 @@ async function renderFeed() {
         </div>
       </div>
       <h3>${escapeHtml(moment.name)} · ${escapeHtml(moment.occupation)}</h3>
-      <p>${escapeHtml(moment.story)}</p>
+      <p>${hashtagHtml(moment.story)}</p>
+      ${hashtagsOf(moment).length ? `<p class="hashtag-row">${hashtagsOf(moment).map(tag => `<button type="button" class="hashtag" data-hashtag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`).join(' ')}</p>` : ''}
       <div class="meta"><span>${escapeHtml(moment.country)}</span>${moment.city ? `<span>${escapeHtml(moment.city)}</span>` : ''}<span>${escapeHtml(moment.emotion)}</span></div>
       <div class="actions">
         <button data-report="${escapeHtml(moment.id)}">Segnala</button>
@@ -14299,8 +14679,26 @@ async function renderFeed() {
         </form>
       </div>
     </article>`;
-  }).join('') : '<div class="card">Nessun momento trovato. Prova un altro mestiere o Paese.</div>';
+  }).join('') : '<div class="card">Nessun momento trovato. Prova un altro mestiere o Paese.</div>');
 
+  document.querySelectorAll('[data-hashtag]').forEach(btn => btn.addEventListener('click', () => {
+    activeHashtag = btn.dataset.hashtag || '';
+    renderFeed();
+    document.querySelector('#feed')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  document.querySelectorAll('[data-hashtag-clear]').forEach(btn => btn.addEventListener('click', () => { activeHashtag = ''; renderFeed(); }));
+  // Musica sotto i video del feed: traccia in loop sincronizzata
+  // con play/pausa del video; il pulsante spegne solo la musica.
+  document.querySelectorAll('#feed video[data-music-track]').forEach(video => {
+    const audio = document.createElement('audio');
+    const handle = attachMusicToVideo(video, audio, video.dataset.musicTrack);
+    if (!handle) return;
+    const btn = document.querySelector(`[data-music-toggle="${CSS.escape(video.dataset.musicFor || '')}"]`);
+    btn?.addEventListener('click', () => {
+      const muted = handle.toggleMusicMute();
+      btn.textContent = `🎵 ${handle.track.title} · ${muted ? 'spenta' : 'attiva'}`;
+    });
+  });
   document.querySelectorAll('[data-play]').forEach(btn => btn.addEventListener('click', () => toast('Anteprima simulata: i video reali richiedono backend, storage e moderazione.')));
   document.querySelectorAll('[data-react]').forEach(btn => btn.addEventListener('click', () => { state = toggleReaction(state, btn.dataset.react); saveState(); renderFeed(); }));
   document.querySelectorAll('[data-complimenti]').forEach(btn => btn.addEventListener('click', () => {
@@ -18650,8 +19048,41 @@ $('#video-input').addEventListener('change', event => {
   videoObjectUrl = URL.createObjectURL(file);
   preview.src = videoObjectUrl;
   preview.hidden = false;
+  syncPreviewMusic();
   toast('Video in anteprima locale: non è stato caricato online.');
 });
+
+// ---------------------------------------------------------------
+// MUSICA NEL MONTAGGIO/CREAZIONE (release 1.3.2): il selettore
+// «Aggiungi musica» sta nel modulo del momento, accanto alla
+// scelta del video. L'anteprima fa sentire il video CON la musica
+// scelta; alla pubblicazione la scheda video salva musicTrackId e
+// musicTitle e il player del feed riproduce video + musica.
+// ---------------------------------------------------------------
+let previewMusicHandle = null;
+function syncPreviewMusic() {
+  const select = $('#music-select');
+  const preview = $('#video-preview');
+  const audio = $('#music-preview');
+  if (!select || !preview || !audio) return;
+  if (previewMusicHandle) { previewMusicHandle.detach(); previewMusicHandle = null; }
+  const trackId = select.value || '';
+  if (trackId && !preview.hidden) previewMusicHandle = attachMusicToVideo(preview, audio, trackId);
+}
+{
+  const select = $('#music-select');
+  if (select) {
+    for (const track of MUSIC_TRACKS) {
+      const option = document.createElement('option');
+      option.value = track.id;
+      option.textContent = `🎵 ${track.title} — ${track.mood}`;
+      select.appendChild(option);
+    }
+    select.addEventListener('change', syncPreviewMusic);
+  }
+  const credits = $('#music-credits');
+  if (credits) credits.textContent = `Brani liberi da diritti (CC BY 4.0): ${musicCredits().join(' ')}`;
+}
 
 $('#moment-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -18665,7 +19096,7 @@ $('#moment-form').addEventListener('submit', async event => {
   const moment = createMoment(input);
   if (selectedVideoFile && videoObjectUrl) {
     const registered = await mediaService.registerVideo(
-      { title: input.title, ownerId: currentAccountId(), ownerName: input.name, occupation, country: input.country },
+      { title: input.title, ownerId: currentAccountId(), ownerName: input.name, occupation, country: input.country, hashtags: moment.hashtags, musicTrackId: String(data.musicTrackId || '') },
       { type: selectedVideoFile.type, size: selectedVideoFile.size }
     );
     if (registered.ok) {
@@ -18675,6 +19106,7 @@ $('#moment-form').addEventListener('submit', async event => {
     }
   }
   selectedVideoFile = null;
+  if (previewMusicHandle) { previewMusicHandle.detach(); previewMusicHandle = null; }
   state.moments = [moment, ...state.moments];
   saveState(); event.currentTarget.reset(); $('#video-preview').hidden = true; if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl); videoObjectUrl = null; renderAll();
   navigateTo({ view: 'feed', catalogMode, modal: null });

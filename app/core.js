@@ -7,6 +7,58 @@ export function searchItems(items, query, fields) {
   return items.filter(item => fields.some(field => normalize(item[field]).includes(q)));
 }
 
+// ---------------------------------------------------------------
+// HASHTAG (release 1.3.2, richiesta di Ivan e Laura 2026-12-29).
+// Le parole #tag in titoli e racconti vengono riconosciute alla
+// creazione, salvate nel campo hashtags del contenuto e mostrate
+// cliccabili nel feed: toccando un tag si vedono tutti i contenuti
+// con quel tag, e la ricerca del feed trova anche per hashtag.
+// Un hashtag è # seguito da lettere (anche accentate), cifre o _,
+// da 2 a 40 caratteri: «#» da solo o seguito da punteggiatura non
+// è un hashtag. I tag salvati sono normalizzati (minuscole, senza
+// accenti) e senza duplicati.
+// ---------------------------------------------------------------
+export const HASHTAG_PATTERN = /#([\p{L}\p{N}_]{2,40})/gu;
+
+export function extractHashtags(...texts) {
+  const found = [];
+  const seen = new Set();
+  for (const text of texts) {
+    for (const match of String(text ?? '').matchAll(HASHTAG_PATTERN)) {
+      const tag = normalize(match[1]);
+      if (tag && !seen.has(tag)) { seen.add(tag); found.push(tag); }
+    }
+  }
+  return found;
+}
+
+// Tag di un contenuto: il campo hashtags salvato alla creazione;
+// per i contenuti vecchi (senza campo) si estrae al volo da
+// titolo e racconto, così nulla resta fuori dalla ricerca.
+export function hashtagsOf(item) {
+  if (Array.isArray(item?.hashtags) && item.hashtags.length) {
+    return item.hashtags.map(t => normalize(t)).filter(Boolean);
+  }
+  return extractHashtags(item?.title, item?.story, item?.caption);
+}
+
+export function filterByHashtag(items, tag) {
+  const wanted = normalize(String(tag ?? '').replace(/^#/, ''));
+  if (!wanted) return [...items];
+  return items.filter(item => hashtagsOf(item).includes(wanted));
+}
+
+// La query di ricerca è un hashtag se inizia con # (o è un tag
+// esatto di un contenuto): in quel caso il feed filtra per tag.
+export function searchMoments(items, query, fields) {
+  const q = String(query ?? '').trim();
+  if (q.startsWith('#')) return filterByHashtag(items, q);
+  const byText = searchItems(items, q, fields);
+  if (!q) return byText;
+  const byTag = filterByHashtag(items, q).filter(item => !byText.includes(item));
+  return [...byText, ...byTag];
+}
+
 export function validateMoment(input) {
   const errors = [];
   if (!String(input.title ?? '').trim()) errors.push('Inserisci un titolo.');
@@ -61,6 +113,7 @@ export function createMoment(input, now = new Date()) {
     emotion: String(input.emotion || 'Orgoglio').trim(),
     title: String(input.title).trim(),
     story: String(input.story || '').trim(),
+    hashtags: extractHashtags(input.title, input.story),
     reactions: 0,
     simulated: false,
     localOnly: true,

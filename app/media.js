@@ -1,3 +1,6 @@
+import { extractHashtags } from './core.js';
+import { normalizeMusicSelection } from './music.js';
+
 // Livello servizi VIDEO — fondamenta Blocco 2 della versione definitiva.
 //
 // Struttura di caricamento e riproduzione dei video degli utenti:
@@ -234,6 +237,7 @@ export function validateVideoRecord(input) {
   if (!String(data.title ?? '').trim()) errors.push('Inserisci un titolo per il video.');
   if (String(data.title ?? '').length > 90) errors.push('Titolo troppo lungo: massimo 90 caratteri.');
   if (data.state !== undefined && !VIDEO_STATES.includes(data.state)) errors.push('Stato video non valido.');
+  if (data.hashtags !== undefined && !Array.isArray(data.hashtags)) errors.push('Hashtag del video non validi.');
   return errors;
 }
 
@@ -247,7 +251,10 @@ export function createMediaService(dataStore, options = {}) {
 
   return {
     registerVideo(input, fileMeta) {
-      const errors = [...validateVideoRecord(input), ...validateVideoFile(fileMeta || {})];
+      // Musica scelta nel montaggio/creazione (catalogo in music.js):
+      // id vuoto = nessuna musica; id sconosciuto = errore.
+      const music = normalizeMusicSelection(input?.musicTrackId);
+      const errors = [...validateVideoRecord(input), ...validateVideoFile(fileMeta || {}), ...(music.ok ? [] : music.errors)];
       if (errors.length) return { ok: false, errors };
       const record = {
         title: String(input.title).trim(),
@@ -255,6 +262,9 @@ export function createMediaService(dataStore, options = {}) {
         ownerName: String(input.ownerName || ''),
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
+        hashtags: Array.isArray(input.hashtags) ? input.hashtags.map(t => String(t)).filter(Boolean) : extractHashtags(input.title),
+        musicTrackId: music.musicTrackId,
+        musicTitle: music.musicTitle,
         mimeType: String(fileMeta?.type || ''),
         sizeBytes: Number(fileMeta?.size || 0),
         durationSec: Number.isFinite(Number(fileMeta?.durationSec)) ? Number(fileMeta.durationSec) : null,

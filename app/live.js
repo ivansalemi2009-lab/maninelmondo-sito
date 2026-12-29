@@ -545,9 +545,13 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
   };
 }
 
-export function createLiveService(dataStore, streamingProvider = createLocalStreamingProvider()) {
+export function createLiveService(dataStore, streamingProvider = createLocalStreamingProvider(), options = {}) {
   if (!dataStore) throw new Error('createLiveService richiede l’archivio dati unico (Blocco 4).');
   const provider = streamingProvider || createLocalStreamingProvider();
+  // Push best-effort (release 1.3.2): se l'app passa un pushSender,
+  // ogni notifica «collega in diretta» viene anche spedita come
+  // push FCM tramite il token server. Senza, solo notifica in app.
+  const pushSender = typeof options.pushSender === 'function' ? options.pushSender : null;
 
   return {
     providerName: provider.name,
@@ -605,6 +609,16 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
           text: `${live.hostName} è in diretta ora: «${live.title}».`,
           read: false
         });
+        if (pushSender) {
+          try {
+            await pushSender({
+              userId: follow.followerId,
+              title: 'Mani nel Mondo — diretta ora',
+              body: `${live.hostName} è in diretta ora: «${live.title}».`,
+              data: { type: 'collega-in-diretta', liveId: live.id }
+            });
+          } catch { /* push mancata: la notifica in app resta */ }
+        }
       }
       // streamMode e streamFallback viaggiano nel risultato: la
       // schermata deve poter dire all'utente se è davvero in onda

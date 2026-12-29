@@ -43,6 +43,8 @@ import { createAccountService, validateLogin, validateProfileUpdate, validateReg
 import { DATA_COLLECTIONS, createDataStore, isChatMessagesCollection, isKnownCollection, validateAiVideo, validateBadge, validateBeforeAfter, validateCall, validateChallenge, validateChatMessage, validateCoinEntry, validateColleagueSearch, validateConversation, validateFairEvent, validateFamilyStory, validateFollow, validateGameChallenge, validateGameResult, validateGift, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateTrick, validateLiveProduct, validateLiveAuction, validateAuctionBid, isAuctionBidsCollection, validateOrder } from './store.js';
 import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, isStoryExpired, storyExpiresAt, validateStoryMedia, validateVideoFile, validateVideoRecord, VIDEO_STATES } from './media.js';
 import { createAgoraStreamingProvider, createLiveService, createLocalStreamingProvider, validateLive } from './live.js';
+import { extractHashtags } from './core.js';
+import { normalizeMusicSelection } from './music.js';
 
 export const FIREBASE_SDK_VERSION = '10.12.5';
 
@@ -153,6 +155,7 @@ function fbPublicProfile(uid, data, authUser) {
     sellerPlan: source.sellerPlan || '',
     stripeAccountId: source.stripeAccountId || '',
     stripeOnboarded: source.stripeOnboarded === true,
+    pushToken: source.pushToken || '',
     createdAt: source.createdAt || '',
     updatedAt: source.updatedAt || ''
   };
@@ -249,7 +252,7 @@ export function createFirebaseAccountService(auth, db) {
       const user = authUser();
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
       const clean = {};
-      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken']) {
         if (patch[key] !== undefined) clean[key] = String(patch[key]).trim();
       }
       if (patch.sellerActive !== undefined) clean.sellerActive = patch.sellerActive === true;
@@ -513,7 +516,8 @@ export function createCloudMediaService(store, options = {}) {
 
   return {
     async registerVideo(input, fileMeta) {
-      const errors = [...validateVideoRecord(input), ...validateVideoFile(fileMeta || {})];
+      const music = normalizeMusicSelection(input?.musicTrackId);
+      const errors = [...validateVideoRecord(input), ...validateVideoFile(fileMeta || {}), ...(music.ok ? [] : music.errors)];
       if (errors.length) return { ok: false, errors };
       const record = {
         title: String(input.title).trim(),
@@ -521,6 +525,9 @@ export function createCloudMediaService(store, options = {}) {
         ownerName: String(input.ownerName || ''),
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
+        hashtags: Array.isArray(input.hashtags) ? input.hashtags.map(t => String(t)).filter(Boolean) : extractHashtags(input.title),
+        musicTrackId: music.musicTrackId,
+        musicTitle: music.musicTitle,
         mimeType: String(fileMeta?.type || ''),
         sizeBytes: Number(fileMeta?.size || 0),
         durationSec: Number.isFinite(Number(fileMeta?.durationSec)) ? Number(fileMeta.durationSec) : null,
@@ -657,9 +664,11 @@ export function createCloudStoryService(store, options = {}) {
   };
 }
 
-export function createCloudLiveService(store, streamingProvider = createLocalStreamingProvider()) {
+export function createCloudLiveService(store, streamingProvider = createLocalStreamingProvider(), options = {}) {
   if (!store) throw new Error('createCloudLiveService richiede l’archivio dati cloud (Firestore).');
   const provider = streamingProvider || createLocalStreamingProvider();
+  // Push best-effort (release 1.3.2): come nel servizio locale.
+  const pushSender = typeof options.pushSender === 'function' ? options.pushSender : null;
 
   return {
     providerName: provider.name,
@@ -719,6 +728,16 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
           text: `${live.hostName} è in diretta ora: «${live.title}».`,
           read: false
         });
+        if (pushSender) {
+          try {
+            await pushSender({
+              userId: follow.followerId,
+              title: 'Mani nel Mondo — diretta ora',
+              body: `${live.hostName} è in diretta ora: «${live.title}».`,
+              data: { type: 'collega-in-diretta', liveId: live.id }
+            });
+          } catch { /* push mancata: la notifica in app resta */ }
+        }
       }
       // streamMode e streamFallback devono arrivare alla schermata
       // anche in cloud, come nel servizio locale: senza, il modulo
@@ -946,7 +965,7 @@ export const createBackendServices = async (options = {}) => {
         dataStore: cloudStore,
         mediaService: createCloudMediaService(cloudStore, { storageAdapter }),
         storyService: createCloudStoryService(cloudStore, { storageAdapter }),
-        liveService: createCloudLiveService(cloudStore, createAgoraStreamingProvider())
+        liveService: createCloudLiveService(cloudStore, createAgoraStreamingProvider(), { pushSender: options.pushSender })
       };
     }
     if (attempt < maxAttempts && retryDelayMs > 0) await sleep(retryDelayMs * attempt);

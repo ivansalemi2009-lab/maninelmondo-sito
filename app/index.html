@@ -169,6 +169,13 @@
           <input id="video-input" type="file" accept="video/*">
         </label>
         <video id="video-preview" controls playsinline hidden></video>
+        <label><span>🎵 Aggiungi musica al video</span>
+          <select id="music-select" name="musicTrackId">
+            <option value="">Nessuna musica</option>
+          </select>
+        </label>
+        <audio id="music-preview" loop preload="none"></audio>
+        <p class="muted" id="music-credits"></p>
         <fieldset>
           <legend data-i18n="create.safety">Regole di sicurezza</legend>
           <ul id="safety-rules"></ul>
