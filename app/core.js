@@ -104,6 +104,11 @@ function uniqueId(prefix, now) {
 export function createMoment(input, now = new Date()) {
   return {
     id: uniqueId('local', now),
+    // Proprietario del momento: serve alla pubblicazione online
+    // (le regole Firestore della collezione «moments» chiedono
+    // ownerId == uid di chi crea) e a riconoscere i propri post
+    // tra quelli letti dal cloud.
+    ownerId: String(input.ownerId || ''),
     name: String(input.name || 'Io').trim(),
     occupation: String(input.occupation).trim(),
     country: String(input.country).trim(),
@@ -113,9 +118,17 @@ export function createMoment(input, now = new Date()) {
     emotion: String(input.emotion || 'Orgoglio').trim(),
     title: String(input.title).trim(),
     story: String(input.story || '').trim(),
+    // Foto del momento (release 1.4.2): URL remoto del file caricato
+    // sullo spazio esterno (Cloudinary); vuoto = momento senza foto.
+    photoUrl: String(input.photoUrl || '').trim(),
     hashtags: extractHashtags(input.title, input.story),
     reactions: 0,
     simulated: false,
+    // Il momento NASCE locale (bozza su questo dispositivo): il
+    // flusso di pubblicazione in app.js lo scrive anche nell'archivio
+    // condiviso (Firestore col cloud attivo) e solo a pubblicazione
+    // riuscita lo marca localOnly: false. Finché resta true, lo
+    // vedo solo io su questo telefono.
     localOnly: true,
     createdAt: now.toISOString()
   };

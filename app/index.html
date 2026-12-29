@@ -7,6 +7,19 @@
   <meta name="description" content="Mani nel Mondo: piccoli video e storie di lavoro da tutti i mestieri e tutti i Paesi.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon-192.png">
+  <script>
+    // Tema chiaro/scuro PRIMA del primo disegno (niente lampo
+    // chiaro per chi usa lo scuro): stessa logica di src/theme.js —
+    // scelta salvata se c'è, altrimenti impostazione di sistema.
+    try {
+      var savedTheme = localStorage.getItem('mani-nel-mondo-theme');
+      var startTheme = (savedTheme === 'dark' || savedTheme === 'light')
+        ? savedTheme
+        : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.dataset.theme = startTheme;
+      document.documentElement.style.colorScheme = startTheme;
+    } catch (e) { document.documentElement.dataset.theme = 'light'; }
+  </script>
   <link rel="stylesheet" href="styles.css">
   <title>Mani nel Mondo</title>
 </head>
@@ -22,9 +35,13 @@
       <h1>Mani nel Mondo</h1>
     </div>
     <span class="badge" id="mode-badge" data-i18n="app.connecting">Connessione…</span>
+    <div class="topbar-search">
+      <input id="global-search" type="search" autocomplete="off" enterkeyhint="search"
+        placeholder="Cerca persone, mestieri, posti…" aria-label="Cerca persone, mestieri e posti">
+      <div id="global-search-results" class="search-results" hidden></div>
+    </div>
     <div class="topbar-actions">
       <button id="topbar-coins" class="coins-pill" type="button" aria-label="Le tue monete: vai al Profilo">🪙 <span id="topbar-coins-value">…</span></button>
-      <button id="topbar-search" class="icon-btn" type="button" aria-label="Cerca in Esplora"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 1 0 4.9 14.3l5 5 1.5-1.4-5-5A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg></button>
       <button id="topbar-notifications" class="icon-btn" type="button" aria-label="Notifiche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6v3.5L4 15v2h16v-2l-2-3.5V8a6 6 0 0 0-6-6zM9.5 19a2.5 2.5 0 0 0 5 0z"/></svg><span id="topbar-notifications-badge" class="top-badge" hidden></span></button>
     </div>
   </header>
@@ -134,6 +151,15 @@
       <p class="muted" data-i18n="live.intro">Vai in diretta per i tuoi colleghi: chi ti segue riceve la notifica «collega in diretta». La diretta è vera: video con il provider streaming Agora e i token del generatore Mani nel Mondo, commenti in tempo reale.</p>
       <form id="live-form" class="card form">
         <label><span data-i18n="live.formTitle">Titolo della diretta</span> <input name="title" maxlength="90" required placeholder="Esempio: Corso rapido di saldatura" data-i18n-ph="live.formTitlePh"></label>
+        <label><span>Visibilità della diretta</span>
+          <select name="visibility" id="live-visibility">
+            <option value="pubblica">🌍 Pubblica — la vedono tutti gli iscritti</option>
+            <option value="privata">🔒 Privata — la vedono solo gli invitati</option>
+          </select>
+        </label>
+        <label id="live-invitees-row" hidden><span>Invitati alla diretta privata (nomi o email degli iscritti, separati da virgola)</span>
+          <input name="privateInvitees" maxlength="500" placeholder="Esempio: Laura Schepis, mario.rossi@esempio.it">
+        </label>
         <div id="sale-live-option" hidden>
           <label class="check"><input type="checkbox" name="saleLive"> 🛍️ Diretta di vendita — Mani nel Mondo Shop: mostro i miei prodotti in vetrina e posso aprire le aste in diretta</label>
         </div>
@@ -218,7 +244,11 @@
         </label>
         <label><span data-i18n="create.momentTitle">Titolo</span> <input name="title" maxlength="90" required placeholder="Esempio: Ultimo pallet sistemato" data-i18n-ph="create.momentTitlePh"></label>
         <label><span data-i18n="create.story">Racconto breve</span> <textarea name="story" maxlength="500" rows="4" placeholder="Cosa è successo oggi al lavoro?" data-i18n-ph="create.storyPh"></textarea></label>
-        <label><span data-i18n="create.video">Video dal telefono, solo anteprima locale</span>
+        <label><span>📷 Foto del momento</span>
+          <input id="moment-photo-input" type="file" accept="image/*">
+        </label>
+        <img id="moment-photo-preview" alt="" hidden style="max-width:100%;border-radius:12px">
+        <label><span data-i18n="create.video">Video dal telefono</span>
           <input id="video-input" type="file" accept="video/*">
         </label>
         <video id="video-preview" controls playsinline hidden></video>
@@ -228,6 +258,7 @@
           </select>
         </label>
         <audio id="music-preview" loop preload="none"></audio>
+        <p class="muted" id="music-selected-credit"></p>
         <p class="muted" id="music-credits"></p>
         <fieldset>
           <legend data-i18n="create.safety">Regole di sicurezza</legend>
@@ -235,7 +266,7 @@
           <label class="check"><input type="checkbox" name="rulesAccepted" required> <span data-i18n="create.confirmRules">Confermo di rispettare queste regole.</span></label>
         </fieldset>
         <p id="form-error" class="error" role="alert"></p>
-        <button class="primary" type="submit" data-i18n="create.saveMoment">Salva momento locale</button>
+        <button class="primary" type="submit" data-i18n="create.saveMoment">Pubblica momento</button>
       </form>
     </section>
 
@@ -311,6 +342,15 @@
         <label><span data-i18n="profile.language">Lingua dell’app</span>
           <select id="ui-lang-select"></select>
         </label>
+      </div>
+
+      <div class="card" id="theme-card">
+        <h3>🎨 Aspetto</h3>
+        <label class="theme-toggle-row">
+          <span>🌙 Modalità scura</span>
+          <input type="checkbox" id="theme-toggle" aria-label="Attiva o disattiva la modalità scura">
+        </label>
+        <p class="muted">Al primo avvio l’app segue l’impostazione del telefono (chiara o scura). Qui puoi scegliere tu: la scelta resta salvata e vale a ogni apertura.</p>
       </div>
 
       <div class="card" id="profile-gifts-card">

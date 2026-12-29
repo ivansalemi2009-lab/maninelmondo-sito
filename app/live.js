@@ -19,6 +19,18 @@ import { AGORA_CONFIG, agoraTokenMode, isAgoraConfigured } from './agora-config.
 
 export const LIVE_STATES = ['programmata', 'in-diretta', 'conclusa'];
 
+// Visibilità della diretta (release 1.4.2, decisione di Ivan:
+// dirette anche PRIVATE). «pubblica» = la vedono tutti gli iscritti;
+// «privata» = la vedono e la raggiungono solo il conduttore e gli
+// invitati (campo invitedIds). Le dirette nate prima della 1.4.2 non
+// hanno il campo: valgono come pubbliche.
+export const LIVE_VISIBILITIES = ['pubblica', 'privata'];
+
+export function sanitizeLiveIdList(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map(v => String(v || '').trim()).filter(Boolean))].slice(0, 200);
+}
+
 export function validateLive(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
@@ -28,7 +40,69 @@ export function validateLive(input) {
   if (data.state !== undefined && !LIVE_STATES.includes(data.state)) errors.push('Stato diretta non valido.');
   if (data.isSaleLive !== undefined && typeof data.isSaleLive !== 'boolean') errors.push('Tipo di diretta non valido.');
   if (data.showcaseProductId !== undefined && (typeof data.showcaseProductId !== 'string' || data.showcaseProductId.length > 200)) errors.push('Prodotto in vetrina non valido.');
+  if (data.visibility !== undefined && !LIVE_VISIBILITIES.includes(data.visibility)) errors.push('Visibilità della diretta non valida: pubblica o privata.');
+  if (data.invitedIds !== undefined && (!Array.isArray(data.invitedIds) || data.invitedIds.some(v => typeof v !== 'string' || !v.trim() || v.length > 200))) errors.push('Elenco degli invitati alla diretta privata non valido.');
   return errors;
+}
+
+// Chi può vedere (e quindi raggiungere) questa diretta: le pubbliche
+// sono di tutti gli iscritti; le private solo del conduttore e degli
+// invitati. Funzione pura, usata da elenchi e schermate.
+export function liveVisibleTo(live, userId) {
+  if (!live) return false;
+  if (live.visibility !== 'privata') return true;
+  const me = String(userId || '');
+  if (!me) return false;
+  if (String(live.hostId || '') === me) return true;
+  return sanitizeLiveIdList(live.invitedIds).includes(me);
+}
+
+// ---------------------------------------------------------------------
+// OSPITI IN DIRETTA (release 1.4.2, decisione di Ivan): il conduttore
+// invita uno spettatore a TRASMETTERE con lui. L'invito vive sul
+// documento della diretta (campo guestInvites: elenco di
+// { userId, userName, status, invitedAt, respondedAt }) con stati
+// invitato -> accettato -> in-onda -> uscito, oppure rifiutato /
+// rimosso. L'ospite in onda pubblica il proprio flusso nel canale
+// Agora col ruolo broadcaster (vedi joinAsGuest del provider); quando
+// esce, esce solo lui: la diretta del conduttore continua.
+// ---------------------------------------------------------------------
+export const LIVE_GUEST_STATUSES = ['invitato', 'accettato', 'rifiutato', 'in-onda', 'uscito', 'rimosso'];
+
+export function liveGuestInvite(live, userId) {
+  const invites = Array.isArray(live?.guestInvites) ? live.guestInvites : [];
+  return invites.find(g => String(g?.userId || '') === String(userId || '')) || null;
+}
+
+// ---------------------------------------------------------------------
+// REAZIONI CONDIVISE (release 1.4.2): le reazioni viaggiano sullo
+// stesso canale dati condiviso dei commenti (collezione «messages»
+// dell'archivio unico, kind «reazione-diretta»): conduttore e
+// spettatori vedono le reazioni di TUTTI e il contatore è la somma
+// degli eventi, uguale su ogni dispositivo. Prima della 1.4.2 i
+// cuori erano solo un'animazione locale con conteggio di sessione.
+// ---------------------------------------------------------------------
+export const LIVE_REACTION_KINDS = [
+  { id: 'cuore', icon: '❤️', name: 'Cuore' },
+  { id: 'applauso', icon: '👏', name: 'Applauso' },
+  { id: 'stella', icon: '⭐', name: 'Stella' },
+  { id: 'fuoco', icon: '🔥', name: 'Fuoco' }
+];
+
+export function liveReactionKind(kindId) {
+  return LIVE_REACTION_KINDS.find(k => k.id === kindId) || null;
+}
+
+export function liveReactionCounts(reactions) {
+  const counts = { totale: 0 };
+  for (const kind of LIVE_REACTION_KINDS) counts[kind.id] = 0;
+  for (const reaction of Array.isArray(reactions) ? reactions : []) {
+    const kind = liveReactionKind(reaction?.reaction);
+    if (!kind) continue;
+    counts[kind.id] += 1;
+    counts.totale += 1;
+  }
+  return counts;
 }
 
 export function createLocalStreamingProvider() {
@@ -40,23 +114,35 @@ export function createLocalStreamingProvider() {
     async stop() {
       return { ok: true, mode: 'locale-simulato' };
     },
+    // Ospite in diretta nella simulazione: dichiarato, nessun flusso.
+    async joinAsGuest() {
+      return { streamId: null, playbackUrl: null, mode: 'locale-simulato', role: 'ospite' };
+    },
     // Nessun video locale da mostrare o filtrare nella simulazione.
     playLocalPreview() { return false; },
-    setVideoFilter() { return false; }
+    setVideoFilter() { return false; },
+    // Nessun flusso pubblicato da filtrare nella simulazione.
+    async applyStreamFilter() { return { applied: false, mode: null }; },
+    getVideoFilterMode() { return null; }
   };
 }
 
 // ---------------------------------------------------------------------
-// FILTRI VIDEO DELLA DIRETTA (completamento 2026-12-28).
-// Preset di filtri/effetti applicati con CSS `filter` all'elemento
-// che mostra il video (anteprima del conduttore e riproduzione sul
-// dispositivo di chi guarda): l'effetto sul rendering locale è REALE
-// e immediato. Limite tecnico dichiarato: il CSS non modifica il
-// flusso codificato pubblicato verso Agora — per filtrare il flusso
-// in uscita servirebbero le estensioni di elaborazione video di
-// Agora, fuori da questo stack WebView. Due preset («cuori» e
-// «festa») aggiungono un livello decorativo animato sopra il video:
-// effetti locali gratuiti, generati sul dispositivo.
+// FILTRI VIDEO DELLA DIRETTA (completamento 2026-12-28; flusso
+// pubblicato dalla release 1.4.2).
+// Preset di filtri/effetti. Dalla 1.4.2 il filtro scelto dal
+// conduttore entra nel FLUSSO PUBBLICATO: il provider Agora
+// costruisce una traccia video personalizzata da un canvas che
+// ridisegna la telecamera con il CSS `filter` scelto fotogramma per
+// fotogramma (AgoraRTC.createCustomVideoTrack), e gli spettatori
+// ricevono il video già filtrato (vedi applyStreamFilter del
+// provider e il suo esito dichiarato: mode «flusso» quando la
+// traccia filtrata è attiva, «anteprima» quando l'SDK o l'ambiente
+// non la sostengono e il filtro resta solo sul rendering locale).
+// I preset con livello decorativo («cuori», «festa») aggiungono
+// simboli animati SOPRA il video: quella parte resta un effetto
+// locale del dispositivo che guarda, dichiarato come tale; la
+// componente CSS del preset «festa» viaggia invece nel flusso.
 // ---------------------------------------------------------------------
 export const LIVE_VIDEO_FILTERS = [
   { id: 'nessuno', name: 'Nessuno', css: '', overlay: '' },
@@ -364,6 +450,83 @@ async function resolveAgoraToken(config, request, fetchImpl) {
   return { ok: false, token: null };
 }
 
+// Ambiente media per la traccia filtrata: nei test si inietta con
+// options.mediaEnv (stessa forma), nell'app vera si ricava dal
+// documento/navigatore globali. Senza getUserMedia o senza elementi
+// video/canvas non c'è traccia filtrata: si ripiega dichiarandolo.
+function agoraMediaEnvironment(options) {
+  if (options.mediaEnv) return options.mediaEnv;
+  const g = globalThis;
+  const doc = g.document;
+  const nav = g.navigator;
+  if (!doc || typeof doc.createElement !== 'function' || !nav?.mediaDevices?.getUserMedia) return null;
+  return {
+    createElement: tag => doc.createElement(tag),
+    getUserMedia: constraints => nav.mediaDevices.getUserMedia(constraints),
+    setInterval: (fn, ms) => g.setInterval(fn, ms),
+    clearInterval: id => g.clearInterval(id)
+  };
+}
+
+// TRACCIA VIDEO FILTRATA (release 1.4.2): costruisce la traccia da
+// pubblicare nel canale Agora passandola per un canvas che
+// ridisegna la telecamera applicando il CSS `filter` scelto dal
+// conduttore a ogni fotogramma. Gli spettatori ricevono il video
+// GIÀ filtrato: non è un effetto sull'anteprima locale.
+// Ritorna { track, setFilter, stop } oppure null se l'SDK non ha
+// createCustomVideoTrack o l'ambiente non dà telecamera/canvas:
+// chi chiama ripiega sulla telecamera normale e dichiara il
+// filtro «solo anteprima».
+async function createFilteredVideoTrack(sdk, css, options) {
+  const env = agoraMediaEnvironment(options);
+  if (!env || !sdk || typeof sdk.createCustomVideoTrack !== 'function') return null;
+  let stream = null;
+  let timer = null;
+  try {
+    stream = await env.getUserMedia({ video: true, audio: false });
+    const video = env.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    if (typeof video.play === 'function') await video.play();
+    const canvas = env.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!ctx || typeof canvas.captureStream !== 'function') throw new Error('canvas-non-supportato');
+    let currentCss = String(css || '');
+    const draw = () => {
+      try {
+        ctx.filter = currentCss;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      } catch { /* fotogramma saltato: il giro continua */ }
+    };
+    draw();
+    timer = env.setInterval(draw, 33);
+    const canvasStream = canvas.captureStream(30);
+    const sourceTrack = typeof canvasStream?.getVideoTracks === 'function' ? canvasStream.getVideoTracks()[0] : null;
+    if (!sourceTrack) throw new Error('traccia-canvas-assente');
+    const track = sdk.createCustomVideoTrack({ mediaStreamTrack: sourceTrack });
+    if (!track) throw new Error('traccia-personalizzata-rifiutata');
+    return {
+      track,
+      // Cambio filtro a diretta in corso: basta aggiornare il CSS
+      // usato dal giro di disegno, il flusso pubblicato cambia da
+      // solo, senza ripubblicare la traccia.
+      setFilter(nextCss) { currentCss = String(nextCss || ''); },
+      stop() {
+        if (timer !== null) { try { env.clearInterval(timer); } catch { /* già fermo */ } timer = null; }
+        try { stream?.getTracks?.().forEach(t => t.stop?.()); } catch { /* già chiuse */ }
+        try { video.pause?.(); } catch { /* già in pausa */ }
+      }
+    };
+  } catch {
+    if (timer !== null) { try { env.clearInterval(timer); } catch { /* già fermo */ } }
+    try { stream?.getTracks?.().forEach(t => t.stop?.()); } catch { /* già chiuse */ }
+    return null;
+  }
+}
+
 export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
   const cfg = config && typeof config === 'object' ? config : AGORA_CONFIG;
   const localFallback = createLocalStreamingProvider();
@@ -402,8 +565,46 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     if (!session) return;
     const current = session;
     session = null;
+    try { current.filteredSource?.stop?.(); } catch { /* sorgente già fermata */ }
     await closeTracks(current);
     try { await current.client.leave(); } catch { /* uscita già avvenuta */ }
+  }
+
+  // Cambio della traccia video pubblicata a sessione in corso
+  // (filtro acceso/spento dal conduttore): si costruisce la traccia
+  // nuova, si toglie la vecchia dalla pubblicazione, si pubblica
+  // la nuova e si chiude la vecchia. Se qualcosa fallisce la
+  // sessione resta com'era e l'esito è false.
+  async function switchPublishedVideoTrack(toFiltered, css) {
+    const current = session;
+    if (!current || current.role !== 'host' || !current.sdk) return false;
+    try {
+      let newTrack = null;
+      let newFiltered = null;
+      if (toFiltered) {
+        newFiltered = await createFilteredVideoTrack(current.sdk, css, options);
+        if (!newFiltered) return false;
+        newTrack = newFiltered.track;
+      } else {
+        newTrack = await current.sdk.createCameraVideoTrack();
+      }
+      const oldTrack = current.localVideoTrack;
+      const oldFiltered = current.filteredSource;
+      if (oldTrack) { try { await current.client.unpublish([oldTrack]); } catch { /* non era pubblicata */ } }
+      await current.client.publish([newTrack]);
+      current.localVideoTrack = newTrack;
+      current.filteredSource = newFiltered;
+      current.filterMode = toFiltered ? 'flusso' : (css ? 'anteprima' : null);
+      try { oldFiltered?.stop?.(); } catch { /* già fermata */ }
+      if (oldTrack && oldTrack !== newTrack) {
+        try { oldTrack.stop?.(); } catch { /* già ferma */ }
+        try { oldTrack.close?.(); } catch { /* già chiusa */ }
+      }
+      if (videoElements.local) {
+        try { newTrack.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
+      }
+      return true;
+    } catch { return false; }
   }
 
   async function joinSession(diretta, joinOptions = {}) {
@@ -420,7 +621,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     let joined = null;
     try {
       const client = sdk.createClient({ mode: 'live', codec: 'vp8' });
-      joined = { client, channel, uid: null, role, localAudioTrack: null, localVideoTrack: null, remoteUsers: new Map() };
+      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, remoteUsers: new Map() };
       client.on('user-joined', user => {
         joined.remoteUsers.set(user?.uid, user);
         emit('user-joined', { user, channel });
@@ -446,18 +647,44 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
       if (typeof client.setClientRole === 'function') await client.setClientRole(role);
       joined.uid = await client.join(cfg.appId, channel, tokenResult.token, uid);
       if (role === 'host') {
-        // Conduttore: pubblica microfono e telecamera nel canale.
-        // Se il browser nega i permessi (o non ha i dispositivi), il
-        // ripiego dichiara il motivo specifico: la schermata lo
-        // mostra all'utente, mai un fallimento muto — 1.2.6.
+        // Conduttore (o ospite che trasmette): pubblica microfono e
+        // telecamera nel canale. Se il browser nega i permessi (o
+        // non ha i dispositivi), il ripiego dichiara il motivo
+        // specifico: la schermata lo mostra all'utente, mai un
+        // fallimento muto — 1.2.6.
         try {
           joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
-          joined.localVideoTrack = await sdk.createCameraVideoTrack();
         } catch (trackError) {
           const reason = agoraMediaErrorReason(trackError);
           await closeTracks(joined);
           try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
           return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+        }
+        // Filtro sul flusso (1.4.2): se il conduttore ha scelto un
+        // filtro, la traccia video nasce dal canvas filtrato e gli
+        // spettatori ricevono il video già filtrato (filterMode
+        // «flusso»). Se la traccia personalizzata non è costruibile
+        // (SDK o ambiente senza supporto), si pubblica la telecamera
+        // normale e il filtro resta solo in anteprima («anteprima»):
+        // l'esito viaggia nel risultato, mai nascosto.
+        const wantedCss = String(joinOptions.videoFilterCss ?? videoFilterCss ?? '');
+        let filtered = null;
+        if (wantedCss && !joined.asGuest) filtered = await createFilteredVideoTrack(sdk, wantedCss, options);
+        if (filtered) {
+          joined.localVideoTrack = filtered.track;
+          joined.filteredSource = filtered;
+          joined.filterMode = 'flusso';
+        } else {
+          try {
+            joined.localVideoTrack = await sdk.createCameraVideoTrack();
+          } catch (trackError) {
+            const reason = agoraMediaErrorReason(trackError);
+            try { joined.filteredSource?.stop?.(); } catch { /* non presente */ }
+            await closeTracks(joined);
+            try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
+            return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+          }
+          joined.filterMode = wantedCss ? 'anteprima' : null;
         }
         if (joinOptions.localElement && joined.localVideoTrack) {
           try { joined.localVideoTrack.play(joinOptions.localElement); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
@@ -465,7 +692,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         await client.publish([joined.localAudioTrack, joined.localVideoTrack]);
       }
       session = joined;
-      return { streamId: channel, playbackUrl: null, mode: 'agora', channel, uid: joined.uid, role };
+      return { streamId: channel, playbackUrl: null, mode: 'agora', channel, uid: joined.uid, role: joined.asGuest ? 'ospite' : role, videoFilterMode: joined.filterMode };
     } catch {
       if (joined) {
         await closeTracks(joined);
@@ -486,7 +713,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
 
     getSession() {
       if (!session) return null;
-      return { channel: session.channel, uid: session.uid, role: session.role, remoteUsers: [...session.remoteUsers.values()] };
+      return { channel: session.channel, uid: session.uid, role: session.asGuest ? 'ospite' : session.role, videoFilterMode: session.filterMode, remoteUsers: [...session.remoteUsers.values()] };
     },
 
     // Filtro video corrente (CSS) sugli elementi video di questa
@@ -495,10 +722,53 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
       videoFilterCss = String(css || '');
       applyVideoFilter(videoElements.local);
       applyVideoFilter(videoElements.remote);
+      // Se la traccia pubblicata è quella filtrata da canvas, il
+      // cambio è immediato anche nel flusso degli spettatori.
+      if (session?.filteredSource) session.filteredSource.setFilter(videoFilterCss);
       return true;
     },
 
     getVideoFilter() { return videoFilterCss; },
+
+    // Modo reale del filtro nella sessione corrente: «flusso» se la
+    // traccia pubblicata è il canvas filtrato (gli spettatori
+    // ricevono il video filtrato), «anteprima» se il filtro è solo
+    // sul rendering di questo dispositivo, null senza sessione o
+    // senza filtro.
+    getVideoFilterMode() {
+      if (!session) return null;
+      return session.filterMode || null;
+    },
+
+    // Applica il filtro AL FLUSSO PUBBLICATO (1.4.2): con sessione
+    // da conduttore attiva, accende/spegne/cambia la traccia
+    // filtrata da canvas ripubblicandola nel canale. Esito sempre
+    // dichiarato: { applied, mode } con mode «flusso» (filtro nel
+    // video degli spettatori), «anteprima» (resta solo locale) o
+    // null (nessun filtro / nessuna sessione da conduttore).
+    async applyStreamFilter(css) {
+      const nextCss = String(css || '');
+      videoFilterCss = nextCss;
+      applyVideoFilter(videoElements.local);
+      applyVideoFilter(videoElements.remote);
+      if (!session || session.role !== 'host' || session.asGuest) {
+        return { applied: false, mode: session ? 'anteprima' : null };
+      }
+      if (session.filteredSource) {
+        if (nextCss) {
+          session.filteredSource.setFilter(nextCss);
+          session.filterMode = 'flusso';
+          return { applied: true, mode: 'flusso' };
+        }
+        const switched = await switchPublishedVideoTrack(false, '');
+        return switched ? { applied: true, mode: null } : { applied: false, mode: 'flusso' };
+      }
+      if (!nextCss) { session.filterMode = null; return { applied: true, mode: null }; }
+      const switched = await switchPublishedVideoTrack(true, nextCss);
+      if (switched) return { applied: true, mode: 'flusso' };
+      session.filterMode = 'anteprima';
+      return { applied: false, mode: 'anteprima' };
+    },
 
     // Microfono e camera locali (videochiamate uno-a-uno, 1.3.0):
     // spegnere/riaccendere la traccia pubblicata nel canale.
@@ -535,6 +805,15 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
       return joinSession(diretta, { ...joinOptions, role: 'audience' });
     },
 
+    // Ospite in diretta (1.4.2): entra nello STESSO canale del
+    // conduttore col ruolo broadcaster di Agora (pubblica
+    // microfono e telecamera come lui) ma con la propria sessione:
+    // quando esce (stop), esce solo lui e la diretta del conduttore
+    // continua. L'uid è quello dell'ospite (joinOptions.uid).
+    async joinAsGuest(diretta, joinOptions = {}) {
+      return joinSession(diretta, { ...joinOptions, role: 'host', asGuest: true });
+    },
+
     // StreamingProvider: chiusura. Senza sessione Agora (diretta
     // ripiegata sul locale) risponde l'adapter locale dichiarato.
     async stop() {
@@ -563,6 +842,30 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       return typeof provider.setVideoFilter === 'function' ? provider.setVideoFilter(css) : false;
     },
 
+    // Filtro sul FLUSSO pubblicato (1.4.2): inoltrato al provider,
+    // che ripubblica la traccia filtrata da canvas; l'esito
+    // dichiarato ({ applied, mode }) arriva alla schermata.
+    async applyStreamFilter(css) {
+      return typeof provider.applyStreamFilter === 'function'
+        ? provider.applyStreamFilter(css)
+        : { applied: false, mode: null };
+    },
+
+    getVideoFilterMode() {
+      return typeof provider.getVideoFilterMode === 'function' ? provider.getVideoFilterMode() : null;
+    },
+
+    // Il conduttore dichiara il filtro attivo sul documento della
+    // diretta: gli spettatori lo leggono (e sanno che il video che
+    // ricevono è già filtrato, senza riapplicarlo sul loro schermo).
+    setLiveVideoFilter(liveId, hostId, filterId, mode) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può cambiare il filtro della diretta.'] };
+      const preset = liveVideoFilter(filterId);
+      return dataStore.update('lives', liveId, { videoFilterId: preset.id, videoFilterMode: mode === 'flusso' ? 'flusso' : (mode === 'anteprima' ? 'anteprima' : null) });
+    },
+
     playLocalPreview(element) {
       return typeof provider.playLocalPreview === 'function' ? provider.playLocalPreview(element) : false;
     },
@@ -570,6 +873,8 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
     async startLive(input, joinOptions = {}) {
       const errors = validateLive(input);
       if (errors.length) return { ok: false, errors };
+      const visibility = LIVE_VISIBILITIES.includes(input.visibility) ? input.visibility : 'pubblica';
+      const invitedIds = sanitizeLiveIdList(input.invitedIds);
       const inserted = dataStore.insert('lives', {
         title: String(input.title).trim(),
         hostId: String(input.hostId || 'locale'),
@@ -579,6 +884,15 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
         state: 'programmata',
         isSaleLive: input.isSaleLive === true,
         showcaseProductId: '',
+        // Dirette private (1.4.2): visibilità e invitati viaggiano
+        // sul documento; gli elenchi filtrano con liveVisibleTo.
+        visibility,
+        invitedIds,
+        // Ospiti in diretta (1.4.2): inviti e ospiti in onda.
+        guestInvites: [],
+        guestIds: [],
+        onAirGuestIds: [],
+        videoFilterId: 'nessuno',
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -598,15 +912,22 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       // Notifiche «collega in diretta»: ogni seguace del conduttore
       // riceve una notifica nell'archivio dati. Nel cloud le stesse
       // notifiche diventeranno push (FCM) senza cambiare le schermate.
+      // Diretta PRIVATA: la notifica va SOLO agli invitati, mai a
+      // tutti i seguaci (la diretta non deve trapelare).
       const followers = dataStore.query('follows', f => f.followedId === live.hostId);
-      for (const follow of followers) {
+      const recipients = live.visibility === 'privata'
+        ? [...new Set(live.invitedIds || [])].map(userId => ({ followerId: userId }))
+        : followers;
+      for (const follow of recipients) {
         dataStore.insert('notifications', {
           userId: follow.followerId,
           type: 'collega-in-diretta',
           liveId: live.id,
           hostId: live.hostId,
           hostName: live.hostName,
-          text: `${live.hostName} è in diretta ora: «${live.title}».`,
+          text: live.visibility === 'privata'
+            ? `${live.hostName} ti ha invitato alla sua diretta privata: «${live.title}».`
+            : `${live.hostName} è in diretta ora: «${live.title}».`,
           read: false
         });
         if (pushSender) {
@@ -623,7 +944,7 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       // streamMode e streamFallback viaggiano nel risultato: la
       // schermata deve poter dire all'utente se è davvero in onda
       // oppure se il video non è partito, e perché — 1.2.6.
-      return { ok: true, errors: [], item: live, notificationsSent: followers.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
+      return { ok: true, errors: [], item: live, notificationsSent: recipients.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
     },
 
     async endLive(liveId) {
@@ -686,6 +1007,163 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       return stateFilter ? items.filter(live => live.state === stateFilter) : items;
     },
 
+    // Elenco dirette VISIBILI a un utente (1.4.2): le private
+    // compaiono solo al conduttore e agli invitati. Le schermate
+    // usano questa, non listLives, per non far trapelare le private.
+    listLivesFor(userId, stateFilter) {
+      const items = dataStore.list('lives').filter(live => liveVisibleTo(live, userId));
+      return stateFilter ? items.filter(live => live.state === stateFilter) : items;
+    },
+
+    // --- Ospiti in diretta (1.4.2) --------------------------------
+    // Il conduttore invita uno spettatore a trasmettere con lui:
+    // invito sul documento della diretta + notifica all'invitato.
+    async inviteLiveGuest(liveId, host, guest) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Gli ospiti si invitano solo durante la diretta.'] };
+      if (String(live.hostId) !== String(host?.id || '')) return { ok: false, errors: ['Solo il conduttore può invitare ospiti.'] };
+      const guestId = String(guest?.id || '');
+      if (!guestId) return { ok: false, errors: ['Manca lo spettatore da invitare.'] };
+      if (guestId === String(live.hostId)) return { ok: false, errors: ['Il conduttore è già in onda: non serve invitarlo.'] };
+      const invites = Array.isArray(live.guestInvites) ? [...live.guestInvites] : [];
+      const existing = invites.find(g => String(g.userId) === guestId);
+      const now = new Date().toISOString();
+      if (existing && (existing.status === 'invitato' || existing.status === 'accettato' || existing.status === 'in-onda')) {
+        return { ok: true, errors: [], item: live, alreadyInvited: true };
+      }
+      const record = { userId: guestId, userName: String(guest?.name || ''), status: 'invitato', invitedAt: now, respondedAt: null };
+      const next = existing ? invites.map(g => (String(g.userId) === guestId ? record : g)) : [...invites, record];
+      const updated = dataStore.update('lives', liveId, { guestInvites: next, guestIds: [...new Set([...(live.guestIds || []), guestId])] });
+      dataStore.insert('notifications', {
+        userId: guestId,
+        type: 'invito-ospite-diretta',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: `${live.hostName} ti invita a trasmettere con lui nella diretta «${live.title}».`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: guestId,
+            title: 'Mani nel Mondo — invito in diretta',
+            body: `${live.hostName} ti invita a trasmettere con lui: «${live.title}».`,
+            data: { type: 'invito-ospite-diretta', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    // L'invitato accetta o rifiuta. Da «accettato» può andare in
+    // onda con joinLiveGuest; da «rifiutato» l'invito è chiuso (il
+    // conduttore può invitarlo di nuovo).
+    respondLiveGuestInvite(liveId, userId, accept) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Nessun invito per te in questa diretta.'] };
+      if (invite.status !== 'invitato') return { ok: false, errors: ['Hai già risposto a questo invito.'] };
+      const now = new Date().toISOString();
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId)
+        ? { ...g, status: accept ? 'accettato' : 'rifiutato', respondedAt: now }
+        : g);
+      return dataStore.update('lives', liveId, { guestInvites: next });
+    },
+
+    // L'ospite che ha accettato va in onda: il suo provider entra
+    // nel canale Agora col ruolo broadcaster (sessione propria).
+    async joinLiveGuest(liveId, user, joinOptions = {}) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      const invite = liveGuestInvite(live, user?.id);
+      if (!invite) return { ok: false, errors: ['Non sei stato invitato come ospite in questa diretta.'] };
+      if (invite.status !== 'accettato' && invite.status !== 'uscito' && invite.status !== 'in-onda') {
+        return { ok: false, errors: ['Prima accetta l’invito del conduttore.'] };
+      }
+      if (typeof provider.joinAsGuest !== 'function') return { ok: false, errors: ['Il servizio video non supporta gli ospiti in diretta.'] };
+      const stream = await provider.joinAsGuest(live, { ...joinOptions, uid: user.id });
+      if (stream?.fallback) return { ok: false, errors: ['Il video non è partito: riprova tra poco.'], streamFallback: stream.fallback };
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(user.id) ? { ...g, status: 'in-onda' } : g);
+      const onAir = [...new Set([...(live.onAirGuestIds || []), String(user.id)])];
+      const updated = dataStore.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir });
+      return { ok: true, errors: [], item: updated.item, streamMode: stream?.mode || provider.name, role: 'ospite' };
+    },
+
+    // L'ospite esce da solo: la SUA sessione video si chiude, la
+    // diretta del conduttore RESTA in corso.
+    async leaveLiveGuest(liveId, userId, leaveOptions = {}) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Non sei ospite di questa diretta.'] };
+      if (leaveOptions.leaveStream !== false) {
+        try { await provider.stop(live); } catch { /* sessione già chiusa */ }
+      }
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId) ? { ...g, status: 'uscito' } : g);
+      const onAir = (live.onAirGuestIds || []).filter(id => String(id) !== String(userId));
+      const updated = dataStore.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir });
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    // Il conduttore rimuove un ospite (invitato o in onda).
+    removeLiveGuest(liveId, hostId, userId) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può rimuovere un ospite.'] };
+      if (!liveGuestInvite(live, userId)) return { ok: false, errors: ['Ospite non trovato in questa diretta.'] };
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId) ? { ...g, status: 'rimosso' } : g);
+      const onAir = (live.onAirGuestIds || []).filter(id => String(id) !== String(userId));
+      return dataStore.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir, guestIds: (live.guestIds || []).filter(id => String(id) !== String(userId)) });
+    },
+
+    listLiveGuests(liveId) {
+      const live = dataStore.getById('lives', liveId);
+      return live && Array.isArray(live.guestInvites) ? live.guestInvites : [];
+    },
+
+    // Dirette in corso dove l'utente ha un invito ospite in attesa:
+    // la schermata le usa per mostrare l'invito da accett/rifiutare.
+    liveGuestInvitesFor(userId) {
+      return dataStore.query('lives', live => live.state === 'in-diretta'
+        && (live.guestInvites || []).some(g => String(g.userId) === String(userId || '') && g.status === 'invitato'));
+    },
+
+    // --- Reazioni condivise (1.4.2) -------------------------------
+    // La reazione è un evento nella collezione condivisa
+    // «messages» (kind «reazione-diretta», testo = simbolo): tutti
+    // i dispositivi la leggono e il contatore è la somma degli
+    // eventi, uguale per conduttore e spettatori.
+    addLiveReaction(liveId, input) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Le reazioni sono aperte solo durante la diretta.'] };
+      const kind = liveReactionKind(input?.kind);
+      if (!kind) return { ok: false, errors: ['Reazione non valida.'] };
+      return dataStore.insert('messages', {
+        fromId: String(input?.fromId || 'locale'),
+        authorName: String(input?.authorName || ''),
+        text: kind.icon,
+        reaction: kind.id,
+        liveId,
+        kind: 'reazione-diretta'
+      });
+    },
+
+    listLiveReactions(liveId) {
+      return dataStore.query('messages', message => message.liveId === liveId && message.kind === 'reazione-diretta')
+        .slice()
+        .reverse()
+        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    },
+
+    liveReactionCounts(liveId) {
+      return liveReactionCounts(this.listLiveReactions(liveId));
+    },
+
     addLiveComment(liveId, input) {
       const live = dataStore.getById('lives', liveId);
       if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
@@ -703,10 +1181,10 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       // L'archivio restituisce dai più recenti: inverto per avere l'ordine
       // di arrivo, poi ordino per data (stabile: a pari data resta l'ordine
       // di arrivo, anche per commenti nello stesso millisecondo).
-      // Solo i commenti veri: i sottotitoli della diretta viaggiano
-      // nella stessa collezione ma con kind dedicato e NON devono
-      // comparire tra i commenti.
-      return dataStore.query('messages', message => message.liveId === liveId && message.kind !== 'sottotitolo-diretta')
+      // Solo i commenti veri: sottotitoli e REAZIONI (1.4.2)
+      // viaggiano nella stessa collezione con kind dedicati e NON
+      // devono comparire tra i commenti.
+      return dataStore.query('messages', message => message.liveId === liveId && message.kind === 'commento-diretta')
         .slice()
         .reverse()
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));

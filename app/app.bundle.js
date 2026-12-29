@@ -1945,6 +1945,11 @@ function uniqueId(prefix, now) {
 function createMoment(input, now = new Date()) {
   return {
     id: uniqueId('local', now),
+    // Proprietario del momento: serve alla pubblicazione online
+    // (le regole Firestore della collezione «moments» chiedono
+    // ownerId == uid di chi crea) e a riconoscere i propri post
+    // tra quelli letti dal cloud.
+    ownerId: String(input.ownerId || ''),
     name: String(input.name || 'Io').trim(),
     occupation: String(input.occupation).trim(),
     country: String(input.country).trim(),
@@ -1954,9 +1959,17 @@ function createMoment(input, now = new Date()) {
     emotion: String(input.emotion || 'Orgoglio').trim(),
     title: String(input.title).trim(),
     story: String(input.story || '').trim(),
+    // Foto del momento (release 1.4.2): URL remoto del file caricato
+    // sullo spazio esterno (Cloudinary); vuoto = momento senza foto.
+    photoUrl: String(input.photoUrl || '').trim(),
     hashtags: extractHashtags(input.title, input.story),
     reactions: 0,
     simulated: false,
+    // Il momento NASCE locale (bozza su questo dispositivo): il
+    // flusso di pubblicazione in app.js lo scrive anche nell'archivio
+    // condiviso (Firestore col cloud attivo) e solo a pubblicazione
+    // riuscita lo marca localOnly: false. Finché resta true, lo
+    // vedo solo io su questo telefono.
     localOnly: true,
     createdAt: now.toISOString()
   };
@@ -3454,7 +3467,9 @@ function createMediaService(dataStore, options = {}) {
 // ------------------------------------------------------------------
 // MUSICA NEI VIDEO — catalogo di sottofondi liberi (release 1.3.2,
 // richiesta di Ivan e Laura del 2026-12-29; ampliato a 100 brani
-// nella 1.3.3 su ordine di Ivan: «Di più»).
+// nella 1.3.3 su ordine di Ivan: «Di più»; ampliato a 283 brani con
+// 91 artisti diversi su ordine di Ivan del 2026-12-29: «non solo
+// Kevin MacLeod, tanti artisti»).
 //
 // Come funziona, in breve:
 // - nel flusso di creazione/montaggio del video l'utente sceglie
@@ -3462,8 +3477,15 @@ function createMediaService(dataStore, options = {}) {
 //   il selettore è raggruppato per atmosfera (campo `group`) e ha
 //   una casella di ricerca per titolo/atmosfera;
 // - i brani sono file dell'app (assets/music/), loop brevi di 24 s,
-//   liberi da diritti con attribuzione CC BY 4.0 (Kevin MacLeod,
-//   incompetech.com — licenze in assets/music/LICENZE.md);
+//   liberi da diritti per uso commerciale: 100 di Kevin MacLeod
+//   (incompetech.com, CC BY 4.0) e 183 multi-artista da ccMixter,
+//   Scott Buckley, Soundimage.org (Eric Matyas), Wikimedia Commons
+//   e Musopen (CC BY, CC0 o pubblico dominio, brano per brano nei
+//   campi `license`/`licenseUrl`; dettagli in
+//   assets/music/LICENZE.md). Ogni brano ha il campo `artist`;
+// - per i brani di Eric Matyas il credito «Music by Eric Matyas,
+//   www.soundimage.org» deve comparire nel prodotto (info del
+//   brano/crediti dell'app), come da licenza Soundimage;
 // - la scheda video salva musicTrackId e musicTitle; nel player del
 //   feed la traccia suona sotto il video (elemento audio in loop
 //   sincronizzato con play/pausa del video), con pulsante dedicato
@@ -3496,1101 +3518,5885 @@ const MUSIC_TRACKS = [
     id: 'turno-calmo',
     title: 'Turno calmo',
     originalTitle: 'Local Forecast - Elevator',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Calma, da sottofondo di lavoro',
     src: 'assets/music/turno-calmo.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'bossa-rilassata',
     title: 'Bossa rilassata',
     originalTitle: 'BossaBossa',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Calma e morbida, ritmo brasiliano',
     src: 'assets/music/bossa-rilassata.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'concentrazione',
-    title: 'Concentrazione',
-    originalTitle: 'Mesmerize',
-    group: 'Concentrazione',
-    mood: 'Profonda e ipnotica, da concentrazione',
-    src: 'assets/music/concentrazione.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'musica-per-pensare',
-    title: 'Musica per pensare',
-    originalTitle: 'Thinking Music',
-    group: 'Concentrazione',
-    mood: 'Da ragionamento e attesa',
-    src: 'assets/music/musica-per-pensare.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'azione-anni-ottanta',
-    title: 'Azione anni ’80',
-    originalTitle: 'Eighties Action',
-    group: 'Energia',
-    mood: 'Carica, stile anni Ottanta',
-    src: 'assets/music/azione-anni-ottanta.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'funky-loop',
-    title: 'Funky loop',
-    originalTitle: 'Funk Game Loop',
-    group: 'Energia',
-    mood: 'Funky e rimbalzante',
-    src: 'assets/music/funky-loop.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'la-discesa',
-    title: 'La discesa',
-    originalTitle: 'The Descent',
-    group: 'Epica e industriale',
-    mood: 'Epica e intensa',
-    src: 'assets/music/la-discesa.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'cavallo-di-ferro',
-    title: 'Cavallo di ferro',
-    originalTitle: 'Iron Horse - Distressed',
-    group: 'Epica e industriale',
-    mood: 'Industriale e potente',
-    src: 'assets/music/cavallo-di-ferro.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'ritmo-continuo',
-    title: 'Ritmo continuo',
-    originalTitle: 'Loopster',
-    group: 'Elettronica',
-    mood: 'Elettronica, brillante e regolare',
-    src: 'assets/music/ritmo-continuo.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'rivoluzione-pixel',
-    title: 'Rivoluzione pixel',
-    originalTitle: 'Voxel Revolution',
-    group: 'Elettronica',
-    mood: 'Elettronica stile videogioco',
-    src: 'assets/music/rivoluzione-pixel.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'chitarre-rilassate',
-    title: 'Chitarre rilassate',
-    originalTitle: 'Laid Back Guitars',
-    group: 'Acustica',
-    mood: 'Acustica e distesa',
-    src: 'assets/music/chitarre-rilassate.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'melodia-irlandese',
-    title: 'Melodia irlandese',
-    originalTitle: 'Galway',
-    group: 'Acustica',
-    mood: 'Acustica e vivace, irlandese',
-    src: 'assets/music/melodia-irlandese.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'passo-furtivo',
-    title: 'Passo furtivo',
-    originalTitle: 'Sneaky Snitch',
-    group: 'Festa',
-    mood: 'Giocosa e misteriosa',
-    src: 'assets/music/passo-furtivo.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'razzo-in-partenza',
-    title: 'Razzo in partenza',
-    originalTitle: 'Son of a Rocket',
-    group: 'Festa',
-    mood: 'Scatenata e festosa',
-    src: 'assets/music/razzo-in-partenza.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'notte-sul-molo',
-    title: 'Notte sul molo',
-    originalTitle: 'Night on the Docks - Sax',
-    group: 'Notte',
-    mood: 'Notturna, sax morbido',
-    src: 'assets/music/notte-sul-molo.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'nebbia-scura',
-    title: 'Nebbia scura',
-    originalTitle: 'Dark Fog',
-    group: 'Notte',
-    mood: 'Notturna e misteriosa',
-    src: 'assets/music/nebbia-scura.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'energia-giocosa',
-    title: 'Energia giocosa',
-    originalTitle: 'Itty Bitty 8 Bit',
-    group: 'Allegria',
-    mood: 'Allegra, stile videogioco',
-    src: 'assets/music/energia-giocosa.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'ape-felice',
-    title: 'Ape felice',
-    originalTitle: 'Happy Bee',
-    group: 'Allegria',
-    mood: 'Allegra e luminosa',
-    src: 'assets/music/ape-felice.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'atmosfera',
-    title: 'Atmosfera',
-    originalTitle: 'Wallpaper',
-    group: 'Positiva',
-    mood: 'Leggera e moderna',
-    src: 'assets/music/atmosfera.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
-    attribution: 'Kevin MacLeod (incompetech.com)'
-  },
-  {
-    id: 'positiva',
-    title: 'Positiva',
-    originalTitle: 'Carefree',
-    group: 'Positiva',
-    mood: 'Serena e positiva',
-    src: 'assets/music/positiva.mp3',
-    durationSec: 24,
-    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'limone-leggero',
     title: 'Limone leggero',
     originalTitle: 'Easy Lemon',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Fresca, calma e rilassata',
     src: 'assets/music/limone-leggero.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'meditazione',
     title: 'Meditazione',
     originalTitle: 'Meditation Impromptu 01',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Meditativa e calma',
     src: 'assets/music/meditazione.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'fiume-sereno',
     title: 'Fiume sereno',
     originalTitle: 'River Fire',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Calma e mistica',
     src: 'assets/music/fiume-sereno.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'giorno-d-autunno',
     title: 'Giorno d’autunno',
     originalTitle: 'Autumn Day',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Luminosa e calma',
     src: 'assets/music/giorno-d-autunno.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'attesa-serena',
     title: 'Attesa serena',
     originalTitle: 'Lobby Time',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Calma e morbida',
     src: 'assets/music/attesa-serena.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'arcobaleni',
     title: 'Arcobaleni',
     originalTitle: 'Rainbows',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Luminosa e calma',
     src: 'assets/music/arcobaleni.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'valle-incantata',
     title: 'Valle incantata',
     originalTitle: 'Enchanted Valley',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Rilassata e un po’ magica',
     src: 'assets/music/valle-incantata.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'sottofondo-sereno',
     title: 'Sottofondo sereno',
     originalTitle: 'Wish Background',
+    artist: 'Kevin MacLeod',
     group: 'Calma',
     mood: 'Calma e serena, da sottofondo lungo',
     src: 'assets/music/sottofondo-sereno.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'alba-nella-valle',
+    title: 'Alba nella valle',
+    originalTitle: 'Valley Sunrise',
+    artist: 'Eric Matyas',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo',
+    genre: '',
+    src: 'assets/music/alba-nella-valle.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'condividiamo',
+    title: 'Condividiamo',
+    originalTitle: 'we share',
+    artist: 'Stefan Kartenberg',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, jazz',
+    genre: 'jazz',
+    src: 'assets/music/condividiamo.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/JeffSpeed68/50503',
+    attribution: 'Stefan Kartenberg (ccmixter.org)'
+  },
+  {
+    id: 'conforto',
+    title: 'Conforto',
+    originalTitle: 'Solace',
+    artist: 'Scott Buckley',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/conforto.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'e-poi-ci-riposiamo',
+    title: 'E poi ci riposiamo',
+    originalTitle: 'And Then We Rest',
+    artist: 'Scott Buckley',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/e-poi-ci-riposiamo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'fai-di-testa-tua',
+    title: 'Fai di testa tua',
+    originalTitle: 'You Do You, Mana Junkie',
+    artist: 'essesq',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/fai-di-testa-tua.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/essesq/61332',
+    attribution: 'essesq (ccmixter.org)'
+  },
+  {
+    id: 'fermati-ancora-una-volta',
+    title: 'Fermati ancora una volta',
+    originalTitle: 'Stop (One More Time Remix 2011)',
+    artist: 'Ghost_k (Ghost Kollective)',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/fermati-ancora-una-volta.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Ghost_k/34222',
+    attribution: 'Ghost_k (Ghost Kollective) (ccmixter.org)'
+  },
+  {
+    id: 'il-cubo-bianco',
+    title: 'Il cubo bianco',
+    originalTitle: 'The White Cube (Kyrie Eleison)',
+    artist: 'jacindae',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, classica',
+    genre: 'classica',
+    src: 'assets/music/il-cubo-bianco.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/jacindae/24221',
+    attribution: 'jacindae (ccmixter.org)'
+  },
+  {
+    id: 'in-attesa',
+    title: 'In attesa',
+    originalTitle: 'Waiting',
+    artist: 'teru',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, classica',
+    genre: 'classica',
+    src: 'assets/music/in-attesa.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/teru/8988',
+    attribution: 'teru (ccmixter.org)'
+  },
+  {
+    id: 'kung-fu-e-fiati',
+    title: 'Kung fu e fiati',
+    originalTitle: 'Kung Fu Xaphoon',
+    artist: 'septahelix',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, jazz',
+    genre: 'jazz',
+    src: 'assets/music/kung-fu-e-fiati.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/septahelix/62753',
+    attribution: 'septahelix (ccmixter.org)'
+  },
+  {
+    id: 'la-notte-chiama',
+    title: 'La notte chiama',
+    originalTitle: 'The night is calling',
+    artist: 'Kraftamt',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/la-notte-chiama.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Karstenholymoly/62739',
+    attribution: 'Kraftamt (ccmixter.org)'
+  },
+  {
+    id: 'lascia-perdere',
+    title: 'Lascia perdere',
+    originalTitle: 'Give It Up',
+    artist: 'Steven M Bryant',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/lascia-perdere.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/stevieb357/32265',
+    attribution: 'Steven M Bryant (ccmixter.org)'
+  },
+  {
+    id: 'lati-b',
+    title: 'Lati B',
+    originalTitle: 'bsides',
+    artist: 'airtone',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo',
+    genre: '',
+    src: 'assets/music/lati-b.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/airtone/66822',
+    attribution: 'airtone (ccmixter.org)'
+  },
+  {
+    id: 'notturno-in-do-diesis-minore',
+    title: 'Notturno in Do diesis minore',
+    originalTitle: 'Chopin — Nocturne B. 49 in C sharp minor \'Lento con gran espressione\' (1)',
+    artist: 'Fryderyk Chopin (registrazione Musopen)',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, classica',
+    genre: 'classica',
+    src: 'assets/music/notturno-in-do-diesis-minore.mp3',
+    durationSec: 24,
+    license: 'CC0 (pubblico dominio)',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Musopen (via Internet Archive)',
+    sourceUrl: 'https://archive.org/details/musopen-chopin',
+    attribution: 'Musopen (musopen.org)'
+  },
+  {
+    id: 'paperella-robot',
+    title: 'Paperella robot',
+    originalTitle: 'roboduck',
+    artist: 'airtone',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/paperella-robot.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/airtone/66098',
+    attribution: 'airtone (ccmixter.org)'
+  },
+  {
+    id: 'penumbra',
+    title: 'Penumbra',
+    originalTitle: 'Penumbra',
+    artist: 'Scott Buckley',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/penumbra.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'quiete-del-mattino',
+    title: 'Quiete del mattino',
+    originalTitle: 'Still of Morning',
+    artist: 'Eric Matyas',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo',
+    genre: '',
+    src: 'assets/music/quiete-del-mattino.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'respira',
+    title: 'Respira',
+    originalTitle: 'Breathe - BLM Mix',
+    artist: 'J.Lang',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/respira.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/djlang59/61786',
+    attribution: 'J.Lang (ccmixter.org)'
+  },
+  {
+    id: 'rinnovamento',
+    title: 'Rinnovamento',
+    originalTitle: 'reNovation',
+    artist: 'airtone',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, ambient',
+    genre: 'ambient',
+    src: 'assets/music/rinnovamento.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/airtone/60674',
+    attribution: 'airtone (ccmixter.org)'
+  },
+  {
+    id: 'syrinx-per-flauto-solo',
+    title: 'Syrinx per flauto solo',
+    originalTitle: 'Debussy - Syrinx.ogg',
+    artist: 'Sarah Bassingthwaite (musica di Claude Debussy)',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, classica',
+    genre: 'classica',
+    src: 'assets/music/syrinx-per-flauto-solo.mp3',
+    durationSec: 24,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File%3ADebussy_-_Syrinx.ogg',
+    attribution: 'Sarah Bassingthwaite (musica di Claude Debussy) (Wikimedia Commons)'
+  },
+  {
+    id: 'trasmutazione',
+    title: 'Trasmutazione',
+    originalTitle: 'Transmutation',
+    artist: 'Kara Square',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, rock',
+    genre: 'rock',
+    src: 'assets/music/trasmutazione.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/mindmapthat/56527',
+    attribution: 'Kara Square (ccmixter.org)'
+  },
+  {
+    id: 'un-respiro-d-aria',
+    title: 'Un respiro d\'aria',
+    originalTitle: 'Come Up For Air',
+    artist: 'SackJo22',
+    group: 'Calma',
+    mood: 'Calma e morbida, da sottofondo, dance',
+    genre: 'dance',
+    src: 'assets/music/un-respiro-d-aria.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/SackJo22/30285',
+    attribution: 'SackJo22 (ccmixter.org)'
+  },
+  {
+    id: 'concentrazione',
+    title: 'Concentrazione',
+    originalTitle: 'Mesmerize',
+    artist: 'Kevin MacLeod',
+    group: 'Concentrazione',
+    mood: 'Profonda e ipnotica, da concentrazione',
+    src: 'assets/music/concentrazione.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'musica-per-pensare',
+    title: 'Musica per pensare',
+    originalTitle: 'Thinking Music',
+    artist: 'Kevin MacLeod',
+    group: 'Concentrazione',
+    mood: 'Da ragionamento e attesa',
+    src: 'assets/music/musica-per-pensare.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'piuma-blu',
     title: 'Piuma blu',
     originalTitle: 'Blue Feather',
+    artist: 'Kevin MacLeod',
     group: 'Concentrazione',
     mood: 'Calma, scura e misteriosa',
     src: 'assets/music/piuma-blu.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'regina-delle-nevi',
     title: 'Regina delle nevi',
     originalTitle: 'The Snow Queen',
+    artist: 'Kevin MacLeod',
     group: 'Concentrazione',
     mood: 'Misteriosa e mistica',
     src: 'assets/music/regina-delle-nevi.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'momento-zen',
     title: 'Momento zen',
     originalTitle: 'That Zen Moment',
+    artist: 'Kevin MacLeod',
     group: 'Concentrazione',
     mood: 'Zen, calma e mistica',
     src: 'assets/music/momento-zen.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'vibrazioni-su-venere',
     title: 'Vibrazioni su Venere',
     originalTitle: 'Vibing Over Venus',
+    artist: 'Kevin MacLeod',
     group: 'Concentrazione',
     mood: 'Calma e avvolgente',
     src: 'assets/music/vibrazioni-su-venere.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'serenita',
     title: 'Serenità',
     originalTitle: 'Airship Serenity',
+    artist: 'Kevin MacLeod',
     group: 'Concentrazione',
     mood: 'Calma e luminosa',
     src: 'assets/music/serenita.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'ave-maria-di-schubert',
+    title: 'Ave Maria di Schubert',
+    originalTitle: 'Ave Maria (Schubert)',
+    artist: 'Dr. Emiliyan Stankov',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/ave-maria-di-schubert.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/iestankov/22593',
+    attribution: 'Dr. Emiliyan Stankov (ccmixter.org)'
+  },
+  {
+    id: 'ballata-n-1-in-sol-minore',
+    title: 'Ballata n. 1 in Sol minore',
+    originalTitle: 'Chopin — Ballade no. 1 - Op. 23',
+    artist: 'Fryderyk Chopin (registrazione Musopen)',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/ballata-n-1-in-sol-minore.mp3',
+    durationSec: 24,
+    license: 'CC0 (pubblico dominio)',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Musopen (via Internet Archive)',
+    sourceUrl: 'https://archive.org/details/musopen-chopin',
+    attribution: 'Musopen (musopen.org)'
+  },
+  {
+    id: 'brilla-brilla-stellina',
+    title: 'Brilla brilla stellina',
+    originalTitle: 'Twinkle Twinkle (ft urmymuse)',
+    artist: 'SackJo22',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/brilla-brilla-stellina.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/SackJo22/40293',
+    attribution: 'SackJo22 (ccmixter.org)'
+  },
+  {
+    id: 'fenice',
+    title: 'Fenice',
+    originalTitle: 'Phoenix',
+    artist: 'Scott Buckley',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/fenice.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'fuga-in-re-diesis-minore',
+    title: 'Fuga in Re diesis minore',
+    originalTitle: 'Bach-fugue-dis.ogg',
+    artist: 'Johann Sebastian Bach',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/fuga-in-re-diesis-minore.mp3',
+    durationSec: 24,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File%3ABach-fugue-dis.ogg',
+    attribution: 'Johann Sebastian Bach (Wikimedia Commons)'
+  },
+  {
+    id: 'grandi-menti',
+    title: 'Grandi menti',
+    originalTitle: 'Great Minds',
+    artist: 'Eric Matyas',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione',
+    genre: '',
+    src: 'assets/music/grandi-menti.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'il-buio-esplode',
+    title: 'Il buio esplode',
+    originalTitle: 'Darkness Explodes',
+    artist: 'morgantj',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/il-buio-esplode.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/morgantj/23801',
+    attribution: 'morgantj (ccmixter.org)'
+  },
+  {
+    id: 'il-canto-di-ofelia',
+    title: 'Il canto di Ofelia',
+    originalTitle: 'Ophelia\'s Song (DNA Remix)',
+    artist: 'DNA',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/il-canto-di-ofelia.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/DNA/7371',
+    attribution: 'DNA (ccmixter.org)'
+  },
+  {
+    id: 'il-peso-dellaria-catabasi-i',
+    title: 'Il peso dell’aria – Catabasi I',
+    originalTitle: 'The Weight of Air – Katabasis I',
+    artist: 'Scott Buckley',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/il-peso-dellaria-catabasi-i.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'intermezzo-di-brahms',
+    title: 'Intermezzo di Brahms',
+    originalTitle: 'Gabrilobrahms119 4.ogg',
+    artist: 'Johannes Brahms',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/intermezzo-di-brahms.mp3',
+    durationSec: 24,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File%3AGabrilobrahms119_4.ogg',
+    attribution: 'Johannes Brahms (Wikimedia Commons)'
+  },
+  {
+    id: 'kaddish-per-salinger',
+    title: 'Kaddish per Salinger',
+    originalTitle: 'Kaddish for Salinger',
+    artist: 'Budapest BluesBoy',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/kaddish-per-salinger.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/hepepe/25027',
+    attribution: 'Budapest BluesBoy (ccmixter.org)'
+  },
+  {
+    id: 'la-campanella',
+    title: 'La Campanella',
+    originalTitle: 'Liszt-La Campanella-Greiss.ogg',
+    artist: 'Romuald Greiss (musica di Franz Liszt)',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/la-campanella.mp3',
+    durationSec: 24,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File%3ALiszt-La_Campanella-Greiss.ogg',
+    attribution: 'Romuald Greiss (musica di Franz Liszt) (Wikimedia Commons)'
+  },
+  {
+    id: 'nessun-dorma',
+    title: 'Nessun dorma',
+    originalTitle: 'Nessun Dorma',
+    artist: 'Dr. Emiliyan Stankov',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/nessun-dorma.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/iestankov/21486',
+    attribution: 'Dr. Emiliyan Stankov (ccmixter.org)'
+  },
+  {
+    id: 'panis-angelicus',
+    title: 'Panis Angelicus',
+    originalTitle: 'Panis Angelicus',
+    artist: 'Admiral Bob',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/panis-angelicus.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/admiralbob77/25102',
+    attribution: 'Admiral Bob (ccmixter.org)'
+  },
+  {
+    id: 'parole-di-gratitudine',
+    title: 'Parole di gratitudine',
+    originalTitle: 'Words of gratitude',
+    artist: 'magmavander',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/parole-di-gratitudine.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/magmavander/42035',
+    attribution: 'magmavander (ccmixter.org)'
+  },
+  {
+    id: 'preludio-in-re-diesis-minore',
+    title: 'Preludio in Re diesis minore',
+    originalTitle: 'Bach-preludio-dis.ogg',
+    artist: 'Johann Sebastian Bach',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/preludio-in-re-diesis-minore.mp3',
+    durationSec: 24,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File%3ABach-preludio-dis.ogg',
+    attribution: 'Johann Sebastian Bach (Wikimedia Commons)'
+  },
+  {
+    id: 'signore-pieta',
+    title: 'Signore, pietà',
+    originalTitle: 'Lord, Have Mercy (Gospodi, pomiluj)',
+    artist: 'Dr. Emiliyan Stankov',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/signore-pieta.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/iestankov/20487',
+    attribution: 'Dr. Emiliyan Stankov (ccmixter.org)'
+  },
+  {
+    id: 'sonata-al-chiaro-di-luna',
+    title: 'Sonata al chiaro di luna',
+    originalTitle: 'Moonlight Sonata (Shifting Sun Mix)',
+    artist: 'Speck',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/sonata-al-chiaro-di-luna.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/speck/57884',
+    attribution: 'Speck (ccmixter.org)'
+  },
+  {
+    id: 'studio-in-sol-bemolle-maggiore',
+    title: 'Studio in Sol bemolle maggiore',
+    originalTitle: 'Chopin-Etiuda Ges-dur-Greiss.ogg',
+    artist: 'Romuald Greiss (musica di Fryderyk Chopin)',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/studio-in-sol-bemolle-maggiore.mp3',
+    durationSec: 24,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File%3AChopin-Etiuda_Ges-dur-Greiss.ogg',
+    attribution: 'Romuald Greiss (musica di Fryderyk Chopin) (Wikimedia Commons)'
+  },
+  {
+    id: 'valzer-del-minuto',
+    title: 'Valzer del minuto',
+    originalTitle: 'Chopin — Waltz Op. 64 no. 1 in D flat major',
+    artist: 'Fryderyk Chopin (registrazione Musopen)',
+    group: 'Concentrazione',
+    mood: 'Raccolta e profonda, da concentrazione, classica',
+    genre: 'classica',
+    src: 'assets/music/valzer-del-minuto.mp3',
+    durationSec: 24,
+    license: 'CC0 (pubblico dominio)',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Musopen (via Internet Archive)',
+    sourceUrl: 'https://archive.org/details/musopen-chopin',
+    attribution: 'Musopen (musopen.org)'
+  },
+  {
+    id: 'azione-anni-ottanta',
+    title: 'Azione anni ’80',
+    originalTitle: 'Eighties Action',
+    artist: 'Kevin MacLeod',
+    group: 'Energia',
+    mood: 'Carica, stile anni Ottanta',
+    src: 'assets/music/azione-anni-ottanta.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'funky-loop',
+    title: 'Funky loop',
+    originalTitle: 'Funk Game Loop',
+    artist: 'Kevin MacLeod',
+    group: 'Energia',
+    mood: 'Funky e rimbalzante',
+    src: 'assets/music/funky-loop.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'filone-d-oro',
     title: 'Filone d’oro',
     originalTitle: 'Motherlode',
+    artist: 'Kevin MacLeod',
     group: 'Energia',
     mood: 'Travolgente e continua',
     src: 'assets/music/filone-d-oro.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'prendi-il-comando',
     title: 'Prendi il comando',
     originalTitle: 'Take the Lead',
+    artist: 'Kevin MacLeod',
     group: 'Energia',
     mood: 'Aggressiva e travolgente',
     src: 'assets/music/prendi-il-comando.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'go-kart',
     title: 'Go kart',
     originalTitle: 'Go Cart',
+    artist: 'Kevin MacLeod',
     group: 'Energia',
     mood: 'Veloce e intensa',
     src: 'assets/music/go-kart.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'colpo-elettrico',
     title: 'Colpo elettrico',
     originalTitle: 'Kick Shock',
+    artist: 'Kevin MacLeod',
     group: 'Energia',
     mood: 'Elettrica e aggressiva',
     src: 'assets/music/colpo-elettrico.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'frenesia',
     title: 'Frenesia',
     originalTitle: 'Hustle',
+    artist: 'Kevin MacLeod',
     group: 'Energia',
     mood: 'Ritmo incalzante',
     src: 'assets/music/frenesia.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'presentatore',
     title: 'Presentatore',
     originalTitle: 'Presenterator',
+    artist: 'Kevin MacLeod',
     group: 'Energia',
     mood: 'Brillante e incalzante',
     src: 'assets/music/presentatore.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'si-parte',
     title: 'Si parte',
     originalTitle: 'Rollin at 5',
+    artist: 'Kevin MacLeod',
     group: 'Energia',
     mood: 'Rimbalzante e travolgente',
     src: 'assets/music/si-parte.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'all-aria-aperta',
+    title: 'All\'aria aperta',
+    originalTitle: 'Out Into The Open (Leafblown Mix)',
+    artist: 'duckett',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/all-aria-aperta.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/duckett/52200',
+    attribution: 'duckett (ccmixter.org)'
+  },
+  {
+    id: 'ancora-e-ancora',
+    title: 'Ancora e ancora',
+    originalTitle: 'Again and Again',
+    artist: 'TheDICE',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/ancora-e-ancora.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/TheDICE/37674',
+    attribution: 'TheDICE (ccmixter.org)'
+  },
+  {
+    id: 'cielo-viola-scuro',
+    title: 'Cielo viola scuro',
+    originalTitle: 'Dark Violet Sky',
+    artist: 'Doxent Zsigmond',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/cielo-viola-scuro.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/doxent/49003',
+    attribution: 'Doxent Zsigmond (ccmixter.org)'
+  },
+  {
+    id: 'come-faccio-a-fartelo-capire',
+    title: 'Come faccio a fartelo capire',
+    originalTitle: 'Rock Version - How Do I Make You See',
+    artist: 'Ivan Chew',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/come-faccio-a-fartelo-capire.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/ramblinglibrarian/25641',
+    attribution: 'Ivan Chew (ccmixter.org)'
+  },
+  {
+    id: 'democrazia-folle',
+    title: 'Democrazia folle',
+    originalTitle: 'Democrazy',
+    artist: 'Kara Square',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/democrazia-folle.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/mindmapthat/55686',
+    attribution: 'Kara Square (ccmixter.org)'
+  },
+  {
+    id: 'gioco-sciocco',
+    title: 'Gioco sciocco',
+    originalTitle: 'Foolish Game',
+    artist: 'copperhead',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/gioco-sciocco.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/copperhead/46390',
+    attribution: 'copperhead (ccmixter.org)'
+  },
+  {
+    id: 'in-bilico',
+    title: 'In bilico',
+    originalTitle: 'Hanging Eleven',
+    artist: 'Kara Square',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/in-bilico.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/mindmapthat/54335',
+    attribution: 'Kara Square (ccmixter.org)'
+  },
+  {
+    id: 'incubo-vivente',
+    title: 'Incubo vivente',
+    originalTitle: 'Living Nightmare',
+    artist: 'Madam Snowflake',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/incubo-vivente.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/snowflake/54422',
+    attribution: 'Madam Snowflake (ccmixter.org)'
+  },
+  {
+    id: 'le-stelle-sembrano-diverse',
+    title: 'Le stelle sembrano diverse',
+    originalTitle: 'The Stars Look Different (Ziggy Stardust Mix)',
+    artist: 'spinningmerkaba',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/le-stelle-sembrano-diverse.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/jlbrock44/52765',
+    attribution: 'spinningmerkaba (ccmixter.org)'
+  },
+  {
+    id: 'non-pensi-che-io',
+    title: 'Non pensi che io',
+    originalTitle: 'Don\'t You THink That I',
+    artist: 'mykleanthony',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/non-pensi-che-io.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/mykleanthony/62018',
+    attribution: 'mykleanthony (ccmixter.org)'
+  },
+  {
+    id: 'non-voglio-dormire',
+    title: 'Non voglio dormire',
+    originalTitle: 'I don\'t Want to go To Sleep',
+    artist: 'Stefan Kartenberg',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/non-voglio-dormire.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/JeffSpeed68/45184',
+    attribution: 'Stefan Kartenberg (ccmixter.org)'
+  },
+  {
+    id: 'per-liberarmi',
+    title: 'Per liberarmi',
+    originalTitle: 'To Free Me',
+    artist: 'Ivan Chew',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/per-liberarmi.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/ramblinglibrarian/47787',
+    attribution: 'Ivan Chew (ccmixter.org)'
+  },
+  {
+    id: 'ragazze-come-te',
+    title: 'Ragazze come te',
+    originalTitle: 'Girls like you',
+    artist: 'Stefan Kartenberg',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/ragazze-come-te.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/JeffSpeed68/44932',
+    attribution: 'Stefan Kartenberg (ccmixter.org)'
+  },
+  {
+    id: 'un-gioco-sciocco',
+    title: 'Un gioco sciocco',
+    originalTitle: 'A Foolish Game',
+    artist: 'Zep Hurme',
+    group: 'Energia',
+    mood: 'Carica di energia, rock',
+    genre: 'rock',
+    src: 'assets/music/un-gioco-sciocco.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/zep_hurme/46448',
+    attribution: 'Zep Hurme (ccmixter.org)'
+  },
+  {
+    id: 'la-discesa',
+    title: 'La discesa',
+    originalTitle: 'The Descent',
+    artist: 'Kevin MacLeod',
+    group: 'Epica e industriale',
+    mood: 'Epica e intensa',
+    src: 'assets/music/la-discesa.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'cavallo-di-ferro',
+    title: 'Cavallo di ferro',
+    originalTitle: 'Iron Horse - Distressed',
+    artist: 'Kevin MacLeod',
+    group: 'Epica e industriale',
+    mood: 'Industriale e potente',
+    src: 'assets/music/cavallo-di-ferro.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'tutta-forza',
     title: 'Tutta forza',
     originalTitle: 'Full On',
+    artist: 'Kevin MacLeod',
     group: 'Epica e industriale',
     mood: 'Potente ed epica',
     src: 'assets/music/tutta-forza.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'eta-eroica',
     title: 'Età eroica',
     originalTitle: 'Heroic Age',
+    artist: 'Kevin MacLeod',
     group: 'Epica e industriale',
     mood: 'Eroica ed epica',
     src: 'assets/music/eta-eroica.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'reazione-esplosiva',
     title: 'Reazione esplosiva',
     originalTitle: 'Volatile Reaction',
+    artist: 'Kevin MacLeod',
     group: 'Epica e industriale',
     mood: 'Intensa e aggressiva',
     src: 'assets/music/reazione-esplosiva.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'implosione',
     title: 'Implosione',
     originalTitle: 'Basic Implosion',
+    artist: 'Kevin MacLeod',
     group: 'Epica e industriale',
     mood: 'Scura e potente',
     src: 'assets/music/implosione.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'rinoceronte',
     title: 'Rinoceronte',
     originalTitle: 'Rhinoceros',
+    artist: 'Kevin MacLeod',
     group: 'Epica e industriale',
     mood: 'Intensa, da azione',
     src: 'assets/music/rinoceronte.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'lunga-strada',
     title: 'Lunga strada',
     originalTitle: 'Long Road Ahead',
+    artist: 'Kevin MacLeod',
     group: 'Epica e industriale',
     mood: 'Epica e solenne',
     src: 'assets/music/lunga-strada.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'adagio',
+    title: 'Adagio',
+    originalTitle: 'Adagio teru',
+    artist: 'rocavaco',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, classica',
+    genre: 'classica',
+    src: 'assets/music/adagio.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/rocavaco/24456',
+    attribution: 'rocavaco (ccmixter.org)'
+  },
+  {
+    id: 'afelio',
+    title: 'Afelio',
+    originalTitle: 'Aphelion',
+    artist: 'Scott Buckley',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/afelio.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'ancora-blues',
+    title: 'Ancora blues',
+    originalTitle: 'More CC Mixter Blues',
+    artist: 'CSoul',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, blues',
+    genre: 'blues',
+    src: 'assets/music/ancora-blues.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/CSoul/34715',
+    attribution: 'CSoul (ccmixter.org)'
+  },
+  {
+    id: 'emergere',
+    title: 'Emergere',
+    originalTitle: 'Emerge (Vo1k1 Mix)',
+    artist: 'vo1k1',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/emergere.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/vo1k1/62095',
+    attribution: 'vo1k1 (ccmixter.org)'
+  },
+  {
+    id: 'il-canto-della-forgia',
+    title: 'Il canto della forgia',
+    originalTitle: 'Song Of The Forge',
+    artist: 'Scott Buckley',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/il-canto-della-forgia.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'in-pace',
+    title: 'In pace',
+    originalTitle: 'In Peace w/ Bill Ray & Snowflake',
+    artist: 'Aussens@iter',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, rock',
+    genre: 'rock',
+    src: 'assets/music/in-pace.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/tobias_weber/56034',
+    attribution: 'Aussens@iter (ccmixter.org)'
+  },
+  {
+    id: 'la-nostra-montagna',
+    title: 'La nostra montagna',
+    originalTitle: 'Our Mountain',
+    artist: 'Eric Matyas',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica',
+    genre: '',
+    src: 'assets/music/la-nostra-montagna.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'la-voce-giusta',
+    title: 'La voce giusta',
+    originalTitle: 'The Right Voice (MorganTJ Whirlwind Remix)',
+    artist: 'morgantj',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, classica',
+    genre: 'classica',
+    src: 'assets/music/la-voce-giusta.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/morgantj/35199',
+    attribution: 'morgantj (ccmixter.org)'
+  },
+  {
+    id: 'mi-manchi',
+    title: 'Mi manchi',
+    originalTitle: 'I Miss You - Snowflake - Nickillus remix 2019',
+    artist: 'Nickillus',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/mi-manchi.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Nickillus/60098',
+    attribution: 'Nickillus (ccmixter.org)'
+  },
+  {
+    id: 'mi-riparo-il-cervello',
+    title: 'Mi riparo il cervello',
+    originalTitle: 'U_F_O " F I X I N G  M Y  B R A I N " ( Final ReMix )',
+    artist: 'U_F_O',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, world',
+    genre: 'world',
+    src: 'assets/music/mi-riparo-il-cervello.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/U_F_O/8946',
+    attribution: 'U_F_O (ccmixter.org)'
+  },
+  {
+    id: 'mutazione-trance',
+    title: 'Mutazione trance',
+    originalTitle: 'Trancemutate',
+    artist: 'Rataxes',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/mutazione-trance.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Rataxes/65705',
+    attribution: 'Rataxes (ccmixter.org)'
+  },
+  {
+    id: 'nato-dal-cielo',
+    title: 'Nato dal cielo',
+    originalTitle: 'Born Of The Sky',
+    artist: 'Scott Buckley',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/nato-dal-cielo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'paesaggio-di-fantasia',
+    title: 'Paesaggio di fantasia',
+    originalTitle: 'Fantascape',
+    artist: 'Eric Matyas',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica',
+    genre: '',
+    src: 'assets/music/paesaggio-di-fantasia.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'polonaise-in-la-maggiore',
+    title: 'Polonaise in La maggiore',
+    originalTitle: 'Chopin-Polonez A-dur-Greiss.ogg',
+    artist: 'Romuald Greiss (musica di Fryderyk Chopin)',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, classica',
+    genre: 'classica',
+    src: 'assets/music/polonaise-in-la-maggiore.mp3',
+    durationSec: 24,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File%3AChopin-Polonez_A-dur-Greiss.ogg',
+    attribution: 'Romuald Greiss (musica di Fryderyk Chopin) (Wikimedia Commons)'
+  },
+  {
+    id: 'salvami-strumentale',
+    title: 'Salvami (strumentale)',
+    originalTitle: 'Rescue Me (Instrumental)',
+    artist: 'Aussens@iter',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, rock',
+    genre: 'rock',
+    src: 'assets/music/salvami-strumentale.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/tobias_weber/57990',
+    attribution: 'Aussens@iter (ccmixter.org)'
+  },
+  {
+    id: 'titano',
+    title: 'Titano',
+    originalTitle: 'Titan',
+    artist: 'Scott Buckley',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/titano.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'viva-la-pace',
+    title: 'Viva la pace',
+    originalTitle: 'Turn Up the Peace',
+    artist: 'Aussens@iter',
+    group: 'Epica e industriale',
+    mood: 'Epica e cinematografica, rock',
+    genre: 'rock',
+    src: 'assets/music/viva-la-pace.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/tobias_weber/58275',
+    attribution: 'Aussens@iter (ccmixter.org)'
+  },
+  {
+    id: 'ritmo-continuo',
+    title: 'Ritmo continuo',
+    originalTitle: 'Loopster',
+    artist: 'Kevin MacLeod',
+    group: 'Elettronica',
+    mood: 'Elettronica, brillante e regolare',
+    src: 'assets/music/ritmo-continuo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'rivoluzione-pixel',
+    title: 'Rivoluzione pixel',
+    originalTitle: 'Voxel Revolution',
+    artist: 'Kevin MacLeod',
+    group: 'Elettronica',
+    mood: 'Elettronica stile videogioco',
+    src: 'assets/music/rivoluzione-pixel.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'jazz-spaziale',
     title: 'Jazz spaziale',
     originalTitle: 'Space Jazz',
+    artist: 'Kevin MacLeod',
     group: 'Elettronica',
     mood: 'Brillante e rilassata',
     src: 'assets/music/jazz-spaziale.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'quasi-movimento',
     title: 'Quasi movimento',
     originalTitle: 'Quasi Motion',
+    artist: 'Kevin MacLeod',
     group: 'Elettronica',
     mood: 'Brillante e regolare',
     src: 'assets/music/quasi-movimento.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'tech-live',
     title: 'Tech live',
     originalTitle: 'Tech Live',
+    artist: 'Kevin MacLeod',
     group: 'Elettronica',
     mood: 'Ritmo tecnologico',
     src: 'assets/music/tech-live.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'futuro-retro',
     title: 'Futuro retrò',
     originalTitle: 'RetroFuture Clean',
+    artist: 'Kevin MacLeod',
     group: 'Elettronica',
     mood: 'Retrò e travolgente',
     src: 'assets/music/futuro-retro.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'codice-segreto',
     title: 'Codice segreto',
     originalTitle: 'Cipher',
+    artist: 'Kevin MacLeod',
     group: 'Elettronica',
     mood: 'Brillante e motivante',
     src: 'assets/music/codice-segreto.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'flusso-di-ghiaccio',
     title: 'Flusso di ghiaccio',
     originalTitle: 'Ice Flow',
+    artist: 'Kevin MacLeod',
     group: 'Elettronica',
     mood: 'Intensa e scorrevole',
     src: 'assets/music/flusso-di-ghiaccio.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'autobus-per-riquewihr',
+    title: 'Autobus per Riquewihr',
+    originalTitle: 'Bus Pour Riquewihr',
+    artist: 'gurdonark',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/autobus-per-riquewihr.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/gurdonark/59725',
+    attribution: 'gurdonark (ccmixter.org)'
+  },
+  {
+    id: 'autunno',
+    title: 'Autunno',
+    originalTitle: 'Autumn',
+    artist: 'Vidian',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/autunno.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Vidian/33451',
+    attribution: 'Vidian (ccmixter.org)'
+  },
+  {
+    id: 'conflitto-e-opposizione',
+    title: 'Conflitto e opposizione',
+    originalTitle: 'Conflict Opposition (deeplastik remix)',
+    artist: 'Deeplastik',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/conflitto-e-opposizione.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Deeplastik/68964',
+    attribution: 'Deeplastik (ccmixter.org)'
+  },
+  {
+    id: 'corridore-al-neon',
+    title: 'Corridore al neon',
+    originalTitle: 'Neon Runner',
+    artist: 'Eric Matyas',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata',
+    genre: '',
+    src: 'assets/music/corridore-al-neon.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'danza-trance',
+    title: 'Danza trance',
+    originalTitle: 'Trance Dance',
+    artist: 'Psykick',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/danza-trance.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Psykick/40201',
+    attribution: 'Psykick (ccmixter.org)'
+  },
+  {
+    id: 'electro-deluxe',
+    title: 'Electro deluxe',
+    originalTitle: 'Electro Deluxe',
+    artist: 'My Free Mickey',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/electro-deluxe.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/myfreemickey/48180',
+    attribution: 'My Free Mickey (ccmixter.org)'
+  },
+  {
+    id: 'festa-techno',
+    title: 'Festa techno',
+    originalTitle: 'Techno Celebration',
+    artist: 'Eric Matyas',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata',
+    genre: '',
+    src: 'assets/music/festa-techno.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'musica-attraverso-l-amore',
+    title: 'Musica attraverso l\'amore',
+    originalTitle: 'Music Through Love',
+    artist: 'Mana Junkie',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/musica-attraverso-l-amore.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/mana_junkie/39605',
+    attribution: 'Mana Junkie (ccmixter.org)'
+  },
+  {
+    id: 'neon',
+    title: 'Neon',
+    originalTitle: 'Neon',
+    artist: 'Scott Buckley',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/neon.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'non-fermo-questa-emozione',
+    title: 'Non fermo questa emozione',
+    originalTitle: 'Can\'t Stop This Feeling',
+    artist: 'mykleanthony',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/non-fermo-questa-emozione.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/mykleanthony/53780',
+    attribution: 'mykleanthony (ccmixter.org)'
+  },
+  {
+    id: 'nucleo-caldo',
+    title: 'Nucleo caldo',
+    originalTitle: 'L4M feat. Snowflake - Hot Core (down below)',
+    artist: 'l4m',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/nucleo-caldo.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/L4M/30649',
+    attribution: 'l4m (ccmixter.org)'
+  },
+  {
+    id: 'orecchie-fredde',
+    title: 'Orecchie fredde',
+    originalTitle: 'Kalte Ohren',
+    artist: 'Alex',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, rock',
+    genre: 'rock',
+    src: 'assets/music/orecchie-fredde.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/AlexBeroza/59612',
+    attribution: 'Alex (ccmixter.org)'
+  },
+  {
+    id: 'piccole-astronavi',
+    title: 'Piccole astronavi',
+    originalTitle: 'Tiny Spaceships',
+    artist: 'Hans Atom',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/piccole-astronavi.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/hansatom/60364',
+    attribution: 'Hans Atom (ccmixter.org)'
+  },
+  {
+    id: 'salvami',
+    title: 'Salvami',
+    originalTitle: 'Rescue Me',
+    artist: 'l4m',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/salvami.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/L4M/19218',
+    attribution: 'l4m (ccmixter.org)'
+  },
+  {
+    id: 'tornare-normali',
+    title: 'Tornare normali',
+    originalTitle: 'Turning Into Normal (What Once Felt Strange)',
+    artist: 'SackJo22',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, rock',
+    genre: 'rock',
+    src: 'assets/music/tornare-normali.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/SackJo22/43036',
+    attribution: 'SackJo22 (ccmixter.org)'
+  },
+  {
+    id: 'uragano',
+    title: 'Uragano',
+    originalTitle: 'Hurricane',
+    artist: 'Hans Atom',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, rock',
+    genre: 'rock',
+    src: 'assets/music/uragano.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/hansatom/54501',
+    attribution: 'Hans Atom (ccmixter.org)'
+  },
+  {
+    id: 'voglio-soltanto',
+    title: 'Voglio soltanto',
+    originalTitle: 'I  J U S T  W A N N A',
+    artist: 'SO SHA',
+    group: 'Elettronica',
+    mood: 'Elettronica e ritmata, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/voglio-soltanto.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/thatcrazylittleasian/70203',
+    attribution: 'SO SHA (ccmixter.org)'
+  },
+  {
+    id: 'chitarre-rilassate',
+    title: 'Chitarre rilassate',
+    originalTitle: 'Laid Back Guitars',
+    artist: 'Kevin MacLeod',
+    group: 'Acustica',
+    mood: 'Acustica e distesa',
+    src: 'assets/music/chitarre-rilassate.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'melodia-irlandese',
+    title: 'Melodia irlandese',
+    originalTitle: 'Galway',
+    artist: 'Kevin MacLeod',
+    group: 'Acustica',
+    mood: 'Acustica e vivace, irlandese',
+    src: 'assets/music/melodia-irlandese.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'chiaro-di-luna',
     title: 'Chiaro di luna',
     originalTitle: 'Mining by Moonlight',
+    artist: 'Kevin MacLeod',
     group: 'Acustica',
     mood: 'Vivace e rilassata',
     src: 'assets/music/chiaro-di-luna.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'senza-tasti',
     title: 'Senza tasti',
     originalTitle: 'Fretless',
+    artist: 'Kevin MacLeod',
     group: 'Acustica',
     mood: 'Luminosa e rilassata',
     src: 'assets/music/senza-tasti.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'brunch-jazz',
     title: 'Brunch jazz',
     originalTitle: 'Jazz Brunch',
+    artist: 'Kevin MacLeod',
     group: 'Acustica',
     mood: 'Jazz morbido e luminoso',
     src: 'assets/music/brunch-jazz.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'ritmo-morbido',
     title: 'Ritmo morbido',
     originalTitle: 'Suave Standpipe',
+    artist: 'Kevin MacLeod',
     group: 'Acustica',
     mood: 'Morbida e rilassata',
     src: 'assets/music/ritmo-morbido.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'fresco-e-rilassato',
     title: 'Fresco e rilassato',
     originalTitle: 'Too Cool',
+    artist: 'Kevin MacLeod',
     group: 'Acustica',
     mood: 'Fresca e rilassata',
     src: 'assets/music/fresco-e-rilassato.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'zig-zag',
     title: 'Zig zag',
     originalTitle: 'ZigZag',
+    artist: 'Kevin MacLeod',
     group: 'Acustica',
     mood: 'Morbida e rilassata',
     src: 'assets/music/zig-zag.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'a-braccetto',
+    title: 'A braccetto',
+    originalTitle: 'Arm in Arm',
+    artist: 'Mr_Yesterday',
+    group: 'Acustica',
+    mood: 'Acustica e naturale, folk',
+    genre: 'folk',
+    src: 'assets/music/a-braccetto.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Mr_Yesterday/56463',
+    attribution: 'Mr_Yesterday (ccmixter.org)'
+  },
+  {
+    id: 'fidati-dello-scienziato',
+    title: 'Fidati dello scienziato',
+    originalTitle: 'Trust the Scientist',
+    artist: 'Ismail Mahmuti',
+    group: 'Acustica',
+    mood: 'Acustica e naturale',
+    genre: '',
+    src: 'assets/music/fidati-dello-scienziato.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/ish_kosova/61446',
+    attribution: 'Ismail Mahmuti (ccmixter.org)'
+  },
+  {
+    id: 'figlio-senza-madre',
+    title: 'Figlio senza madre',
+    originalTitle: 'Sometimes, I Feel Like a Motherless Child',
+    artist: 'innabar',
+    group: 'Acustica',
+    mood: 'Acustica e naturale, folk',
+    genre: 'folk',
+    src: 'assets/music/figlio-senza-madre.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/innabar/8153',
+    attribution: 'innabar (ccmixter.org)'
+  },
+  {
+    id: 'il-bicchiere-dell-addio',
+    title: 'Il bicchiere dell\'addio',
+    originalTitle: 'The Parting Glass',
+    artist: 'ScOmBer',
+    group: 'Acustica',
+    mood: 'Acustica e naturale, folk',
+    genre: 'folk',
+    src: 'assets/music/il-bicchiere-dell-addio.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/scomber/57922',
+    attribution: 'ScOmBer (ccmixter.org)'
+  },
+  {
+    id: 'lascito',
+    title: 'Lascito',
+    originalTitle: 'leg-a-cee',
+    artist: 'martinsea',
+    group: 'Acustica',
+    mood: 'Acustica e naturale',
+    genre: '',
+    src: 'assets/music/lascito.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/softmartin/66161',
+    attribution: 'martinsea (ccmixter.org)'
+  },
+  {
+    id: 'ora-si-che-si-ragiona',
+    title: 'Ora sì che si ragiona',
+    originalTitle: 'Now We\'re Talkin\'',
+    artist: 'Jeris',
+    group: 'Acustica',
+    mood: 'Acustica e naturale, folk',
+    genre: 'folk',
+    src: 'assets/music/ora-si-che-si-ragiona.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/VJ_Memes/50337',
+    attribution: 'Jeris (ccmixter.org)'
+  },
+  {
+    id: 'shenandoah',
+    title: 'Shenandoah',
+    originalTitle: 'En Shenandoah',
+    artist: 'Down With Ben',
+    group: 'Acustica',
+    mood: 'Acustica e naturale, folk',
+    genre: 'folk',
+    src: 'assets/music/shenandoah.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/cuajitoben/62725',
+    attribution: 'Down With Ben (ccmixter.org)'
+  },
+  {
+    id: 'sole-d-inverno',
+    title: 'Sole d\'inverno',
+    originalTitle: 'Winter Sunlight',
+    artist: 'Jeris',
+    group: 'Acustica',
+    mood: 'Acustica e naturale, folk',
+    genre: 'folk',
+    src: 'assets/music/sole-d-inverno.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/VJ_Memes/30530',
+    attribution: 'Jeris (ccmixter.org)'
+  },
+  {
+    id: 'sveglia-america',
+    title: 'Sveglia America',
+    originalTitle: 'Wake Up America',
+    artist: 'spinningmerkaba',
+    group: 'Acustica',
+    mood: 'Acustica e naturale, folk',
+    genre: 'folk',
+    src: 'assets/music/sveglia-america.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/jlbrock44/33800',
+    attribution: 'spinningmerkaba (ccmixter.org)'
+  },
+  {
+    id: 'tre-uccelli-nel-vicolo',
+    title: 'Tre uccelli nel vicolo',
+    originalTitle: 'Three Birds in an Alley',
+    artist: 'narva9',
+    group: 'Acustica',
+    mood: 'Acustica e naturale, folk',
+    genre: 'folk',
+    src: 'assets/music/tre-uccelli-nel-vicolo.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/narva9/15740',
+    attribution: 'narva9 (ccmixter.org)'
+  },
+  {
+    id: 'victoria',
+    title: 'Victoria',
+    originalTitle: 'Victoria',
+    artist: 'Admiral Bob',
+    group: 'Acustica',
+    mood: 'Acustica e naturale',
+    genre: '',
+    src: 'assets/music/victoria.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/admiralbob77/59769',
+    attribution: 'Admiral Bob (ccmixter.org)'
+  },
+  {
+    id: 'e-tutto-meraviglioso',
+    title: 'È tutto meraviglioso',
+    originalTitle: 'Everything´s Wonderful',
+    artist: 'Dan_Mantau',
+    group: 'Acustica',
+    mood: 'Acustica e naturale, folk',
+    genre: 'folk',
+    src: 'assets/music/e-tutto-meraviglioso.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Dan_Mantau/56806',
+    attribution: 'Dan_Mantau (ccmixter.org)'
+  },
+  {
+    id: 'passo-furtivo',
+    title: 'Passo furtivo',
+    originalTitle: 'Sneaky Snitch',
+    artist: 'Kevin MacLeod',
+    group: 'Festa',
+    mood: 'Giocosa e misteriosa',
+    src: 'assets/music/passo-furtivo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'razzo-in-partenza',
+    title: 'Razzo in partenza',
+    originalTitle: 'Son of a Rocket',
+    artist: 'Kevin MacLeod',
+    group: 'Festa',
+    mood: 'Scatenata e festosa',
+    src: 'assets/music/razzo-in-partenza.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'tutti-in-pista',
     title: 'Tutti in pista',
     originalTitle: 'Who Likes to Party',
+    artist: 'Kevin MacLeod',
     group: 'Festa',
     mood: 'Da festa, carica e luminosa',
     src: 'assets/music/tutti-in-pista.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'spirito-allegro',
     title: 'Spirito allegro',
     originalTitle: 'Jaunty Gumption',
+    artist: 'Kevin MacLeod',
     group: 'Festa',
     mood: 'Allegra e spensierata',
     src: 'assets/music/spirito-allegro.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'mattina-festosa',
     title: 'Mattina festosa',
     originalTitle: 'Shaving Mirror',
+    artist: 'Kevin MacLeod',
     group: 'Festa',
     mood: 'Vivace e rilassata',
     src: 'assets/music/mattina-festosa.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'luna-park',
     title: 'Luna park',
     originalTitle: 'Gaslamp Funworks',
+    artist: 'Kevin MacLeod',
     group: 'Festa',
     mood: 'Epica, buffa e luminosa',
     src: 'assets/music/luna-park.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'natale-nuovo',
     title: 'Natale nuovo',
     originalTitle: 'Nouvelle Noel',
+    artist: 'Kevin MacLeod',
     group: 'Festa',
     mood: 'Natalizia e rilassata',
     src: 'assets/music/natale-nuovo.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'lo-spettacolo-continua',
     title: 'Lo spettacolo continua',
     originalTitle: 'The Show Must Be Go',
+    artist: 'Kevin MacLeod',
     group: 'Festa',
     mood: 'Buffa e rimbalzante',
     src: 'assets/music/lo-spettacolo-continua.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'concentrati-sull-amore',
+    title: 'Concentrati sull\'amore',
+    originalTitle: 'Focus on Love',
+    artist: 'Jeris',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, world',
+    genre: 'world',
+    src: 'assets/music/concentrati-sull-amore.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/VJ_Memes/59856',
+    attribution: 'Jeris (ccmixter.org)'
+  },
+  {
+    id: 'eco',
+    title: 'Eco',
+    originalTitle: 'Echo (Something So Different Mix)',
+    artist: 'DoKashiteru',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, dance',
+    genre: 'dance',
+    src: 'assets/music/eco.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/DoKashiteru/21279',
+    attribution: 'DoKashiteru (ccmixter.org)'
+  },
+  {
+    id: 'i-soldi-portano-risultati',
+    title: 'I soldi portano risultati',
+    originalTitle: 'Money Buys Results',
+    artist: 'Admiral Bob',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, funk',
+    genre: 'funk',
+    src: 'assets/music/i-soldi-portano-risultati.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/admiralbob77/31467',
+    attribution: 'Admiral Bob (ccmixter.org)'
+  },
+  {
+    id: 'inverni-di-gratitudine',
+    title: 'Inverni di gratitudine',
+    originalTitle: 'Winters of our Gratitude',
+    artist: 'Ivan Chew',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, world',
+    genre: 'world',
+    src: 'assets/music/inverni-di-gratitudine.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/ramblinglibrarian/40159',
+    attribution: 'Ivan Chew (ccmixter.org)'
+  },
+  {
+    id: 'l-t-h',
+    title: 'L.T.H.',
+    originalTitle: 'L.T.H. (AA\'s Refix)',
+    artist: 'Abstract Audio',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, dance',
+    genre: 'dance',
+    src: 'assets/music/l-t-h.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Citizen_X0/30395',
+    attribution: 'Abstract Audio (ccmixter.org)'
+  },
+  {
+    id: 'muoviti-cosi',
+    title: 'Muoviti così',
+    originalTitle: 'Move Like This',
+    artist: 'spinningmerkaba',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, funk',
+    genre: 'funk',
+    src: 'assets/music/muoviti-cosi.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/jlbrock44/33397',
+    attribution: 'spinningmerkaba (ccmixter.org)'
+  },
+  {
+    id: 'noi-viviamo',
+    title: 'Noi viviamo',
+    originalTitle: 'We Live (Viral Remix)',
+    artist: 'Joel Frijters',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, dance',
+    genre: 'dance',
+    src: 'assets/music/noi-viviamo.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/KungFuFrijters/62746',
+    attribution: 'Joel Frijters (ccmixter.org)'
+  },
+  {
+    id: 'pianure',
+    title: 'Pianure',
+    originalTitle: 'Plains',
+    artist: 'gurdonark',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, world',
+    genre: 'world',
+    src: 'assets/music/pianure.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/gurdonark/19734',
+    attribution: 'gurdonark (ccmixter.org)'
+  },
+  {
+    id: 'si-vola',
+    title: 'Si vola',
+    originalTitle: 'Flyer',
+    artist: 'Madam Snowflake',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, dance',
+    genre: 'dance',
+    src: 'assets/music/si-vola.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/snowflake/35396',
+    attribution: 'Madam Snowflake (ccmixter.org)'
+  },
+  {
+    id: 'sollevati',
+    title: 'Sollevati',
+    originalTitle: 'Lifted Up.The Alex Beroza / Loveshadow Filter Fest',
+    artist: 'loveshadow',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, dance',
+    genre: 'dance',
+    src: 'assets/music/sollevati.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Loveshadow/29664',
+    attribution: 'loveshadow (ccmixter.org)'
+  },
+  {
+    id: 'tieni-lontane-le-preoccupazioni',
+    title: 'Tieni lontane le preoccupazioni',
+    originalTitle: 'Keep Your Worries Away',
+    artist: 'Zep Hurme',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, dance',
+    genre: 'dance',
+    src: 'assets/music/tieni-lontane-le-preoccupazioni.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/zep_hurme/34744',
+    attribution: 'Zep Hurme (ccmixter.org)'
+  },
+  {
+    id: 'wayo-wayo',
+    title: 'Wayo Wayo',
+    originalTitle: 'Jhonblack - Wayo Wayo',
+    artist: 'Andres Franco',
+    group: 'Festa',
+    mood: 'Da festa, ritmo allegro, dance',
+    genre: 'dance',
+    src: 'assets/music/wayo-wayo.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/andrewfranco/21090',
+    attribution: 'Andres Franco (ccmixter.org)'
+  },
+  {
+    id: 'notte-sul-molo',
+    title: 'Notte sul molo',
+    originalTitle: 'Night on the Docks - Sax',
+    artist: 'Kevin MacLeod',
+    group: 'Notte',
+    mood: 'Notturna, sax morbido',
+    src: 'assets/music/notte-sul-molo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'nebbia-scura',
+    title: 'Nebbia scura',
+    originalTitle: 'Dark Fog',
+    artist: 'Kevin MacLeod',
+    group: 'Notte',
+    mood: 'Notturna e misteriosa',
+    src: 'assets/music/nebbia-scura.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'affare-segreto',
     title: 'Affare segreto',
     originalTitle: 'Covert Affair',
+    artist: 'Kevin MacLeod',
     group: 'Notte',
     mood: 'Sospesa e misteriosa',
     src: 'assets/music/affare-segreto.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'sardana',
     title: 'Sardana',
     originalTitle: 'Sardana',
+    artist: 'Kevin MacLeod',
     group: 'Notte',
     mood: 'Misteriosa e intensa',
     src: 'assets/music/sardana.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'note-della-notte',
     title: 'Note della notte',
     originalTitle: 'Mandeville',
+    artist: 'Kevin MacLeod',
     group: 'Notte',
     mood: 'Scura e avvolgente',
     src: 'assets/music/note-della-notte.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'gobbo-misterioso',
     title: 'Il gobbo misterioso',
     originalTitle: 'Pippin the Hunchback',
+    artist: 'Kevin MacLeod',
     group: 'Notte',
     mood: 'Misteriosa e rimbalzante',
     src: 'assets/music/gobbo-misterioso.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'piano-segreto',
     title: 'Piano segreto',
     originalTitle: 'Amazing Plan',
+    artist: 'Kevin MacLeod',
     group: 'Notte',
     mood: 'Scura e rimbalzante',
     src: 'assets/music/piano-segreto.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'blind-joe-non-c-e-piu',
+    title: 'Blind Joe non c\'è più',
+    originalTitle: 'Blind Joe is Dead, Long Live Blind Joe',
+    artist: 'Mr_Yesterday',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/blind-joe-non-c-e-piu.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Mr_Yesterday/43004',
+    attribution: 'Mr_Yesterday (ccmixter.org)'
+  },
+  {
+    id: 'blues-da-ccmixter',
+    title: 'Blues da ccMixter',
+    originalTitle: 'CC Mixter Blues',
+    artist: 'Steven M Bryant',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/blues-da-ccmixter.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/stevieb357/34690',
+    attribution: 'Steven M Bryant (ccmixter.org)'
+  },
+  {
+    id: 'blues-della-stufa-a-legna',
+    title: 'Blues della stufa a legna',
+    originalTitle: 'The Cold Wood Stove Blues (New Orleans Mix)',
+    artist: 'Calling Sister Midnight',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/blues-della-stufa-a-legna.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/romancito/21949',
+    attribution: 'Calling Sister Midnight (ccmixter.org)'
+  },
+  {
+    id: 'blues-di-natale',
+    title: 'Blues di Natale',
+    originalTitle: 'Christmas Blues',
+    artist: 'loveshadow',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/blues-di-natale.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Loveshadow/24396',
+    attribution: 'loveshadow (ccmixter.org)'
+  },
+  {
+    id: 'blues-latino-remix',
+    title: 'Blues latino remix',
+    originalTitle: 'The Remixin\' Latino Blues',
+    artist: 'wellman',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/blues-latino-remix.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/wellman/28135',
+    attribution: 'wellman (ccmixter.org)'
+  },
+  {
+    id: 'blues-remixato',
+    title: 'Blues remixato',
+    originalTitle: 'The Remixin\' Blues',
+    artist: 'unreal_dm',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/blues-remixato.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/unreal_dm/28114',
+    attribution: 'unreal_dm (ccmixter.org)'
+  },
+  {
+    id: 'blues-tintinnante',
+    title: 'Blues tintinnante',
+    originalTitle: 'Jingle Blues',
+    artist: 'Speck',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/blues-tintinnante.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/speck/34741',
+    attribution: 'Speck (ccmixter.org)'
+  },
+  {
+    id: 'cala-la-notte',
+    title: 'Cala la notte',
+    originalTitle: 'Nightfall',
+    artist: 'Scott Buckley',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/cala-la-notte.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'chiaro-di-luna-scott-buckley',
+    title: 'Chiaro di luna',
+    originalTitle: 'Moonlight',
+    artist: 'Scott Buckley',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/chiaro-di-luna-scott-buckley.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'conferma',
+    title: 'Conferma',
+    originalTitle: 'Confirmation',
+    artist: 'Mr_Yesterday',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/conferma.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Mr_Yesterday/41708',
+    attribution: 'Mr_Yesterday (ccmixter.org)'
+  },
+  {
+    id: 'guai',
+    title: 'Guai',
+    originalTitle: 'Trouble',
+    artist: 'mykleanthony',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/guai.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/mykleanthony/29938',
+    attribution: 'mykleanthony (ccmixter.org)'
+  },
+  {
+    id: 'il-gioco-sciocco',
+    title: 'Il gioco sciocco',
+    originalTitle: 'A Foolish Game',
+    artist: 'Madam Snowflake',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, blues',
+    genre: 'blues',
+    src: 'assets/music/il-gioco-sciocco.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/snowflake/46164',
+    attribution: 'Madam Snowflake (ccmixter.org)'
+  },
+  {
+    id: 'probabilmente-no',
+    title: 'Probabilmente no',
+    originalTitle: 'Probably Shouldn\'t',
+    artist: 'J.Lang',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, jazz',
+    genre: 'jazz',
+    src: 'assets/music/probabilmente-no.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/djlang59/59729',
+    attribution: 'J.Lang (ccmixter.org)'
+  },
+  {
+    id: 'swing-da-grande-orchestra',
+    title: 'Swing da grande orchestra',
+    originalTitle: 'Big Band Swingin’',
+    artist: 'Eric Matyas',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente',
+    genre: '',
+    src: 'assets/music/swing-da-grande-orchestra.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'troppo-tardi-blues-rock',
+    title: 'Troppo tardi, blues rock',
+    originalTitle: 'Too Late Blues Rock Mix',
+    artist: 'unreal_dm',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, jazz',
+    genre: 'jazz',
+    src: 'assets/music/troppo-tardi-blues-rock.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/unreal_dm/20737',
+    attribution: 'unreal_dm (ccmixter.org)'
+  },
+  {
+    id: 'e-una-benedizione',
+    title: 'È una benedizione',
+    originalTitle: 'It\'s a Blessing',
+    artist: 'unreal_dm',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente, jazz',
+    genre: 'jazz',
+    src: 'assets/music/e-una-benedizione.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/unreal_dm/27669',
+    attribution: 'unreal_dm (ccmixter.org)'
+  },
+  {
+    id: 'energia-giocosa',
+    title: 'Energia giocosa',
+    originalTitle: 'Itty Bitty 8 Bit',
+    artist: 'Kevin MacLeod',
+    group: 'Allegria',
+    mood: 'Allegra, stile videogioco',
+    src: 'assets/music/energia-giocosa.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'ape-felice',
+    title: 'Ape felice',
+    originalTitle: 'Happy Bee',
+    artist: 'Kevin MacLeod',
+    group: 'Allegria',
+    mood: 'Allegra e luminosa',
+    src: 'assets/music/ape-felice.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'cane-buffo',
     title: 'Cane buffo',
     originalTitle: 'Quirky Dog',
+    artist: 'Kevin MacLeod',
     group: 'Allegria',
     mood: 'Buffa e luminosa',
     src: 'assets/music/cane-buffo.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'dolce-sintetizzatore',
     title: 'Dolce sintetizzatore',
     originalTitle: 'Mellowtron',
+    artist: 'Kevin MacLeod',
     group: 'Allegria',
     mood: 'Dolce e luminosa',
     src: 'assets/music/dolce-sintetizzatore.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'mondo-pixel',
     title: 'Mondo pixel',
     originalTitle: 'Pixelland',
+    artist: 'Kevin MacLeod',
     group: 'Allegria',
     mood: 'Buffa e rimbalzante',
     src: 'assets/music/mondo-pixel.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'gatti-swing',
     title: 'Gatti swing',
     originalTitle: 'Hep Cats',
+    artist: 'Kevin MacLeod',
     group: 'Allegria',
     mood: 'Swing e regolare',
     src: 'assets/music/gatti-swing.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'semi-funk',
     title: 'Semi funk',
     originalTitle: 'Semi-Funk',
+    artist: 'Kevin MacLeod',
     group: 'Allegria',
     mood: 'Funky morbido',
     src: 'assets/music/semi-funk.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'tempo-allegro',
     title: 'Tempo allegro',
     originalTitle: 'Killing Time',
+    artist: 'Kevin MacLeod',
     group: 'Allegria',
     mood: 'Luminosa e regolare',
     src: 'assets/music/tempo-allegro.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'effervescenza',
+    title: 'Effervescenza',
+    originalTitle: 'Effervescence',
+    artist: 'Scott Buckley',
+    group: 'Allegria',
+    mood: 'Allegra e leggera, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/effervescenza.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'formiche-in-discoteca',
+    title: 'Formiche in discoteca',
+    originalTitle: 'Disco Ants Go Clubbin’',
+    artist: 'Eric Matyas',
+    group: 'Allegria',
+    mood: 'Allegra e leggera',
+    genre: '',
+    src: 'assets/music/formiche-in-discoteca.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'il-mio-basso-felice',
+    title: 'Il mio basso felice',
+    originalTitle: 'My happy little bass',
+    artist: 'Fireproof_Babies',
+    group: 'Allegria',
+    mood: 'Allegra e leggera',
+    genre: '',
+    src: 'assets/music/il-mio-basso-felice.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Fireproof_Babies/11481',
+    attribution: 'Fireproof_Babies (ccmixter.org)'
+  },
+  {
+    id: 'invasori-spaziali',
+    title: 'Invasori spaziali',
+    originalTitle: 'Spaced Invaders 2011 (90 BPM)',
+    artist: 'coruscate',
+    group: 'Allegria',
+    mood: 'Allegra e leggera',
+    genre: '',
+    src: 'assets/music/invasori-spaziali.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Coruscate/34520',
+    attribution: 'coruscate (ccmixter.org)'
+  },
+  {
+    id: 'ipnotwist',
+    title: 'Ipnotwist',
+    originalTitle: 'Hypnotwist',
+    artist: 'coruscate',
+    group: 'Allegria',
+    mood: 'Allegra e leggera, ambient',
+    genre: 'ambient',
+    src: 'assets/music/ipnotwist.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Coruscate/41103',
+    attribution: 'coruscate (ccmixter.org)'
+  },
+  {
+    id: 'marachelle',
+    title: 'Marachelle',
+    originalTitle: 'Goofy Mischief',
+    artist: 'Eric Matyas',
+    group: 'Allegria',
+    mood: 'Allegra e leggera',
+    genre: '',
+    src: 'assets/music/marachelle.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'marcia-alla-turca',
+    title: 'Marcia alla turca',
+    originalTitle: 'Mozart-Marsz turecki-(Romuald Greiss).ogg',
+    artist: 'Romuald Greiss (musica di Wolfgang Amadeus Mozart)',
+    group: 'Allegria',
+    mood: 'Allegra e leggera, classica',
+    genre: 'classica',
+    src: 'assets/music/marcia-alla-turca.mp3',
+    durationSec: 24,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File%3AMozart-Marsz_turecki-%28Romuald_Greiss%29.ogg',
+    attribution: 'Romuald Greiss (musica di Wolfgang Amadeus Mozart) (Wikimedia Commons)'
+  },
+  {
+    id: 'pagina-123',
+    title: 'Pagina 123',
+    originalTitle: 'Page 123 (Coruscate\'s Off Key Mix)',
+    artist: 'coruscate',
+    group: 'Allegria',
+    mood: 'Allegra e leggera',
+    genre: '',
+    src: 'assets/music/pagina-123.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Coruscate/28286',
+    attribution: 'coruscate (ccmixter.org)'
+  },
+  {
+    id: 'pioggia-radioattiva',
+    title: 'Pioggia radioattiva',
+    originalTitle: 'Fallout',
+    artist: 'morgantj',
+    group: 'Allegria',
+    mood: 'Allegra e leggera, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/pioggia-radioattiva.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/morgantj/37362',
+    attribution: 'morgantj (ccmixter.org)'
+  },
+  {
+    id: 'sei-tutto-cio-che-ho',
+    title: 'Sei tutto ciò che ho',
+    originalTitle: 'You\'re All I\'ve Got (and That\'s Not Much)',
+    artist: 'mwic',
+    group: 'Allegria',
+    mood: 'Allegra e leggera',
+    genre: '',
+    src: 'assets/music/sei-tutto-cio-che-ho.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/mwic/57325',
+    attribution: 'mwic (ccmixter.org)'
+  },
+  {
+    id: 'sfida-musicale',
+    title: 'Sfida musicale',
+    originalTitle: 'LandonBattles',
+    artist: 'LandonBattles',
+    group: 'Allegria',
+    mood: 'Allegra e leggera',
+    genre: '',
+    src: 'assets/music/sfida-musicale.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/LandonBattles/31841',
+    attribution: 'LandonBattles (ccmixter.org)'
+  },
+  {
+    id: 'sogno-della-foresta',
+    title: 'Sogno della foresta',
+    originalTitle: 'Dream of the forest (jazzy mix)',
+    artist: 'articom',
+    group: 'Allegria',
+    mood: 'Allegra e leggera, jazz',
+    genre: 'jazz',
+    src: 'assets/music/sogno-della-foresta.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/articom/61177',
+    attribution: 'articom (ccmixter.org)'
+  },
+  {
+    id: 'sorridi-un-po',
+    title: 'Sorridi un po\'',
+    originalTitle: 'Smile (For A Bit)',
+    artist: 'The Orchestral Movement of 1932',
+    group: 'Allegria',
+    mood: 'Allegra e leggera, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/sorridi-un-po.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/jacksontorreal/22341',
+    attribution: 'The Orchestral Movement of 1932 (ccmixter.org)'
+  },
+  {
+    id: 'atmosfera',
+    title: 'Atmosfera',
+    originalTitle: 'Wallpaper',
+    artist: 'Kevin MacLeod',
+    group: 'Positiva',
+    mood: 'Leggera e moderna',
+    src: 'assets/music/atmosfera.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
+    attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'positiva',
+    title: 'Positiva',
+    originalTitle: 'Carefree',
+    artist: 'Kevin MacLeod',
+    group: 'Positiva',
+    mood: 'Serena e positiva',
+    src: 'assets/music/positiva.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'lunedi-allegro',
     title: 'Lunedì allegro',
     originalTitle: 'Cheery Monday',
+    artist: 'Kevin MacLeod',
     group: 'Positiva',
     mood: 'Allegra e rilassata',
     src: 'assets/music/lunedi-allegro.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'ritmo-cittadino',
     title: 'Ritmo cittadino',
     originalTitle: 'George Street Shuffle',
+    artist: 'Kevin MacLeod',
     group: 'Positiva',
     mood: 'Vivace e rilassata',
     src: 'assets/music/ritmo-cittadino.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'per-strada',
     title: 'Per strada',
     originalTitle: 'On My Way',
+    artist: 'Kevin MacLeod',
     group: 'Positiva',
     mood: 'Luminosa e regolare',
     src: 'assets/music/per-strada.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'cuore-caldo',
     title: 'Cuore caldo',
     originalTitle: 'Heartwarming',
+    artist: 'Kevin MacLeod',
     group: 'Positiva',
     mood: 'Calda e luminosa',
     src: 'assets/music/cuore-caldo.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'l-occasione',
     title: 'L’occasione',
     originalTitle: 'Opportunity Walks',
+    artist: 'Kevin MacLeod',
     group: 'Positiva',
     mood: 'Rilassata e in movimento',
     src: 'assets/music/l-occasione.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'desiderio-luminoso',
     title: 'Desiderio luminoso',
     originalTitle: 'Bright Wish',
+    artist: 'Kevin MacLeod',
     group: 'Positiva',
     mood: 'Breve, luminosa e allegra',
     src: 'assets/music/desiderio-luminoso.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'armonia',
+    title: 'Armonia',
+    originalTitle: 'Harmony',
+    artist: 'logos',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa, pop',
+    genre: 'pop',
+    src: 'assets/music/armonia.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Mseq/28461',
+    attribution: 'logos (ccmixter.org)'
+  },
+  {
+    id: 'giorno-di-paga',
+    title: 'Giorno di paga',
+    originalTitle: 'Paycheck',
+    artist: 'Ms.Vybe',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa, pop',
+    genre: 'pop',
+    src: 'assets/music/giorno-di-paga.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/kendra/23154',
+    attribution: 'Ms.Vybe (ccmixter.org)'
+  },
+  {
+    id: 'la-giusta-voce',
+    title: 'La giusta voce',
+    originalTitle: 'The Right Voice',
+    artist: 'Robbero',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa',
+    genre: '',
+    src: 'assets/music/la-giusta-voce.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Robbero/59992',
+    attribution: 'Robbero (ccmixter.org)'
+  },
+  {
+    id: 'lontano-dalla-tua-riva',
+    title: 'Lontano dalla tua riva',
+    originalTitle: 'pushoutfromyourshore',
+    artist: 'martinsea',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa',
+    genre: '',
+    src: 'assets/music/lontano-dalla-tua-riva.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/softmartin/68985',
+    attribution: 'martinsea (ccmixter.org)'
+  },
+  {
+    id: 'non-ne-esco-mai',
+    title: 'Non ne esco mai',
+    originalTitle: 'Brad Sucks - Never Get Out (Kirill Skovpen remix)',
+    artist: 'Kirill Skovpen',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa, pop',
+    genre: 'pop',
+    src: 'assets/music/non-ne-esco-mai.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/skywriter/25401',
+    attribution: 'Kirill Skovpen (ccmixter.org)'
+  },
+  {
+    id: 'persefone',
+    title: 'Persefone',
+    originalTitle: 'Persephone',
+    artist: 'logos',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa, pop',
+    genre: 'pop',
+    src: 'assets/music/persefone.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Mseq/23982',
+    attribution: 'logos (ccmixter.org)'
+  },
+  {
+    id: 'resistenza-di-legno',
+    title: 'Resistenza di legno',
+    originalTitle: 'woodstick resilience',
+    artist: 'martinsea',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa',
+    genre: '',
+    src: 'assets/music/resistenza-di-legno.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/softmartin/69469',
+    attribution: 'martinsea (ccmixter.org)'
+  },
+  {
+    id: 'salvami-tu',
+    title: 'Salvami tu',
+    originalTitle: 'Rescue Me',
+    artist: 'oldDog',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa, pop',
+    genre: 'pop',
+    src: 'assets/music/salvami-tu.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/oldDog/17747',
+    attribution: 'oldDog (ccmixter.org)'
+  },
+  {
+    id: 'soddisfazione',
+    title: 'Soddisfazione',
+    originalTitle: 'Satisfaction (Bad attraction)',
+    artist: 'bigbonobo',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa, pop',
+    genre: 'pop',
+    src: 'assets/music/soddisfazione.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/bigbonobo/31448',
+    attribution: 'bigbonobo (ccmixter.org)'
+  },
+  {
+    id: 'solo-un-giorno-libero',
+    title: 'Solo un giorno libero',
+    originalTitle: 'Just a Day Off',
+    artist: 'Darkroom',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa',
+    genre: '',
+    src: 'assets/music/solo-un-giorno-libero.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/mactonite/68206',
+    attribution: 'Darkroom (ccmixter.org)'
+  },
+  {
+    id: 'tutto-il-tempo',
+    title: 'Tutto il tempo',
+    originalTitle: 'all the time (dogmix)',
+    artist: 'oldDog',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa, pop',
+    genre: 'pop',
+    src: 'assets/music/tutto-il-tempo.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/oldDog/24618',
+    attribution: 'oldDog (ccmixter.org)'
+  },
+  {
+    id: 'vagabondo-perso',
+    title: 'Vagabondo perso',
+    originalTitle: 'Lost Roamin\'',
+    artist: 'Speck',
+    group: 'Positiva',
+    mood: 'Positiva e luminosa',
+    genre: '',
+    src: 'assets/music/vagabondo-perso.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/speck/71077',
+    attribution: 'Speck (ccmixter.org)'
   },
   {
     id: 'gymnopedie',
     title: 'Gymnopédie',
     originalTitle: 'Gymnopedie No. 1',
+    artist: 'Kevin MacLeod',
     group: 'Romantica',
     mood: 'Dolce, calma e sognante',
     src: 'assets/music/gymnopedie.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'canzone-d-amore',
     title: 'Canzone d’amore',
     originalTitle: 'Love Song',
+    artist: 'Kevin MacLeod',
     group: 'Romantica',
     mood: 'Dolce e malinconica',
     src: 'assets/music/canzone-d-amore.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'sogno-dolce',
     title: 'Sogno dolce',
     originalTitle: 'Dream Culture',
+    artist: 'Kevin MacLeod',
     group: 'Romantica',
     mood: 'Calma, rilassata e luminosa',
     src: 'assets/music/sogno-dolce.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'risveglio',
     title: 'Risveglio',
     originalTitle: 'Reawakening',
+    artist: 'Kevin MacLeod',
     group: 'Romantica',
     mood: 'Calma e tenera',
     src: 'assets/music/risveglio.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'primo-valzer',
     title: 'Primo valzer',
     originalTitle: 'Starting Out Waltz Vivace',
+    artist: 'Kevin MacLeod',
     group: 'Romantica',
     mood: 'Valzer leggero e romantico',
     src: 'assets/music/primo-valzer.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'valzer-elegante',
     title: 'Valzer elegante',
     originalTitle: 'Devonshire Waltz Allegretto',
+    artist: 'Kevin MacLeod',
     group: 'Romantica',
     mood: 'Valzer elegante e rilassato',
     src: 'assets/music/valzer-elegante.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'blu',
+    title: 'Blu',
+    originalTitle: 'Blue',
+    artist: 'Adisa McKenzie',
+    group: 'Romantica',
+    mood: 'Romantica e dolce, ambient',
+    genre: 'ambient',
+    src: 'assets/music/blu.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/adisa/28673',
+    attribution: 'Adisa McKenzie (ccmixter.org)'
+  },
+  {
+    id: 'brilla-brilla',
+    title: 'Brilla brilla',
+    originalTitle: 'Twinkle Twinkle',
+    artist: 'TheDICE',
+    group: 'Romantica',
+    mood: 'Romantica e dolce, pianoforte',
+    genre: 'pianoforte',
+    src: 'assets/music/brilla-brilla.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/TheDICE/41303',
+    attribution: 'TheDICE (ccmixter.org)'
+  },
+  {
+    id: 'casa-eri-tu',
+    title: 'Casa eri tu',
+    originalTitle: 'Home Was You',
+    artist: 'Scott Buckley',
+    group: 'Romantica',
+    mood: 'Romantica e dolce, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/casa-eri-tu.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'con-queste-mani',
+    title: 'Con queste mani',
+    originalTitle: 'With These Hands',
+    artist: 'Scott Buckley',
+    group: 'Romantica',
+    mood: 'Romantica e dolce, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/con-queste-mani.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'contemplazione-serena',
+    title: 'Contemplazione serena',
+    originalTitle: 'Quiet Contemplation',
+    artist: 'Eric Matyas',
+    group: 'Romantica',
+    mood: 'Romantica e dolce',
+    genre: '',
+    src: 'assets/music/contemplazione-serena.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'cose-che-amo-cose-che-odio',
+    title: 'Cose che amo, cose che odio',
+    originalTitle: 'Things I love, things I hate',
+    artist: 'ScOmBer',
+    group: 'Romantica',
+    mood: 'Romantica e dolce',
+    genre: '',
+    src: 'assets/music/cose-che-amo-cose-che-odio.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/scomber/20835',
+    attribution: 'ScOmBer (ccmixter.org)'
+  },
+  {
+    id: 'e-tu',
+    title: 'E tu?',
+    originalTitle: 'Do You?',
+    artist: 'PorchCat',
+    group: 'Romantica',
+    mood: 'Romantica e dolce',
+    genre: '',
+    src: 'assets/music/e-tu.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/PorchCat/55369',
+    attribution: 'PorchCat (ccmixter.org)'
+  },
+  {
+    id: 'in-questo-momento',
+    title: 'In questo momento',
+    originalTitle: 'In This Moment',
+    artist: 'Scott Buckley',
+    group: 'Romantica',
+    mood: 'Romantica e dolce, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/in-questo-momento.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'la-ragazza-per-me',
+    title: 'La ragazza per me',
+    originalTitle: 'My Kinda Girl',
+    artist: 'Zep Hurme',
+    group: 'Romantica',
+    mood: 'Romantica e dolce',
+    genre: '',
+    src: 'assets/music/la-ragazza-per-me.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/zep_hurme/38971',
+    attribution: 'Zep Hurme (ccmixter.org)'
+  },
+  {
+    id: 'notturno-in-do-minore-op-48',
+    title: 'Notturno in Do minore Op. 48',
+    originalTitle: 'Chopin — Nocturne Op. 48 no. 1 in C minor',
+    artist: 'Fryderyk Chopin (registrazione Musopen)',
+    group: 'Romantica',
+    mood: 'Romantica e dolce, classica',
+    genre: 'classica',
+    src: 'assets/music/notturno-in-do-minore-op-48.mp3',
+    durationSec: 24,
+    license: 'CC0 (pubblico dominio)',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Musopen (via Internet Archive)',
+    sourceUrl: 'https://archive.org/details/musopen-chopin',
+    attribution: 'Musopen (musopen.org)'
+  },
+  {
+    id: 'orione-d-inverno',
+    title: 'Orione d\'inverno',
+    originalTitle: 'Orion in Winter',
+    artist: 'PorchCat',
+    group: 'Romantica',
+    mood: 'Romantica e dolce, ambient',
+    genre: 'ambient',
+    src: 'assets/music/orione-d-inverno.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/PorchCat/23852',
+    attribution: 'PorchCat (ccmixter.org)'
+  },
+  {
+    id: 'svegliandomi-dolcemente',
+    title: 'Svegliandomi dolcemente',
+    originalTitle: 'Waking Me Softly Featuring SnowFlake',
+    artist: 'Ghost_k (Ghost Kollective)',
+    group: 'Romantica',
+    mood: 'Romantica e dolce, elettronica',
+    genre: 'elettronica',
+    src: 'assets/music/svegliandomi-dolcemente.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/Ghost_k/39570',
+    attribution: 'Ghost_k (Ghost Kollective) (ccmixter.org)'
+  },
+  {
+    id: 'terra-amore-mare',
+    title: 'Terra, amore, mare',
+    originalTitle: 'Earth, Love, Sea',
+    artist: 'gurdonark',
+    group: 'Romantica',
+    mood: 'Romantica e dolce, jazz',
+    genre: 'jazz',
+    src: 'assets/music/terra-amore-mare.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/gurdonark/13243',
+    attribution: 'gurdonark (ccmixter.org)'
+  },
+  {
+    id: 'un-momento-speciale',
+    title: 'Un momento speciale',
+    originalTitle: 'Special Moment',
+    artist: 'Eric Matyas',
+    group: 'Romantica',
+    mood: 'Romantica e dolce',
+    genre: '',
+    src: 'assets/music/un-momento-speciale.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
   },
   {
     id: 'ispirazione',
     title: 'Ispirazione',
     originalTitle: 'Inspired',
+    artist: 'Kevin MacLeod',
     group: 'Motivazionale',
     mood: 'Luminosa, calma e motivante',
     src: 'assets/music/ispirazione.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'vita-bella',
     title: 'Vita bella',
     originalTitle: 'Life of Riley',
+    artist: 'Kevin MacLeod',
     group: 'Motivazionale',
     mood: 'Luminosa e spensierata',
     src: 'assets/music/vita-bella.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'aggiungi-il-sole',
     title: 'Aggiungi il sole',
     originalTitle: 'Adding the Sun',
+    artist: 'Kevin MacLeod',
     group: 'Motivazionale',
     mood: 'Calma e luminosa',
     src: 'assets/music/aggiungi-il-sole.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'parte-degli-angeli',
     title: 'Parte degli angeli',
     originalTitle: 'Angel Share',
+    artist: 'Kevin MacLeod',
     group: 'Motivazionale',
     mood: 'Luminosa e rilassata',
     src: 'assets/music/parte-degli-angeli.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'nuovi-orizzonti',
     title: 'Nuovi orizzonti',
     originalTitle: 'Nowhere Land',
+    artist: 'Kevin MacLeod',
     group: 'Motivazionale',
     mood: 'Luminosa e aperta',
     src: 'assets/music/nuovi-orizzonti.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'senza-sosta',
     title: 'Senza sosta',
     originalTitle: 'Nonstop',
+    artist: 'Kevin MacLeod',
     group: 'Motivazionale',
     mood: 'Continua e travolgente',
     src: 'assets/music/senza-sosta.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'odissea',
     title: 'Odissea',
     originalTitle: 'Odyssey',
+    artist: 'Kevin MacLeod',
     group: 'Motivazionale',
     mood: 'Luminosa e mistica',
     src: 'assets/music/odissea.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'allenamento',
+    title: 'Allenamento',
+    originalTitle: 'Training',
+    artist: 'Eric Matyas',
+    group: 'Motivazionale',
+    mood: 'Motivazionale, spinta in avanti',
+    genre: '',
+    src: 'assets/music/allenamento.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'ceneri-e-sogni-ci-credo',
+    title: 'Ceneri e sogni, ci credo',
+    originalTitle: 'Ashes and Dreams - I Believe (main vocal)',
+    artist: 'DustyZonda',
+    group: 'Motivazionale',
+    mood: 'Motivazionale, spinta in avanti',
+    genre: '',
+    src: 'assets/music/ceneri-e-sogni-ci-credo.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/DustyZonda/64438',
+    attribution: 'DustyZonda (ccmixter.org)'
+  },
+  {
+    id: 'i-giochi',
+    title: 'I giochi',
+    originalTitle: 'The Games',
+    artist: 'Eric Matyas',
+    group: 'Motivazionale',
+    mood: 'Motivazionale, spinta in avanti',
+    genre: '',
+    src: 'assets/music/i-giochi.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'in-volo',
+    title: 'In volo',
+    originalTitle: 'Soar',
+    artist: 'Scott Buckley',
+    group: 'Motivazionale',
+    mood: 'Motivazionale, spinta in avanti, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/in-volo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'inseguendo-la-luce',
+    title: 'Inseguendo la luce',
+    originalTitle: 'Chasing Daylight',
+    artist: 'Scott Buckley',
+    group: 'Motivazionale',
+    mood: 'Motivazionale, spinta in avanti, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/inseguendo-la-luce.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'la-scalata',
+    title: 'La scalata',
+    originalTitle: 'The Climb',
+    artist: 'Scott Buckley',
+    group: 'Motivazionale',
+    mood: 'Motivazionale, spinta in avanti, orchestrale',
+    genre: 'orchestrale',
+    src: 'assets/music/la-scalata.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Scott Buckley (sito ufficiale)',
+    sourceUrl: 'https://www.scottbuckley.com.au/library/licensing/',
+    attribution: 'Scott Buckley (scottbuckley.com.au)'
+  },
+  {
+    id: 'moto-perpetuo',
+    title: 'Moto perpetuo',
+    originalTitle: 'Perpetual Motion',
+    artist: 'Donnie Ozone',
+    group: 'Motivazionale',
+    mood: 'Motivazionale, spinta in avanti',
+    genre: '',
+    src: 'assets/music/moto-perpetuo.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/donnieozone/42632',
+    attribution: 'Donnie Ozone (ccmixter.org)'
+  },
+  {
+    id: 'si-prende-quota',
+    title: 'Si prende quota',
+    originalTitle: 'Reaching Altitude',
+    artist: 'Eric Matyas',
+    group: 'Motivazionale',
+    mood: 'Motivazionale, spinta in avanti',
+    genre: '',
+    src: 'assets/music/si-prende-quota.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'voglia-di-liberta',
+    title: 'Voglia di libertà',
+    originalTitle: 'Longing for Freedom',
+    artist: 'phasenwandler',
+    group: 'Motivazionale',
+    mood: 'Motivazionale, spinta in avanti, pianoforte',
+    genre: 'pianoforte',
+    src: 'assets/music/voglia-di-liberta.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/phasenwandler/35389',
+    attribution: 'phasenwandler (ccmixter.org)'
   },
   {
     id: 'scimmie-giranti',
     title: 'Scimmie giranti',
     originalTitle: 'Monkeys Spinning Monkeys',
+    artist: 'Kevin MacLeod',
     group: 'Bambini e giocosa',
     mood: 'Buffa, luminosa e rimbalzante',
     src: 'assets/music/scimmie-giranti.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'papera-soffice',
     title: 'Papera soffice',
     originalTitle: 'Fluffing a Duck',
+    artist: 'Kevin MacLeod',
     group: 'Bambini e giocosa',
     mood: 'Buffa e luminosa',
     src: 'assets/music/papera-soffice.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'corri-e-ridi',
     title: 'Corri e ridi',
     originalTitle: 'Run Amok',
+    artist: 'Kevin MacLeod',
     group: 'Bambini e giocosa',
     mood: 'Scatenata e buffa',
     src: 'assets/music/corri-e-ridi.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'il-costruttore',
     title: 'Il costruttore',
     originalTitle: 'The Builder',
+    artist: 'Kevin MacLeod',
     group: 'Bambini e giocosa',
     mood: 'Buffa e rimbalzante',
     src: 'assets/music/il-costruttore.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'marcia-del-bombo',
     title: 'Marcia del bombo',
     originalTitle: 'Bumbly March',
+    artist: 'Kevin MacLeod',
     group: 'Bambini e giocosa',
     mood: 'Marcia buffa',
     src: 'assets/music/marcia-del-bombo.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
   },
   {
     id: 'valzer-dell-orsetto',
     title: 'Valzer dell’orsetto',
     originalTitle: 'Teddy Bear Waltz',
+    artist: 'Kevin MacLeod',
     group: 'Bambini e giocosa',
     mood: 'Valzer dolce e luminoso',
     src: 'assets/music/valzer-dell-orsetto.mp3',
     durationSec: 24,
     license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Incompetech',
+    sourceUrl: 'https://incompetech.com/',
     attribution: 'Kevin MacLeod (incompetech.com)'
+  },
+  {
+    id: 'blues-della-buonanotte',
+    title: 'Blues della buonanotte',
+    originalTitle: 'Bedtime Blues',
+    artist: 'Down With Ben',
+    group: 'Bambini e giocosa',
+    mood: 'Giocosa, per i più piccoli, jazz',
+    genre: 'jazz',
+    src: 'assets/music/blues-della-buonanotte.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/3.0/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/cuajitoben/29148',
+    attribution: 'Down With Ben (ccmixter.org)'
+  },
+  {
+    id: 'dj-solitario',
+    title: 'DJ solitario',
+    originalTitle: 'Lonely DJ',
+    artist: 'Acradian Burn',
+    group: 'Bambini e giocosa',
+    mood: 'Giocosa, per i più piccoli, dance',
+    genre: 'dance',
+    src: 'assets/music/dj-solitario.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'http://creativecommons.org/licenses/by/2.5/',
+    source: 'ccMixter',
+    sourceUrl: 'https://ccmixter.org/files/tachyon869/7748',
+    attribution: 'Acradian Burn (ccmixter.org)'
+  },
+  {
+    id: 'il-furto-dei-biscotti',
+    title: 'Il furto dei biscotti',
+    originalTitle: 'Another Cookie Heist',
+    artist: 'Eric Matyas',
+    group: 'Bambini e giocosa',
+    mood: 'Giocosa, per i più piccoli',
+    genre: '',
+    src: 'assets/music/il-furto-dei-biscotti.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'il-gatto-furtivo',
+    title: 'Il gatto furtivo',
+    originalTitle: 'Sneaky Cat',
+    artist: 'Eric Matyas',
+    group: 'Bambini e giocosa',
+    mood: 'Giocosa, per i più piccoli',
+    genre: '',
+    src: 'assets/music/il-gatto-furtivo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'la-banda-delle-scimmie',
+    title: 'La banda delle scimmie',
+    originalTitle: 'Monkey Island Band',
+    artist: 'Eric Matyas',
+    group: 'Bambini e giocosa',
+    mood: 'Giocosa, per i più piccoli',
+    genre: '',
+    src: 'assets/music/la-banda-delle-scimmie.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'la-marcia-a-8-bit',
+    title: 'La marcia a 8 bit',
+    originalTitle: 'The 8-Bit March',
+    artist: 'Eric Matyas',
+    group: 'Bambini e giocosa',
+    mood: 'Giocosa, per i più piccoli',
+    genre: '',
+    src: 'assets/music/la-marcia-a-8-bit.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Soundimage.org',
+    sourceUrl: 'https://soundimage.org/',
+    attribution: 'Eric Matyas (soundimage.org)'
+  },
+  {
+    id: 'acque-che-scorrono',
+    title: 'Acque che scorrono',
+    originalTitle: 'Running Waters',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Calma',
+    mood: 'Il suo brano firma: chitarra acustica fluida e serena',
+    genre: 'acustica',
+    src: 'assets/music/acque-che-scorrono.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'addio-alla-primavera',
+    title: 'Addio alla primavera',
+    originalTitle: 'Goodbye to Spring',
+    artist: 'Josh Woodward',
+    group: 'Calma',
+    mood: 'Delicata e primaverile',
+    genre: 'folk',
+    src: 'assets/music/addio-alla-primavera.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/GoodbyeToSpring',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'aria-sulla-quarta-corda',
+    title: 'Aria sulla quarta corda',
+    originalTitle: 'Suite n. 3 — Air',
+    artist: 'Johann Sebastian Bach',
+    group: 'Calma',
+    mood: 'La melodia più serena di Bach',
+    genre: 'classica',
+    src: 'assets/music/aria-sulla-quarta-corda.mp3',
+    durationSec: 24,
+    year: 1730,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Air_(Bach).ogg',
+    attribution: 'Johann Sebastian Bach (Wikimedia Commons)'
+  },
+  {
+    id: 'chiaro-di-luna-claude-debussy',
+    title: 'Chiaro di luna',
+    originalTitle: 'Clair de lune',
+    artist: 'Claude Debussy — United States Air Force Band of Flight (arr. ottoni)',
+    group: 'Calma',
+    mood: 'Il chiaro di luna di Debussy, in versione per ottoni',
+    genre: 'classica',
+    src: 'assets/music/chiaro-di-luna-claude-debussy.mp3',
+    durationSec: 24,
+    year: 1905,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Clair_de_Lune_-_Wright_Brass_-_United_States_Air_Force_Band_of_Flight.mp3',
+    attribution: 'Claude Debussy — United States Air Force Band of Flight (arr. ottoni) (Wikimedia Commons)'
+  },
+  {
+    id: 'dove-sono-in-alto',
+    title: 'Dove sono in alto',
+    originalTitle: 'Where I\'m High',
+    artist: 'Loyalty Freak Music',
+    group: 'Calma',
+    mood: 'Lo-fi rilassato e vaporoso',
+    genre: 'lofi',
+    src: 'assets/music/dove-sono-in-alto.mp3',
+    durationSec: 24,
+    year: 2023,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/loyalty-freak-music-chill-for-real',
+    attribution: 'Loyalty Freak Music (Internet Archive)'
+  },
+  {
+    id: 'lascio-andare',
+    title: 'Lascio andare',
+    originalTitle: 'I\'m Letting Go',
+    artist: 'Josh Woodward',
+    group: 'Calma',
+    mood: 'Acustica e riflessiva',
+    genre: 'acustica',
+    src: 'assets/music/lascio-andare.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/ImLettingGo',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'le-stelle-sono-piu-vicine-di-te',
+    title: 'Le stelle sono più vicine di te',
+    originalTitle: 'The Stars Are Closer Than You',
+    artist: 'Chris Zabriskie',
+    group: 'Calma',
+    mood: 'Spaziale e contemplativa',
+    genre: 'ambient',
+    src: 'assets/music/le-stelle-sono-piu-vicine-di-te.mp3',
+    durationSec: 24,
+    year: 2006,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/cz-blackhole',
+    attribution: 'Chris Zabriskie (Internet Archive)'
+  },
+  {
+    id: 'meditazione-sul-fiume',
+    title: 'Meditazione sul fiume',
+    originalTitle: 'River Meditation',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Calma',
+    mood: 'Ambient meditativo e naturale',
+    genre: 'ambient',
+    src: 'assets/music/meditazione-sul-fiume.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'tutto-e-in-prestito',
+    title: 'Tutto è in prestito',
+    originalTitle: 'Everything Is Borrowed',
+    artist: 'Josh Woodward',
+    group: 'Calma',
+    mood: 'Riflessiva e morbida',
+    genre: 'pop',
+    src: 'assets/music/tutto-e-in-prestito.mp3',
+    durationSec: 24,
+    year: 2020,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/EverythingisBorrowed',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'un-altra-versione-di-te',
+    title: 'Un\'altra versione di te',
+    originalTitle: 'Another Version of You',
+    artist: 'Chris Zabriskie',
+    group: 'Calma',
+    mood: 'Morbida e sognante',
+    genre: 'ambient',
+    src: 'assets/music/un-altra-versione-di-te.mp3',
+    durationSec: 24,
+    year: 2015,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/ChrisZabriskieThoughtless',
+    attribution: 'Chris Zabriskie (Internet Archive)'
+  },
+  {
+    id: 'amazing-grace',
+    title: 'Amazing Grace',
+    originalTitle: 'Amazing Grace',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Concentrazione',
+    mood: 'La melodia tradizionale più famosa del mondo, in versione acustica',
+    genre: 'tradizionale',
+    src: 'assets/music/amazing-grace.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'bolero',
+    title: 'Boléro',
+    originalTitle: 'Boléro',
+    artist: 'Maurice Ravel — Orchestre National de l’ORTF, dir. Georges Tzipine (1965)',
+    group: 'Concentrazione',
+    mood: 'Un’unica melodia che cresce per un quarto d’ora',
+    genre: 'classica',
+    src: 'assets/music/bolero.mp3',
+    durationSec: 24,
+    year: 1928,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Bolero-Maurice_Ravel-ORTF_National_Orchestra-Georges_Tzipine-23_March_1965.ogg',
+    attribution: 'Maurice Ravel — Orchestre National de l’ORTF, dir. Georges Tzipine (1965) (Wikimedia Commons)'
+  },
+  {
+    id: 'epilogo',
+    title: 'Epilogo',
+    originalTitle: 'Denouement',
+    artist: 'Kai Engel',
+    group: 'Concentrazione',
+    mood: 'Cinematica e conclusiva',
+    genre: 'cinematica',
+    src: 'assets/music/epilogo.mp3',
+    durationSec: 24,
+    year: 2017,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/KaiEngelTheRun',
+    attribution: 'Kai Engel (Internet Archive)'
+  },
+  {
+    id: 'la-primavera',
+    title: 'La Primavera',
+    originalTitle: 'Le quattro stagioni — La Primavera, I. Allegro',
+    artist: 'Antonio Vivaldi — The Modena Chamber Orchestra',
+    group: 'Concentrazione',
+    mood: 'L’allegro che annuncia la primavera',
+    genre: 'classica',
+    src: 'assets/music/la-primavera.mp3',
+    durationSec: 24,
+    year: 1725,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:The_Modena_Chamber_Orchestra_-_Vivaldi\'s_Spring,_RV_269_-_I._Allegro.ogg',
+    attribution: 'Antonio Vivaldi — The Modena Chamber Orchestra (Wikimedia Commons)'
+  },
+  {
+    id: 'opus-one',
+    title: 'Opus One',
+    originalTitle: 'Opus One',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Concentrazione',
+    mood: 'Cinematica e solenne',
+    genre: 'cinematica',
+    src: 'assets/music/opus-one.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'per-elisa',
+    title: 'Per Elisa',
+    originalTitle: 'Für Elise',
+    artist: 'Ludwig van Beethoven',
+    group: 'Concentrazione',
+    mood: 'Il pianoforte più famoso del mondo',
+    genre: 'classica',
+    src: 'assets/music/per-elisa.mp3',
+    durationSec: 24,
+    year: 1810,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:FurElise.ogg',
+    attribution: 'Ludwig van Beethoven (Wikimedia Commons)'
+  },
+  {
+    id: 'problemi-che-non-sono-miei',
+    title: 'Problemi che non sono miei',
+    originalTitle: 'Everybody\'s Got Problems That Aren\'t Mine',
+    artist: 'Chris Zabriskie',
+    group: 'Concentrazione',
+    mood: 'Ambient scuro e meditativo',
+    genre: 'ambient',
+    src: 'assets/music/problemi-che-non-sono-miei.mp3',
+    durationSec: 24,
+    year: 2015,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/ChrisZabriskieThoughtless',
+    attribution: 'Chris Zabriskie (Internet Archive)'
+  },
+  {
+    id: 'vedo-le-foglie-non-i-rami',
+    title: 'Vedo le foglie, non i rami',
+    originalTitle: 'I Don\'t See the Branches, I See the Leaves',
+    artist: 'Chris Zabriskie',
+    group: 'Concentrazione',
+    mood: 'Ambient per pianoforte, lungo e immersivo',
+    genre: 'ambient',
+    src: 'assets/music/vedo-le-foglie-non-i-rami.mp3',
+    durationSec: 24,
+    year: 2015,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/ChrisZabriskieDirectToVideo',
+    attribution: 'Chris Zabriskie (Internet Archive)'
+  },
+  {
+    id: 'circuito-del-boss',
+    title: 'Circuito del boss',
+    originalTitle: 'Boss Fight Circuit',
+    artist: 'Komiku',
+    group: 'Energia',
+    mood: 'Scontro col boss in pista',
+    genre: 'chiptune',
+    src: 'assets/music/circuito-del-boss.mp3',
+    durationSec: 24,
+    year: 2021,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/komiku-incredible-kart-game',
+    attribution: 'Komiku (Internet Archive)'
+  },
+  {
+    id: 'circuito-punk-rock',
+    title: 'Circuito punk rock',
+    originalTitle: 'Punk Rock Circuit',
+    artist: 'Komiku',
+    group: 'Energia',
+    mood: 'Punk rock in versione kart',
+    genre: 'punk chiptune',
+    src: 'assets/music/circuito-punk-rock.mp3',
+    durationSec: 24,
+    year: 2021,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/komiku-incredible-kart-game',
+    attribution: 'Komiku (Internet Archive)'
+  },
+  {
+    id: 'colla-pazza',
+    title: 'Colla pazza',
+    originalTitle: 'Crazy Glue',
+    artist: 'Josh Woodward',
+    group: 'Energia',
+    mood: 'Energica e orecchiabile, pop rock cantato',
+    genre: 'pop rock',
+    src: 'assets/music/colla-pazza.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/CrazyGlue',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'corri-arriva-il-boss',
+    title: 'Corri, arriva il boss',
+    originalTitle: 'Run! That Boss Was a Bearing Wall',
+    artist: 'Komiku',
+    group: 'Energia',
+    mood: 'Corsa chiptune a perdifiato',
+    genre: 'chiptune',
+    src: 'assets/music/corri-arriva-il-boss.mp3',
+    durationSec: 24,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/Komiku-Its_Time_For_Adventure_Vol4',
+    attribution: 'Komiku (Internet Archive)'
+  },
+  {
+    id: 'guglielmo-tell-finale',
+    title: 'Guglielmo Tell — Finale',
+    originalTitle: 'William Tell Overture',
+    artist: 'Gioachino Rossini (banda militare USA)',
+    group: 'Energia',
+    mood: 'Il galoppo finale più famoso del mondo',
+    genre: 'classica',
+    src: 'assets/music/guglielmo-tell-finale.mp3',
+    durationSec: 24,
+    year: 1829,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Gioachino_Rossini,_William_Tell_Overture_(military_band_version,_2000).ogg',
+    attribution: 'Gioachino Rossini (banda militare USA) (Wikimedia Commons)'
+  },
+  {
+    id: 'scuoti-il-tuo-mondo',
+    title: 'Scuoti il tuo mondo',
+    originalTitle: 'Rock Your World',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Energia',
+    mood: 'Rock strumentale diretto e grintoso',
+    genre: 'rock',
+    src: 'assets/music/scuoti-il-tuo-mondo.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'sfida-il-mare',
+    title: 'Sfida il mare',
+    originalTitle: 'Fight the Sea',
+    artist: 'Josh Woodward',
+    group: 'Energia',
+    mood: 'Rock energico e salmastro',
+    genre: 'rock',
+    src: 'assets/music/sfida-il-mare.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/FighttheSea',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'canzone-del-toreador',
+    title: 'Canzone del toreador',
+    originalTitle: 'Carmen — Toreador Song',
+    artist: 'Georges Bizet (Musopen)',
+    group: 'Epica e industriale',
+    mood: '«Toréador, en garde!»: l’aria più famosa della Carmen',
+    genre: 'classica',
+    src: 'assets/music/canzone-del-toreador.mp3',
+    durationSec: 24,
+    year: 1875,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Bizet_-_Carmen_-_Toreador_Song_(French,_Musopen).ogg',
+    attribution: 'Georges Bizet (Musopen) (Wikimedia Commons)'
+  },
+  {
+    id: 'cavalcata-delle-valchirie',
+    title: 'Cavalcata delle Valchirie',
+    originalTitle: 'Die Walküre — Ride of the Valkyries',
+    artist: 'Richard Wagner',
+    group: 'Epica e industriale',
+    mood: 'La cavalcata musicale più celebre',
+    genre: 'classica',
+    src: 'assets/music/cavalcata-delle-valchirie.mp3',
+    durationSec: 24,
+    year: 1870,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Richard_Wagner_-_Ride_of_the_Valkyries.ogg',
+    attribution: 'Richard Wagner (Wikimedia Commons)'
+  },
+  {
+    id: 'hallelujah',
+    title: 'Hallelujah',
+    originalTitle: 'Messiah — Hallelujah',
+    artist: 'Georg Friedrich Händel — London Symphony Orchestra, dir. Hermann Scherchen',
+    group: 'Epica e industriale',
+    mood: 'Il coro più trionfale della storia',
+    genre: 'classica',
+    src: 'assets/music/hallelujah.mp3',
+    durationSec: 24,
+    year: 1741,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Handel_-_Messiah,_Part_2_(Scherchen)_-_45._Hallelujah.ogg',
+    attribution: 'Georg Friedrich Händel — London Symphony Orchestra, dir. Hermann Scherchen (Wikimedia Commons)'
+  },
+  {
+    id: 'il-cercatore',
+    title: 'Il cercatore',
+    originalTitle: 'Seeker',
+    artist: 'Kai Engel',
+    group: 'Epica e industriale',
+    mood: 'Cinematica, in cerca di qualcosa',
+    genre: 'cinematica',
+    src: 'assets/music/il-cercatore.mp3',
+    durationSec: 24,
+    year: 2017,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/KaiEngelTheRun',
+    attribution: 'Kai Engel (Internet Archive)'
+  },
+  {
+    id: 'il-ritorno',
+    title: 'Il ritorno',
+    originalTitle: 'The Return',
+    artist: 'Alexander Nakarada',
+    group: 'Epica e industriale',
+    mood: 'Epica celtica da avventura fantasy',
+    genre: 'celtica',
+    src: 'assets/music/il-ritorno.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/alexandernakaradathereturn',
+    attribution: 'Alexander Nakarada (Internet Archive)'
+  },
+  {
+    id: 'inno-alla-gioia',
+    title: 'Inno alla gioia',
+    originalTitle: 'Ode to Joy (Sinfonia n. 9)',
+    artist: 'Ludwig van Beethoven — United States Navy Band',
+    group: 'Epica e industriale',
+    mood: 'L’inno d’Europa, dalla Nona Sinfonia',
+    genre: 'classica',
+    src: 'assets/music/inno-alla-gioia.mp3',
+    durationSec: 24,
+    year: 1824,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Anthem_of_Europe_(US_Navy_instrumental_short_version).ogg',
+    attribution: 'Ludwig van Beethoven — United States Navy Band (Wikimedia Commons)'
+  },
+  {
+    id: 'la-corsa',
+    title: 'La corsa',
+    originalTitle: 'Run',
+    artist: 'Kai Engel',
+    group: 'Epica e industriale',
+    mood: 'Cinematica e incalzante',
+    genre: 'cinematica',
+    src: 'assets/music/la-corsa.mp3',
+    durationSec: 24,
+    year: 2017,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/KaiEngelTheRun',
+    attribution: 'Kai Engel (Internet Archive)'
+  },
+  {
+    id: 'la-minaccia-finale',
+    title: 'La minaccia finale',
+    originalTitle: 'The Ultimate Threat',
+    artist: 'Komiku',
+    group: 'Epica e industriale',
+    mood: 'Minaccia finale da boss di fine livello',
+    genre: 'chiptune',
+    src: 'assets/music/la-minaccia-finale.mp3',
+    durationSec: 24,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/Komiku-Its_Time_For_Adventure_Vol4',
+    attribution: 'Komiku (Internet Archive)'
+  },
+  {
+    id: 'nell-antro-del-re-della-montagna',
+    title: 'Nell’antro del re della montagna',
+    originalTitle: 'Peer Gynt — In the Hall of the Mountain King',
+    artist: 'Edvard Grieg (Musopen Symphony)',
+    group: 'Epica e industriale',
+    mood: 'La marcia dei troll, sempre più forte',
+    genre: 'classica',
+    src: 'assets/music/nell-antro-del-re-della-montagna.mp3',
+    durationSec: 24,
+    year: 1875,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Grieg_-_Peer_Gynt_Suite_No._1,_Op._46_-_IV._In_the_Hall_of_the_Mountain_King_(Musopen_Symphony).flac',
+    attribution: 'Edvard Grieg (Musopen Symphony) (Wikimedia Commons)'
+  },
+  {
+    id: 'pompei',
+    title: 'Pompei',
+    originalTitle: 'Pompeii',
+    artist: 'Josh Woodward',
+    group: 'Epica e industriale',
+    mood: 'Rock drammatico ed epico',
+    genre: 'rock',
+    src: 'assets/music/pompei.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/Pompeii',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'codice-morto',
+    title: 'Codice morto',
+    originalTitle: 'Dead Code',
+    artist: 'Josh Woodward',
+    group: 'Elettronica',
+    mood: 'Elettronica scura e pulsante',
+    genre: 'elettronica dark',
+    src: 'assets/music/codice-morto.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/DeadCode',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'colonia-spaziale-dance',
+    title: 'Colonia spaziale dance',
+    originalTitle: 'Chilling in Space Colony 1 (Electro) [The Dance Remix]',
+    artist: 'TeknoAXE',
+    group: 'Elettronica',
+    mood: 'Electro dance spaziale',
+    genre: 'electro',
+    src: 'assets/music/colonia-spaziale-dance.mp3',
+    durationSec: 24,
+    year: 2013,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/gs_teknoaxe-the-edm-master-list',
+    attribution: 'TeknoAXE (teknoaxe.com)'
+  },
+  {
+    id: 'direct-to-video',
+    title: 'Direct to Video',
+    originalTitle: 'Direct to Video',
+    artist: 'Chris Zabriskie',
+    group: 'Elettronica',
+    mood: 'Sintetizzatori ipnotici e cinematografici',
+    genre: 'elettronica',
+    src: 'assets/music/direct-to-video.mp3',
+    durationSec: 24,
+    year: 2015,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/ChrisZabriskieDirectToVideo',
+    attribution: 'Chris Zabriskie (Internet Archive)'
+  },
+  {
+    id: 'il-mio-umore-di-sempre',
+    title: 'Il mio umore di sempre',
+    originalTitle: 'My Always Mood',
+    artist: 'Broke For Free',
+    group: 'Elettronica',
+    mood: 'Elettronica morbida e ipnotica',
+    genre: 'elettronica chill',
+    src: 'assets/music/il-mio-umore-di-sempre.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/DirectionlessEP',
+    attribution: 'Broke For Free (Internet Archive)'
+  },
+  {
+    id: 'senti-questa',
+    title: 'Senti questa',
+    originalTitle: 'Check This Out (House)',
+    artist: 'TeknoAXE',
+    group: 'Elettronica',
+    mood: 'House ballabile e pulita',
+    genre: 'house',
+    src: 'assets/music/senti-questa.mp3',
+    durationSec: 24,
+    year: 2013,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/gs_teknoaxe-the-edm-master-list',
+    attribution: 'TeknoAXE (teknoaxe.com)'
+  },
+  {
+    id: 'sistemi-attivati',
+    title: 'Sistemi attivati',
+    originalTitle: 'All Systems Activated (Dubstep)',
+    artist: 'TeknoAXE',
+    group: 'Elettronica',
+    mood: 'Dubstep potente da trailer',
+    genre: 'dubstep',
+    src: 'assets/music/sistemi-attivati.mp3',
+    durationSec: 24,
+    year: 2013,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/gs_teknoaxe-the-edm-master-list',
+    attribution: 'TeknoAXE (teknoaxe.com)'
+  },
+  {
+    id: 'chitarra-acustica',
+    title: 'Chitarra acustica',
+    originalTitle: 'Acoustic Guitar 1',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Acustica',
+    mood: 'Solo chitarra acustica, calda e pulita',
+    genre: 'acustica',
+    src: 'assets/music/chitarra-acustica.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'combattero-per-il-tuo-onore',
+    title: 'Combatterò per il tuo onore',
+    originalTitle: 'I Am a Man Who Will Fight for Your Honor',
+    artist: 'Chris Zabriskie',
+    group: 'Acustica',
+    mood: 'Il suo brano più celebre: pianoforte e chitarra da colonna sonora',
+    genre: 'acustica',
+    src: 'assets/music/combattero-per-il-tuo-onore.mp3',
+    durationSec: 24,
+    year: 2009,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/ChrisZabriskieIAmAManWhoWillFightForYourHonor',
+    attribution: 'Chris Zabriskie (Internet Archive)'
+  },
+  {
+    id: 'greensleeves',
+    title: 'Greensleeves',
+    originalTitle: 'Greensleeves',
+    artist: 'Tradizionale inglese — Howie Mitchell & Charlotte Williams',
+    group: 'Acustica',
+    mood: 'La melodia inglese del Cinquecento',
+    genre: 'tradizionale',
+    src: 'assets/music/greensleeves.mp3',
+    durationSec: 24,
+    year: 1580,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Howie_Mitchell_Charlotte_Williams_-_01_-_Greensleeves.ogg',
+    attribution: 'Tradizionale inglese — Howie Mitchell & Charlotte Williams (Wikimedia Commons)'
+  },
+  {
+    id: 'il-vagabondo',
+    title: 'Il vagabondo',
+    originalTitle: 'The Vagabond',
+    artist: 'Josh Woodward',
+    group: 'Acustica',
+    mood: 'Folk narrativo e polveroso',
+    genre: 'folk',
+    src: 'assets/music/il-vagabondo.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/TheVagabond',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'ballo-country',
+    title: 'Ballo country',
+    originalTitle: 'Hoedown',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Festa',
+    mood: 'Country da fienile, violino e banjo',
+    genre: 'country',
+    src: 'assets/music/ballo-country.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'can-can',
+    title: 'Can-can',
+    originalTitle: 'Orfeo all’inferno — Galop infernal (Can-can)',
+    artist: 'Jacques Offenbach (Musopen)',
+    group: 'Festa',
+    mood: 'Il ballo più scatenato dell’Ottocento',
+    genre: 'classica',
+    src: 'assets/music/can-can.mp3',
+    durationSec: 24,
+    year: 1858,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Offenbach_-_Orpheus_in_the_Underworld_-_Overture,_Can_Can_section.ogg',
+    attribution: 'Jacques Offenbach (Musopen) (Wikimedia Commons)'
+  },
+  {
+    id: 'febbre-da-pattini',
+    title: 'Febbre da pattini',
+    originalTitle: 'Roller Fever',
+    artist: 'Loyalty Freak Music',
+    group: 'Festa',
+    mood: 'Disco-funk da pista di pattinaggio',
+    genre: 'disco funk',
+    src: 'assets/music/febbre-da-pattini.mp3',
+    durationSec: 24,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/LoyaltyFreakMusic-ROLLERDISCODANCEDANCE',
+    attribution: 'Loyalty Freak Music (Internet Archive)'
+  },
+  {
+    id: 'funky-junky',
+    title: 'Funky Junky',
+    originalTitle: 'Funky Junky',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Festa',
+    mood: 'Funk strumentale tutto groove',
+    genre: 'funk',
+    src: 'assets/music/funky-junky.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'grande-palla-da-discoteca',
+    title: 'Grande palla da discoteca',
+    originalTitle: 'Big Disco Ball',
+    artist: 'Josh Woodward',
+    group: 'Festa',
+    mood: 'Disco-funk anni Settanta, tutta da ballare',
+    genre: 'disco funk',
+    src: 'assets/music/grande-palla-da-discoteca.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/BigDiscoBall',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'marcia-nuziale',
+    title: 'Marcia nuziale',
+    originalTitle: 'A Midsummer Night’s Dream — Wedding March',
+    artist: 'Felix Mendelssohn (European Archive)',
+    group: 'Festa',
+    mood: 'La marcia di tutti i matrimoni',
+    genre: 'classica',
+    src: 'assets/music/marcia-nuziale.mp3',
+    durationSec: 24,
+    year: 1842,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:A_Midsummer_Night\'s_Dream_Op._61_Wedding_March_(Mendelssohn)_European_Archive.ogg',
+    attribution: 'Felix Mendelssohn (European Archive) (Wikimedia Commons)'
+  },
+  {
+    id: 'non-fermo-i-piedi',
+    title: 'Non fermo i piedi',
+    originalTitle: 'Can\'t Stop My Feet !',
+    artist: 'Loyalty Freak Music',
+    group: 'Festa',
+    mood: 'Groove disco che non si ferma',
+    genre: 'disco',
+    src: 'assets/music/non-fermo-i-piedi.mp3',
+    durationSec: 24,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/LoyaltyFreakMusic-ROLLERDISCODANCEDANCE',
+    attribution: 'Loyalty Freak Music (Internet Archive)'
+  },
+  {
+    id: 'sono-in-fiamme',
+    title: 'Sono in fiamme',
+    originalTitle: 'I\'m on Fire',
+    artist: 'Loyalty Freak Music',
+    group: 'Festa',
+    mood: 'Disco travolgente e festosa',
+    genre: 'disco',
+    src: 'assets/music/sono-in-fiamme.mp3',
+    durationSec: 24,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/LoyaltyFreakMusic-ROLLERDISCODANCEDANCE',
+    attribution: 'Loyalty Freak Music (Internet Archive)'
+  },
+  {
+    id: 'valzer-delle-candele',
+    title: 'Valzer delle candele',
+    originalTitle: 'Auld Lang Syne',
+    artist: 'Tradizionale scozzese — United States Marine Band',
+    group: 'Festa',
+    mood: 'La canzone di Capodanno in tutto il mondo',
+    genre: 'tradizionale',
+    src: 'assets/music/valzer-delle-candele.mp3',
+    durationSec: 24,
+    year: 1788,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:"Auld_Lang_Syne"_performed_by_the_United_States_Marine_Band.mp3',
+    attribution: 'Tradizionale scozzese — United States Marine Band (Wikimedia Commons)'
+  },
+  {
+    id: 'volevo-solo-ballare',
+    title: 'Volevo solo ballare',
+    originalTitle: 'I Just Wanted to Dance',
+    artist: 'Josh Woodward',
+    group: 'Festa',
+    mood: 'Dance pop solare e ballabile',
+    genre: 'dance pop',
+    src: 'assets/music/volevo-solo-ballare.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/IJustWantedtoDance',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'when-the-saints',
+    title: 'When the Saints',
+    originalTitle: 'When the Saints Go Marching In',
+    artist: 'Tradizionale — United States Air Force Band of the West',
+    group: 'Festa',
+    mood: 'Lo standard jazz di New Orleans',
+    genre: 'tradizionale',
+    src: 'assets/music/when-the-saints.mp3',
+    durationSec: 24,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:When_the_Saints_Go_Marching_In_-_Gateway_Brass_-_United_States_Air_Force_Band_of_the_West.mp3',
+    attribution: 'Tradizionale — United States Air Force Band of the West (Wikimedia Commons)'
+  },
+  {
+    id: 'grande-blues',
+    title: 'Grande blues',
+    originalTitle: 'Big Blues',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Notte',
+    mood: 'Blues corposo da locale notturno',
+    genre: 'blues',
+    src: 'assets/music/grande-blues.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'gufo-notturno',
+    title: 'Gufo notturno',
+    originalTitle: 'Night Owl',
+    artist: 'Broke For Free',
+    group: 'Notte',
+    mood: 'Il brano CC più usato nei video di tutto il mondo: chill e notturno',
+    genre: 'elettronica chill',
+    src: 'assets/music/gufo-notturno.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/DirectionlessEP',
+    attribution: 'Broke For Free (Internet Archive)'
+  },
+  {
+    id: 'non-chiudere-gli-occhi',
+    title: 'Non chiudere gli occhi',
+    originalTitle: 'Don\'t Close Your Eyes',
+    artist: 'Josh Woodward',
+    group: 'Notte',
+    mood: 'Notturna e sognante',
+    genre: 'pop',
+    src: 'assets/music/non-chiudere-gli-occhi.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/DontCloseYourEyes',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'ricordo-sostituito',
+    title: 'Ricordo sostituito',
+    originalTitle: 'Memory Replaced',
+    artist: 'Josh Woodward',
+    group: 'Notte',
+    mood: 'Elettronica e malinconica',
+    genre: 'pop elettronico',
+    src: 'assets/music/ricordo-sostituito.mp3',
+    durationSec: 24,
+    year: 2013,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/MemoryReplaced',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'ti-riporto-a-casa',
+    title: 'Ti riporto a casa',
+    originalTitle: 'I Will Take You Home',
+    artist: 'Chris Zabriskie',
+    group: 'Notte',
+    mood: 'Notturna e avvolgente',
+    genre: 'ambient',
+    src: 'assets/music/ti-riporto-a-casa.mp3',
+    durationSec: 24,
+    year: 2006,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/cz-blackhole',
+    attribution: 'Chris Zabriskie (Internet Archive)'
+  },
+  {
+    id: 'toccata-e-fuga-in-re-minore',
+    title: 'Toccata e fuga in Re minore',
+    originalTitle: 'Toccata and Fugue in D minor, BWV 565',
+    artist: 'Johann Sebastian Bach — Norbert Schenk (organo)',
+    group: 'Notte',
+    mood: 'L’organo più famoso e tenebroso',
+    genre: 'classica',
+    src: 'assets/music/toccata-e-fuga-in-re-minore.mp3',
+    durationSec: 24,
+    year: 1704,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Bach,_Toccata_und_Fuge_d-moll_BWV_565,_Norbert_Schenk.mp3',
+    attribution: 'Johann Sebastian Bach — Norbert Schenk (organo) (Wikimedia Commons)'
+  },
+  {
+    id: 'caffe',
+    title: 'Caffè',
+    originalTitle: 'Coffee',
+    artist: 'Josh Woodward',
+    group: 'Allegria',
+    mood: 'Allegra e luminosa, folk-pop cantato',
+    genre: 'pop folk',
+    src: 'assets/music/caffe.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/Coffee',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'funiculi-funicula',
+    title: 'Funiculì funiculà',
+    originalTitle: 'Funiculì funiculà',
+    artist: 'Luigi Denza — Francesco Daddi (tenore, 78 giri)',
+    group: 'Allegria',
+    mood: 'La canzone napoletana conosciuta in tutto il mondo',
+    genre: 'tradizionale italiana',
+    src: 'assets/music/funiculi-funicula.mp3',
+    durationSec: 24,
+    year: 1880,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Funiculì_Funiculà_Daddi_3569e.ogg',
+    attribution: 'Luigi Denza — Francesco Daddi (tenore, 78 giri) (Wikimedia Commons)'
+  },
+  {
+    id: 'giorno-pigro',
+    title: 'Giorno pigro',
+    originalTitle: 'Lazy Day',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Allegria',
+    mood: 'Spensierata e assolata',
+    genre: 'country pop',
+    src: 'assets/music/giorno-pigro.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'kalinka',
+    title: 'Kalinka',
+    originalTitle: 'Kalinka',
+    artist: 'Tradizionale russa',
+    group: 'Allegria',
+    mood: 'La canzone russa più famosa del mondo',
+    genre: 'tradizionale',
+    src: 'assets/music/kalinka.mp3',
+    durationSec: 24,
+    year: 1860,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Kalinka.ogg',
+    attribution: 'Tradizionale russa (Wikimedia Commons)'
+  },
+  {
+    id: 'modalita-aereo',
+    title: 'Modalità aereo',
+    originalTitle: 'Airplane Mode',
+    artist: 'Josh Woodward',
+    group: 'Allegria',
+    mood: 'Pop ironico e contemporaneo',
+    genre: 'pop',
+    src: 'assets/music/modalita-aereo.mp3',
+    durationSec: 24,
+    year: 2014,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/AirplaneMode',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'sadie-felice',
+    title: 'Sadie felice',
+    originalTitle: 'Happy Sadie',
+    artist: 'Loyalty Freak Music',
+    group: 'Allegria',
+    mood: 'Lo-fi allegro e morbido',
+    genre: 'lofi',
+    src: 'assets/music/sadie-felice.mp3',
+    durationSec: 24,
+    year: 2023,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/loyalty-freak-music-chill-for-real',
+    attribution: 'Loyalty Freak Music (Internet Archive)'
+  },
+  {
+    id: 'schermata-iniziale',
+    title: 'Schermata iniziale',
+    originalTitle: 'Title Screen !',
+    artist: 'Komiku',
+    group: 'Allegria',
+    mood: 'Tema da schermata iniziale, allegro e orecchiabile',
+    genre: 'chiptune',
+    src: 'assets/music/schermata-iniziale.mp3',
+    durationSec: 24,
+    year: 2021,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/komiku-incredible-kart-game',
+    attribution: 'Komiku (Internet Archive)'
+  },
+  {
+    id: 'alba-dorata',
+    title: 'Alba dorata',
+    originalTitle: 'Golden Sunrise',
+    artist: 'Josh Woodward',
+    group: 'Positiva',
+    mood: 'Luminosa come un’alba',
+    genre: 'pop',
+    src: 'assets/music/alba-dorata.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/GoldenSunrise',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'cerchi',
+    title: 'Cerchi',
+    originalTitle: 'Circles',
+    artist: 'Josh Woodward',
+    group: 'Positiva',
+    mood: 'Pop moderno e scorrevole',
+    genre: 'pop',
+    src: 'assets/music/cerchi.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/Circles',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'lascialo-entrare',
+    title: 'Lascialo entrare',
+    originalTitle: 'Let It In',
+    artist: 'Josh Woodward',
+    group: 'Positiva',
+    mood: 'Positiva e trascinante, pop rock cantato',
+    genre: 'pop rock',
+    src: 'assets/music/lascialo-entrare.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/LetItIn',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'sulla-stessa-barca',
+    title: 'Sulla stessa barca',
+    originalTitle: 'Same Boat',
+    artist: 'Josh Woodward',
+    group: 'Positiva',
+    mood: 'Pop luminoso e solidale',
+    genre: 'pop',
+    src: 'assets/music/sulla-stessa-barca.mp3',
+    durationSec: 24,
+    year: 2020,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/SameBoat',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'uccello-del-giorno',
+    title: 'Uccello del giorno',
+    originalTitle: 'Day Bird',
+    artist: 'Broke For Free',
+    group: 'Positiva',
+    mood: 'Chill luminoso e positivo',
+    genre: 'elettronica chill',
+    src: 'assets/music/uccello-del-giorno.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/DirectionlessEP',
+    attribution: 'Broke For Free (Internet Archive)'
+  },
+  {
+    id: 'viaggia-leggero',
+    title: 'Viaggia leggero',
+    originalTitle: 'Travel Light',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Positiva',
+    mood: 'Folk da viaggio, leggero e positivo',
+    genre: 'country folk',
+    src: 'assets/music/viaggia-leggero.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'canone-di-pachelbel',
+    title: 'Canone di Pachelbel',
+    originalTitle: 'Canon in D major',
+    artist: 'Johann Pachelbel',
+    group: 'Romantica',
+    mood: 'Il canone più amato di sempre',
+    genre: 'classica',
+    src: 'assets/music/canone-di-pachelbel.mp3',
+    durationSec: 24,
+    year: 1694,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Johann_Pachelbel_Canon_P_37_1694.mp3',
+    attribution: 'Johann Pachelbel (Wikimedia Commons)'
+  },
+  {
+    id: 'canto-del-cigno',
+    title: 'Canto del cigno',
+    originalTitle: 'Swansong',
+    artist: 'Josh Woodward',
+    group: 'Romantica',
+    mood: 'Ballata intensa e malinconica',
+    genre: 'pop',
+    src: 'assets/music/canto-del-cigno.mp3',
+    durationSec: 24,
+    year: 2009,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/Swansong',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'il-cigno',
+    title: 'Il cigno',
+    originalTitle: 'Le carnaval des animaux — The Swan',
+    artist: 'Camille Saint-Saëns — Alisa Weilerstein (violoncello) e Jason Yoder',
+    group: 'Romantica',
+    mood: 'Il violoncello che scivola sull’acqua',
+    genre: 'classica',
+    src: 'assets/music/il-cigno.mp3',
+    durationSec: 24,
+    year: 1886,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:20091104_Alisa_Weilerstein_and_Jason_Yoder_-_Saint_Saëns\'_The_Swan.ogg',
+    attribution: 'Camille Saint-Saëns — Alisa Weilerstein (violoncello) e Jason Yoder (Wikimedia Commons)'
+  },
+  {
+    id: 'il-lago-dei-cigni',
+    title: 'Il lago dei cigni',
+    originalTitle: 'Swan Lake — Scène',
+    artist: 'Pëtr Il’ič Čajkovskij',
+    group: 'Romantica',
+    mood: 'Il tema del cigno, dal balletto più famoso',
+    genre: 'classica',
+    src: 'assets/music/il-lago-dei-cigni.mp3',
+    durationSec: 24,
+    year: 1876,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Tchaikovsky_Swan_Lake_Op.20_No.10._Scène.ogg',
+    attribution: 'Pëtr Il’ič Čajkovskij (Wikimedia Commons)'
+  },
+  {
+    id: 'le-stelle-si-scontrano',
+    title: 'Le stelle si scontrano',
+    originalTitle: 'Stars Collide',
+    artist: 'Josh Woodward',
+    group: 'Romantica',
+    mood: 'Pop sognante e romantico',
+    genre: 'pop',
+    src: 'assets/music/le-stelle-si-scontrano.mp3',
+    durationSec: 24,
+    year: 2009,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/StarsCollide',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'mille-anni',
+    title: 'Mille anni',
+    originalTitle: 'A Thousand Years',
+    artist: 'Josh Woodward',
+    group: 'Romantica',
+    mood: 'Ballata pop intensa (brano originale dell’artista)',
+    genre: 'pop',
+    src: 'assets/music/mille-anni.mp3',
+    durationSec: 24,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/AThousandYears',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'parole',
+    title: 'Parole',
+    originalTitle: 'Words',
+    artist: 'Jason Shaw (Audionautix)',
+    group: 'Romantica',
+    mood: 'Pianoforte dolce e romantico',
+    genre: 'piano',
+    src: 'assets/music/parole.mp3',
+    durationSec: 24,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Internet Archive — Audionautix Mirror',
+    sourceUrl: 'https://archive.org/details/audionautix-mirror',
+    attribution: 'Jason Shaw (audionautix.com)'
+  },
+  {
+    id: 'santa-lucia',
+    title: 'Santa Lucia',
+    originalTitle: 'Santa Lucia',
+    artist: 'Tradizionale napoletana (Teodoro Cottrau)',
+    group: 'Romantica',
+    mood: 'La barcarola napoletana più amata',
+    genre: 'tradizionale italiana',
+    src: 'assets/music/santa-lucia.mp3',
+    durationSec: 24,
+    year: 1849,
+    license: 'Pubblico dominio',
+    licenseUrl: 'https://commons.wikimedia.org/wiki/Commons:Licensing',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Santa_Lucia_(song).ogg',
+    attribution: 'Tradizionale napoletana (Teodoro Cottrau) (Wikimedia Commons)'
+  },
+  {
+    id: 'impara-a-volare',
+    title: 'Impara a volare',
+    originalTitle: 'Learn to Fly',
+    artist: 'Josh Woodward',
+    group: 'Motivazionale',
+    mood: 'Incoraggiante e in crescita',
+    genre: 'pop rock',
+    src: 'assets/music/impara-a-volare.mp3',
+    durationSec: 24,
+    year: 2008,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    source: 'Josh Woodward (sito ufficiale)',
+    sourceUrl: 'https://www.joshwoodward.com/song/LearnToFly',
+    attribution: 'Josh Woodward (joshwoodward.com)'
+  },
+  {
+    id: 'sveglia-eroe',
+    title: 'Sveglia, eroe',
+    originalTitle: 'Wake Up, Heroic Figure',
+    artist: 'Komiku',
+    group: 'Motivazionale',
+    mood: 'Risveglio eroico in 8 bit',
+    genre: 'chiptune',
+    src: 'assets/music/sveglia-eroe.mp3',
+    durationSec: 24,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/Komiku-Its_Time_For_Adventure_Vol4',
+    attribution: 'Komiku (Internet Archive)'
+  },
+  {
+    id: 'apertura-d-avventura',
+    title: 'Apertura d\'avventura',
+    originalTitle: 'Opening',
+    artist: 'Komiku',
+    group: 'Bambini e giocosa',
+    mood: 'Apertura da videogioco d’avventura',
+    genre: 'chiptune',
+    src: 'assets/music/apertura-d-avventura.mp3',
+    durationSec: 24,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/Komiku-Its_Time_For_Adventure_Vol4',
+    attribution: 'Komiku (Internet Archive)'
+  },
+  {
+    id: 'danza-della-fata-confetto',
+    title: 'Danza della fata confetto',
+    originalTitle: 'The Nutcracker — Dance of the Sugar Plum Fairy',
+    artist: 'Pëtr Il’ič Čajkovskij',
+    group: 'Bambini e giocosa',
+    mood: 'La celesta magica dello Schiaccianoci',
+    genre: 'classica',
+    src: 'assets/music/danza-della-fata-confetto.mp3',
+    durationSec: 24,
+    year: 1892,
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    source: 'Wikimedia Commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Tchaikovsky_-_Dance_of_the_Sugar_Plum_Fairy_-_The_Nutcracker.ogg',
+    attribution: 'Pëtr Il’ič Čajkovskij (Wikimedia Commons)'
+  },
+  {
+    id: 'prima-un-pisolino-poi-l-apocalisse',
+    title: 'Prima un pisolino, poi l’apocalisse',
+    originalTitle: 'Fight the Apocalypse but Before a Quick Nap',
+    artist: 'Komiku',
+    group: 'Bambini e giocosa',
+    mood: 'Ironica e avventurosa',
+    genre: 'chiptune',
+    src: 'assets/music/prima-un-pisolino-poi-l-apocalisse.mp3',
+    durationSec: 24,
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'Internet Archive',
+    sourceUrl: 'https://archive.org/details/Komiku-Its_Time_For_Adventure_Vol4',
+    attribution: 'Komiku (Internet Archive)'
   }
 ];
 
@@ -4633,8 +9439,34 @@ function normalizeMusicSelection(trackId) {
 
 // Crediti obbligatori della licenza CC BY, da mostrare dove l'app
 // elenca i brani.
+// Riga di credito di UN brano, costruita con la licenza PROPRIA
+// del brano (campi license/licenseUrl): dal catalogo unito della
+// 1.4.2 i brani non sono più tutti CC BY 4.0 — ci sono anche
+// CC BY 3.0, CC0 e pubblico dominio, e il testo fisso di prima
+// avrebbe dichiarato il falso su 145 brani.
+// Per i brani di Eric Matyas (Soundimage.org) la licenza chiede
+// che nel prodotto compaia il credito esatto «Music by Eric
+// Matyas, www.soundimage.org»: qui è la forma stessa della riga.
+function musicCreditLine(track) {
+  if (!track) return '';
+  if (track.artist === 'Eric Matyas') {
+    return `«${track.originalTitle}» — Music by Eric Matyas, www.soundimage.org — ${track.license} (${track.licenseUrl})`;
+  }
+  const byMatch = /^CC BY (\d(?:\.\d)?)$/.exec(String(track.license || ''));
+  if (byMatch) {
+    return `«${track.originalTitle}» di ${track.attribution} — Licensed under Creative Commons: By Attribution ${byMatch[1]} License (${track.licenseUrl})`;
+  }
+  if (String(track.license || '').startsWith('CC0')) {
+    return `«${track.originalTitle}» di ${track.attribution} — CC0 1.0, pubblico dominio (${track.licenseUrl})`;
+  }
+  if (String(track.license || '').toLowerCase().includes('pubblico dominio')) {
+    return `«${track.originalTitle}» di ${track.attribution} — Pubblico dominio (${track.licenseUrl})`;
+  }
+  return `«${track.originalTitle}» di ${track.attribution} — ${track.license} (${track.licenseUrl})`;
+}
+
 function musicCredits() {
-  return MUSIC_TRACKS.map(t => `«${t.originalTitle}» di ${t.attribution} — Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)`);
+  return MUSIC_TRACKS.map(t => musicCreditLine(t));
 }
 
 // Collega una traccia musicale a un elemento video: la musica parte
@@ -4695,6 +9527,34 @@ function attachMusicToVideo(videoEl, audioEl, trackId) {
 // Il plugin è raggiunto in modo dinamico da window.Capacitor.Plugins:
 // se in una build il plugin nativo non c'è, la registrazione si
 // chiude in silenzio con motivo «plugin-assente».
+//
+// ⚠️ CRASH 1.3.2 (2026-12-29) — NON reintrodurre il pacchetto nativo
+// @capacitor/push-notifications senza google-services.json nel
+// progetto Android. Senza quel file non esiste la FirebaseApp di
+// default: PushNotifications.register() chiama
+// FirebaseMessaging.getInstance(), che lancia IllegalStateException
+// («Default FirebaseApp is not initialized»); il bridge Capacitor
+// (Bridge.callPluginMethod) rilancia l'eccezione come RuntimeException
+// sul suo thread e il processo muore all'avvio, a ogni apertura, per
+// gli utenti con sessione attiva (initPushRegistration in app.js).
+// Risultato sul campo: l'app di Laura si chiudeva da sola appena
+// aperta («continua a interrompersi»), anche dopo la reinstallazione.
+// Correzione: pacchetto nativo rimosso dalle dipendenze (2026-12-29);
+// le push restano «costruite ma non attive», come da gate previsto.
+// ATTIVAZIONE 1.4.2 (2026-12-29): google-services.json è presente in
+// android/app/ — è il file VERO scaricato dalla Console Firebase
+// per l'app Android registrata (project_number 238225398946,
+// project_id mani-nel-mondo, app Android
+// 1:238225398946:android:16b03a4c3cfef291b90bfb, package
+// com.maninel.mondo, con la API key propria dell'app Android) —
+// e il pacchetto @capacitor/push-notifications è stato
+// REINSERITO: con la risorsa
+// google_app_id nel pacchetto, FirebaseApp si inizializza da sola e
+// la condizione del crash non esiste più (prova sul pacchetto
+// finito: capacitor.plugins.json contiene PushNotificationsPlugin
+// E le risorse google-services sono nell'AAB). La spedizione resta
+// comunque gated lato server finché su Render non c'è
+// FIREBASE_SERVICE_ACCOUNT_JSON (passo di Ivan).
 // ------------------------------------------------------------------
 
 const PUSH_SERVER_BASE = 'https://mani-token-server.onrender.com';
@@ -4897,6 +9757,18 @@ function agoraConfigStatus(config) {
 
 const LIVE_STATES = ['programmata', 'in-diretta', 'conclusa'];
 
+// Visibilità della diretta (release 1.4.2, decisione di Ivan:
+// dirette anche PRIVATE). «pubblica» = la vedono tutti gli iscritti;
+// «privata» = la vedono e la raggiungono solo il conduttore e gli
+// invitati (campo invitedIds). Le dirette nate prima della 1.4.2 non
+// hanno il campo: valgono come pubbliche.
+const LIVE_VISIBILITIES = ['pubblica', 'privata'];
+
+function sanitizeLiveIdList(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map(v => String(v || '').trim()).filter(Boolean))].slice(0, 200);
+}
+
 function validateLive(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
@@ -4906,7 +9778,69 @@ function validateLive(input) {
   if (data.state !== undefined && !LIVE_STATES.includes(data.state)) errors.push('Stato diretta non valido.');
   if (data.isSaleLive !== undefined && typeof data.isSaleLive !== 'boolean') errors.push('Tipo di diretta non valido.');
   if (data.showcaseProductId !== undefined && (typeof data.showcaseProductId !== 'string' || data.showcaseProductId.length > 200)) errors.push('Prodotto in vetrina non valido.');
+  if (data.visibility !== undefined && !LIVE_VISIBILITIES.includes(data.visibility)) errors.push('Visibilità della diretta non valida: pubblica o privata.');
+  if (data.invitedIds !== undefined && (!Array.isArray(data.invitedIds) || data.invitedIds.some(v => typeof v !== 'string' || !v.trim() || v.length > 200))) errors.push('Elenco degli invitati alla diretta privata non valido.');
   return errors;
+}
+
+// Chi può vedere (e quindi raggiungere) questa diretta: le pubbliche
+// sono di tutti gli iscritti; le private solo del conduttore e degli
+// invitati. Funzione pura, usata da elenchi e schermate.
+function liveVisibleTo(live, userId) {
+  if (!live) return false;
+  if (live.visibility !== 'privata') return true;
+  const me = String(userId || '');
+  if (!me) return false;
+  if (String(live.hostId || '') === me) return true;
+  return sanitizeLiveIdList(live.invitedIds).includes(me);
+}
+
+// ---------------------------------------------------------------------
+// OSPITI IN DIRETTA (release 1.4.2, decisione di Ivan): il conduttore
+// invita uno spettatore a TRASMETTERE con lui. L'invito vive sul
+// documento della diretta (campo guestInvites: elenco di
+// { userId, userName, status, invitedAt, respondedAt }) con stati
+// invitato -> accettato -> in-onda -> uscito, oppure rifiutato /
+// rimosso. L'ospite in onda pubblica il proprio flusso nel canale
+// Agora col ruolo broadcaster (vedi joinAsGuest del provider); quando
+// esce, esce solo lui: la diretta del conduttore continua.
+// ---------------------------------------------------------------------
+const LIVE_GUEST_STATUSES = ['invitato', 'accettato', 'rifiutato', 'in-onda', 'uscito', 'rimosso'];
+
+function liveGuestInvite(live, userId) {
+  const invites = Array.isArray(live?.guestInvites) ? live.guestInvites : [];
+  return invites.find(g => String(g?.userId || '') === String(userId || '')) || null;
+}
+
+// ---------------------------------------------------------------------
+// REAZIONI CONDIVISE (release 1.4.2): le reazioni viaggiano sullo
+// stesso canale dati condiviso dei commenti (collezione «messages»
+// dell'archivio unico, kind «reazione-diretta»): conduttore e
+// spettatori vedono le reazioni di TUTTI e il contatore è la somma
+// degli eventi, uguale su ogni dispositivo. Prima della 1.4.2 i
+// cuori erano solo un'animazione locale con conteggio di sessione.
+// ---------------------------------------------------------------------
+const LIVE_REACTION_KINDS = [
+  { id: 'cuore', icon: '❤️', name: 'Cuore' },
+  { id: 'applauso', icon: '👏', name: 'Applauso' },
+  { id: 'stella', icon: '⭐', name: 'Stella' },
+  { id: 'fuoco', icon: '🔥', name: 'Fuoco' }
+];
+
+function liveReactionKind(kindId) {
+  return LIVE_REACTION_KINDS.find(k => k.id === kindId) || null;
+}
+
+function liveReactionCounts(reactions) {
+  const counts = { totale: 0 };
+  for (const kind of LIVE_REACTION_KINDS) counts[kind.id] = 0;
+  for (const reaction of Array.isArray(reactions) ? reactions : []) {
+    const kind = liveReactionKind(reaction?.reaction);
+    if (!kind) continue;
+    counts[kind.id] += 1;
+    counts.totale += 1;
+  }
+  return counts;
 }
 
 function createLocalStreamingProvider() {
@@ -4918,23 +9852,35 @@ function createLocalStreamingProvider() {
     async stop() {
       return { ok: true, mode: 'locale-simulato' };
     },
+    // Ospite in diretta nella simulazione: dichiarato, nessun flusso.
+    async joinAsGuest() {
+      return { streamId: null, playbackUrl: null, mode: 'locale-simulato', role: 'ospite' };
+    },
     // Nessun video locale da mostrare o filtrare nella simulazione.
     playLocalPreview() { return false; },
-    setVideoFilter() { return false; }
+    setVideoFilter() { return false; },
+    // Nessun flusso pubblicato da filtrare nella simulazione.
+    async applyStreamFilter() { return { applied: false, mode: null }; },
+    getVideoFilterMode() { return null; }
   };
 }
 
 // ---------------------------------------------------------------------
-// FILTRI VIDEO DELLA DIRETTA (completamento 2026-12-28).
-// Preset di filtri/effetti applicati con CSS `filter` all'elemento
-// che mostra il video (anteprima del conduttore e riproduzione sul
-// dispositivo di chi guarda): l'effetto sul rendering locale è REALE
-// e immediato. Limite tecnico dichiarato: il CSS non modifica il
-// flusso codificato pubblicato verso Agora — per filtrare il flusso
-// in uscita servirebbero le estensioni di elaborazione video di
-// Agora, fuori da questo stack WebView. Due preset («cuori» e
-// «festa») aggiungono un livello decorativo animato sopra il video:
-// effetti locali gratuiti, generati sul dispositivo.
+// FILTRI VIDEO DELLA DIRETTA (completamento 2026-12-28; flusso
+// pubblicato dalla release 1.4.2).
+// Preset di filtri/effetti. Dalla 1.4.2 il filtro scelto dal
+// conduttore entra nel FLUSSO PUBBLICATO: il provider Agora
+// costruisce una traccia video personalizzata da un canvas che
+// ridisegna la telecamera con il CSS `filter` scelto fotogramma per
+// fotogramma (AgoraRTC.createCustomVideoTrack), e gli spettatori
+// ricevono il video già filtrato (vedi applyStreamFilter del
+// provider e il suo esito dichiarato: mode «flusso» quando la
+// traccia filtrata è attiva, «anteprima» quando l'SDK o l'ambiente
+// non la sostengono e il filtro resta solo sul rendering locale).
+// I preset con livello decorativo («cuori», «festa») aggiungono
+// simboli animati SOPRA il video: quella parte resta un effetto
+// locale del dispositivo che guarda, dichiarato come tale; la
+// componente CSS del preset «festa» viaggia invece nel flusso.
 // ---------------------------------------------------------------------
 const LIVE_VIDEO_FILTERS = [
   { id: 'nessuno', name: 'Nessuno', css: '', overlay: '' },
@@ -5242,6 +10188,83 @@ async function resolveAgoraToken(config, request, fetchImpl) {
   return { ok: false, token: null };
 }
 
+// Ambiente media per la traccia filtrata: nei test si inietta con
+// options.mediaEnv (stessa forma), nell'app vera si ricava dal
+// documento/navigatore globali. Senza getUserMedia o senza elementi
+// video/canvas non c'è traccia filtrata: si ripiega dichiarandolo.
+function agoraMediaEnvironment(options) {
+  if (options.mediaEnv) return options.mediaEnv;
+  const g = globalThis;
+  const doc = g.document;
+  const nav = g.navigator;
+  if (!doc || typeof doc.createElement !== 'function' || !nav?.mediaDevices?.getUserMedia) return null;
+  return {
+    createElement: tag => doc.createElement(tag),
+    getUserMedia: constraints => nav.mediaDevices.getUserMedia(constraints),
+    setInterval: (fn, ms) => g.setInterval(fn, ms),
+    clearInterval: id => g.clearInterval(id)
+  };
+}
+
+// TRACCIA VIDEO FILTRATA (release 1.4.2): costruisce la traccia da
+// pubblicare nel canale Agora passandola per un canvas che
+// ridisegna la telecamera applicando il CSS `filter` scelto dal
+// conduttore a ogni fotogramma. Gli spettatori ricevono il video
+// GIÀ filtrato: non è un effetto sull'anteprima locale.
+// Ritorna { track, setFilter, stop } oppure null se l'SDK non ha
+// createCustomVideoTrack o l'ambiente non dà telecamera/canvas:
+// chi chiama ripiega sulla telecamera normale e dichiara il
+// filtro «solo anteprima».
+async function createFilteredVideoTrack(sdk, css, options) {
+  const env = agoraMediaEnvironment(options);
+  if (!env || !sdk || typeof sdk.createCustomVideoTrack !== 'function') return null;
+  let stream = null;
+  let timer = null;
+  try {
+    stream = await env.getUserMedia({ video: true, audio: false });
+    const video = env.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    if (typeof video.play === 'function') await video.play();
+    const canvas = env.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!ctx || typeof canvas.captureStream !== 'function') throw new Error('canvas-non-supportato');
+    let currentCss = String(css || '');
+    const draw = () => {
+      try {
+        ctx.filter = currentCss;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      } catch { /* fotogramma saltato: il giro continua */ }
+    };
+    draw();
+    timer = env.setInterval(draw, 33);
+    const canvasStream = canvas.captureStream(30);
+    const sourceTrack = typeof canvasStream?.getVideoTracks === 'function' ? canvasStream.getVideoTracks()[0] : null;
+    if (!sourceTrack) throw new Error('traccia-canvas-assente');
+    const track = sdk.createCustomVideoTrack({ mediaStreamTrack: sourceTrack });
+    if (!track) throw new Error('traccia-personalizzata-rifiutata');
+    return {
+      track,
+      // Cambio filtro a diretta in corso: basta aggiornare il CSS
+      // usato dal giro di disegno, il flusso pubblicato cambia da
+      // solo, senza ripubblicare la traccia.
+      setFilter(nextCss) { currentCss = String(nextCss || ''); },
+      stop() {
+        if (timer !== null) { try { env.clearInterval(timer); } catch { /* già fermo */ } timer = null; }
+        try { stream?.getTracks?.().forEach(t => t.stop?.()); } catch { /* già chiuse */ }
+        try { video.pause?.(); } catch { /* già in pausa */ }
+      }
+    };
+  } catch {
+    if (timer !== null) { try { env.clearInterval(timer); } catch { /* già fermo */ } }
+    try { stream?.getTracks?.().forEach(t => t.stop?.()); } catch { /* già chiuse */ }
+    return null;
+  }
+}
+
 function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
   const cfg = config && typeof config === 'object' ? config : AGORA_CONFIG;
   const localFallback = createLocalStreamingProvider();
@@ -5280,8 +10303,46 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
     if (!session) return;
     const current = session;
     session = null;
+    try { current.filteredSource?.stop?.(); } catch { /* sorgente già fermata */ }
     await closeTracks(current);
     try { await current.client.leave(); } catch { /* uscita già avvenuta */ }
+  }
+
+  // Cambio della traccia video pubblicata a sessione in corso
+  // (filtro acceso/spento dal conduttore): si costruisce la traccia
+  // nuova, si toglie la vecchia dalla pubblicazione, si pubblica
+  // la nuova e si chiude la vecchia. Se qualcosa fallisce la
+  // sessione resta com'era e l'esito è false.
+  async function switchPublishedVideoTrack(toFiltered, css) {
+    const current = session;
+    if (!current || current.role !== 'host' || !current.sdk) return false;
+    try {
+      let newTrack = null;
+      let newFiltered = null;
+      if (toFiltered) {
+        newFiltered = await createFilteredVideoTrack(current.sdk, css, options);
+        if (!newFiltered) return false;
+        newTrack = newFiltered.track;
+      } else {
+        newTrack = await current.sdk.createCameraVideoTrack();
+      }
+      const oldTrack = current.localVideoTrack;
+      const oldFiltered = current.filteredSource;
+      if (oldTrack) { try { await current.client.unpublish([oldTrack]); } catch { /* non era pubblicata */ } }
+      await current.client.publish([newTrack]);
+      current.localVideoTrack = newTrack;
+      current.filteredSource = newFiltered;
+      current.filterMode = toFiltered ? 'flusso' : (css ? 'anteprima' : null);
+      try { oldFiltered?.stop?.(); } catch { /* già fermata */ }
+      if (oldTrack && oldTrack !== newTrack) {
+        try { oldTrack.stop?.(); } catch { /* già ferma */ }
+        try { oldTrack.close?.(); } catch { /* già chiusa */ }
+      }
+      if (videoElements.local) {
+        try { newTrack.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
+      }
+      return true;
+    } catch { return false; }
   }
 
   async function joinSession(diretta, joinOptions = {}) {
@@ -5298,7 +10359,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
     let joined = null;
     try {
       const client = sdk.createClient({ mode: 'live', codec: 'vp8' });
-      joined = { client, channel, uid: null, role, localAudioTrack: null, localVideoTrack: null, remoteUsers: new Map() };
+      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, remoteUsers: new Map() };
       client.on('user-joined', user => {
         joined.remoteUsers.set(user?.uid, user);
         emit('user-joined', { user, channel });
@@ -5324,18 +10385,44 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
       if (typeof client.setClientRole === 'function') await client.setClientRole(role);
       joined.uid = await client.join(cfg.appId, channel, tokenResult.token, uid);
       if (role === 'host') {
-        // Conduttore: pubblica microfono e telecamera nel canale.
-        // Se il browser nega i permessi (o non ha i dispositivi), il
-        // ripiego dichiara il motivo specifico: la schermata lo
-        // mostra all'utente, mai un fallimento muto — 1.2.6.
+        // Conduttore (o ospite che trasmette): pubblica microfono e
+        // telecamera nel canale. Se il browser nega i permessi (o
+        // non ha i dispositivi), il ripiego dichiara il motivo
+        // specifico: la schermata lo mostra all'utente, mai un
+        // fallimento muto — 1.2.6.
         try {
           joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
-          joined.localVideoTrack = await sdk.createCameraVideoTrack();
         } catch (trackError) {
           const reason = agoraMediaErrorReason(trackError);
           await closeTracks(joined);
           try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
           return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+        }
+        // Filtro sul flusso (1.4.2): se il conduttore ha scelto un
+        // filtro, la traccia video nasce dal canvas filtrato e gli
+        // spettatori ricevono il video già filtrato (filterMode
+        // «flusso»). Se la traccia personalizzata non è costruibile
+        // (SDK o ambiente senza supporto), si pubblica la telecamera
+        // normale e il filtro resta solo in anteprima («anteprima»):
+        // l'esito viaggia nel risultato, mai nascosto.
+        const wantedCss = String(joinOptions.videoFilterCss ?? videoFilterCss ?? '');
+        let filtered = null;
+        if (wantedCss && !joined.asGuest) filtered = await createFilteredVideoTrack(sdk, wantedCss, options);
+        if (filtered) {
+          joined.localVideoTrack = filtered.track;
+          joined.filteredSource = filtered;
+          joined.filterMode = 'flusso';
+        } else {
+          try {
+            joined.localVideoTrack = await sdk.createCameraVideoTrack();
+          } catch (trackError) {
+            const reason = agoraMediaErrorReason(trackError);
+            try { joined.filteredSource?.stop?.(); } catch { /* non presente */ }
+            await closeTracks(joined);
+            try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
+            return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+          }
+          joined.filterMode = wantedCss ? 'anteprima' : null;
         }
         if (joinOptions.localElement && joined.localVideoTrack) {
           try { joined.localVideoTrack.play(joinOptions.localElement); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
@@ -5343,7 +10430,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
         await client.publish([joined.localAudioTrack, joined.localVideoTrack]);
       }
       session = joined;
-      return { streamId: channel, playbackUrl: null, mode: 'agora', channel, uid: joined.uid, role };
+      return { streamId: channel, playbackUrl: null, mode: 'agora', channel, uid: joined.uid, role: joined.asGuest ? 'ospite' : role, videoFilterMode: joined.filterMode };
     } catch {
       if (joined) {
         await closeTracks(joined);
@@ -5364,7 +10451,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
 
     getSession() {
       if (!session) return null;
-      return { channel: session.channel, uid: session.uid, role: session.role, remoteUsers: [...session.remoteUsers.values()] };
+      return { channel: session.channel, uid: session.uid, role: session.asGuest ? 'ospite' : session.role, videoFilterMode: session.filterMode, remoteUsers: [...session.remoteUsers.values()] };
     },
 
     // Filtro video corrente (CSS) sugli elementi video di questa
@@ -5373,10 +10460,53 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
       videoFilterCss = String(css || '');
       applyVideoFilter(videoElements.local);
       applyVideoFilter(videoElements.remote);
+      // Se la traccia pubblicata è quella filtrata da canvas, il
+      // cambio è immediato anche nel flusso degli spettatori.
+      if (session?.filteredSource) session.filteredSource.setFilter(videoFilterCss);
       return true;
     },
 
     getVideoFilter() { return videoFilterCss; },
+
+    // Modo reale del filtro nella sessione corrente: «flusso» se la
+    // traccia pubblicata è il canvas filtrato (gli spettatori
+    // ricevono il video filtrato), «anteprima» se il filtro è solo
+    // sul rendering di questo dispositivo, null senza sessione o
+    // senza filtro.
+    getVideoFilterMode() {
+      if (!session) return null;
+      return session.filterMode || null;
+    },
+
+    // Applica il filtro AL FLUSSO PUBBLICATO (1.4.2): con sessione
+    // da conduttore attiva, accende/spegne/cambia la traccia
+    // filtrata da canvas ripubblicandola nel canale. Esito sempre
+    // dichiarato: { applied, mode } con mode «flusso» (filtro nel
+    // video degli spettatori), «anteprima» (resta solo locale) o
+    // null (nessun filtro / nessuna sessione da conduttore).
+    async applyStreamFilter(css) {
+      const nextCss = String(css || '');
+      videoFilterCss = nextCss;
+      applyVideoFilter(videoElements.local);
+      applyVideoFilter(videoElements.remote);
+      if (!session || session.role !== 'host' || session.asGuest) {
+        return { applied: false, mode: session ? 'anteprima' : null };
+      }
+      if (session.filteredSource) {
+        if (nextCss) {
+          session.filteredSource.setFilter(nextCss);
+          session.filterMode = 'flusso';
+          return { applied: true, mode: 'flusso' };
+        }
+        const switched = await switchPublishedVideoTrack(false, '');
+        return switched ? { applied: true, mode: null } : { applied: false, mode: 'flusso' };
+      }
+      if (!nextCss) { session.filterMode = null; return { applied: true, mode: null }; }
+      const switched = await switchPublishedVideoTrack(true, nextCss);
+      if (switched) return { applied: true, mode: 'flusso' };
+      session.filterMode = 'anteprima';
+      return { applied: false, mode: 'anteprima' };
+    },
 
     // Microfono e camera locali (videochiamate uno-a-uno, 1.3.0):
     // spegnere/riaccendere la traccia pubblicata nel canale.
@@ -5413,6 +10543,15 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
       return joinSession(diretta, { ...joinOptions, role: 'audience' });
     },
 
+    // Ospite in diretta (1.4.2): entra nello STESSO canale del
+    // conduttore col ruolo broadcaster di Agora (pubblica
+    // microfono e telecamera come lui) ma con la propria sessione:
+    // quando esce (stop), esce solo lui e la diretta del conduttore
+    // continua. L'uid è quello dell'ospite (joinOptions.uid).
+    async joinAsGuest(diretta, joinOptions = {}) {
+      return joinSession(diretta, { ...joinOptions, role: 'host', asGuest: true });
+    },
+
     // StreamingProvider: chiusura. Senza sessione Agora (diretta
     // ripiegata sul locale) risponde l'adapter locale dichiarato.
     async stop() {
@@ -5441,6 +10580,30 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
       return typeof provider.setVideoFilter === 'function' ? provider.setVideoFilter(css) : false;
     },
 
+    // Filtro sul FLUSSO pubblicato (1.4.2): inoltrato al provider,
+    // che ripubblica la traccia filtrata da canvas; l'esito
+    // dichiarato ({ applied, mode }) arriva alla schermata.
+    async applyStreamFilter(css) {
+      return typeof provider.applyStreamFilter === 'function'
+        ? provider.applyStreamFilter(css)
+        : { applied: false, mode: null };
+    },
+
+    getVideoFilterMode() {
+      return typeof provider.getVideoFilterMode === 'function' ? provider.getVideoFilterMode() : null;
+    },
+
+    // Il conduttore dichiara il filtro attivo sul documento della
+    // diretta: gli spettatori lo leggono (e sanno che il video che
+    // ricevono è già filtrato, senza riapplicarlo sul loro schermo).
+    setLiveVideoFilter(liveId, hostId, filterId, mode) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può cambiare il filtro della diretta.'] };
+      const preset = liveVideoFilter(filterId);
+      return dataStore.update('lives', liveId, { videoFilterId: preset.id, videoFilterMode: mode === 'flusso' ? 'flusso' : (mode === 'anteprima' ? 'anteprima' : null) });
+    },
+
     playLocalPreview(element) {
       return typeof provider.playLocalPreview === 'function' ? provider.playLocalPreview(element) : false;
     },
@@ -5448,6 +10611,8 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
     async startLive(input, joinOptions = {}) {
       const errors = validateLive(input);
       if (errors.length) return { ok: false, errors };
+      const visibility = LIVE_VISIBILITIES.includes(input.visibility) ? input.visibility : 'pubblica';
+      const invitedIds = sanitizeLiveIdList(input.invitedIds);
       const inserted = dataStore.insert('lives', {
         title: String(input.title).trim(),
         hostId: String(input.hostId || 'locale'),
@@ -5457,6 +10622,15 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
         state: 'programmata',
         isSaleLive: input.isSaleLive === true,
         showcaseProductId: '',
+        // Dirette private (1.4.2): visibilità e invitati viaggiano
+        // sul documento; gli elenchi filtrano con liveVisibleTo.
+        visibility,
+        invitedIds,
+        // Ospiti in diretta (1.4.2): inviti e ospiti in onda.
+        guestInvites: [],
+        guestIds: [],
+        onAirGuestIds: [],
+        videoFilterId: 'nessuno',
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -5476,15 +10650,22 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
       // Notifiche «collega in diretta»: ogni seguace del conduttore
       // riceve una notifica nell'archivio dati. Nel cloud le stesse
       // notifiche diventeranno push (FCM) senza cambiare le schermate.
+      // Diretta PRIVATA: la notifica va SOLO agli invitati, mai a
+      // tutti i seguaci (la diretta non deve trapelare).
       const followers = dataStore.query('follows', f => f.followedId === live.hostId);
-      for (const follow of followers) {
+      const recipients = live.visibility === 'privata'
+        ? [...new Set(live.invitedIds || [])].map(userId => ({ followerId: userId }))
+        : followers;
+      for (const follow of recipients) {
         dataStore.insert('notifications', {
           userId: follow.followerId,
           type: 'collega-in-diretta',
           liveId: live.id,
           hostId: live.hostId,
           hostName: live.hostName,
-          text: `${live.hostName} è in diretta ora: «${live.title}».`,
+          text: live.visibility === 'privata'
+            ? `${live.hostName} ti ha invitato alla sua diretta privata: «${live.title}».`
+            : `${live.hostName} è in diretta ora: «${live.title}».`,
           read: false
         });
         if (pushSender) {
@@ -5501,7 +10682,7 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
       // streamMode e streamFallback viaggiano nel risultato: la
       // schermata deve poter dire all'utente se è davvero in onda
       // oppure se il video non è partito, e perché — 1.2.6.
-      return { ok: true, errors: [], item: live, notificationsSent: followers.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
+      return { ok: true, errors: [], item: live, notificationsSent: recipients.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
     },
 
     async endLive(liveId) {
@@ -5564,6 +10745,163 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
       return stateFilter ? items.filter(live => live.state === stateFilter) : items;
     },
 
+    // Elenco dirette VISIBILI a un utente (1.4.2): le private
+    // compaiono solo al conduttore e agli invitati. Le schermate
+    // usano questa, non listLives, per non far trapelare le private.
+    listLivesFor(userId, stateFilter) {
+      const items = dataStore.list('lives').filter(live => liveVisibleTo(live, userId));
+      return stateFilter ? items.filter(live => live.state === stateFilter) : items;
+    },
+
+    // --- Ospiti in diretta (1.4.2) --------------------------------
+    // Il conduttore invita uno spettatore a trasmettere con lui:
+    // invito sul documento della diretta + notifica all'invitato.
+    async inviteLiveGuest(liveId, host, guest) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Gli ospiti si invitano solo durante la diretta.'] };
+      if (String(live.hostId) !== String(host?.id || '')) return { ok: false, errors: ['Solo il conduttore può invitare ospiti.'] };
+      const guestId = String(guest?.id || '');
+      if (!guestId) return { ok: false, errors: ['Manca lo spettatore da invitare.'] };
+      if (guestId === String(live.hostId)) return { ok: false, errors: ['Il conduttore è già in onda: non serve invitarlo.'] };
+      const invites = Array.isArray(live.guestInvites) ? [...live.guestInvites] : [];
+      const existing = invites.find(g => String(g.userId) === guestId);
+      const now = new Date().toISOString();
+      if (existing && (existing.status === 'invitato' || existing.status === 'accettato' || existing.status === 'in-onda')) {
+        return { ok: true, errors: [], item: live, alreadyInvited: true };
+      }
+      const record = { userId: guestId, userName: String(guest?.name || ''), status: 'invitato', invitedAt: now, respondedAt: null };
+      const next = existing ? invites.map(g => (String(g.userId) === guestId ? record : g)) : [...invites, record];
+      const updated = dataStore.update('lives', liveId, { guestInvites: next, guestIds: [...new Set([...(live.guestIds || []), guestId])] });
+      dataStore.insert('notifications', {
+        userId: guestId,
+        type: 'invito-ospite-diretta',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: `${live.hostName} ti invita a trasmettere con lui nella diretta «${live.title}».`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: guestId,
+            title: 'Mani nel Mondo — invito in diretta',
+            body: `${live.hostName} ti invita a trasmettere con lui: «${live.title}».`,
+            data: { type: 'invito-ospite-diretta', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    // L'invitato accetta o rifiuta. Da «accettato» può andare in
+    // onda con joinLiveGuest; da «rifiutato» l'invito è chiuso (il
+    // conduttore può invitarlo di nuovo).
+    respondLiveGuestInvite(liveId, userId, accept) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Nessun invito per te in questa diretta.'] };
+      if (invite.status !== 'invitato') return { ok: false, errors: ['Hai già risposto a questo invito.'] };
+      const now = new Date().toISOString();
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId)
+        ? { ...g, status: accept ? 'accettato' : 'rifiutato', respondedAt: now }
+        : g);
+      return dataStore.update('lives', liveId, { guestInvites: next });
+    },
+
+    // L'ospite che ha accettato va in onda: il suo provider entra
+    // nel canale Agora col ruolo broadcaster (sessione propria).
+    async joinLiveGuest(liveId, user, joinOptions = {}) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      const invite = liveGuestInvite(live, user?.id);
+      if (!invite) return { ok: false, errors: ['Non sei stato invitato come ospite in questa diretta.'] };
+      if (invite.status !== 'accettato' && invite.status !== 'uscito' && invite.status !== 'in-onda') {
+        return { ok: false, errors: ['Prima accetta l’invito del conduttore.'] };
+      }
+      if (typeof provider.joinAsGuest !== 'function') return { ok: false, errors: ['Il servizio video non supporta gli ospiti in diretta.'] };
+      const stream = await provider.joinAsGuest(live, { ...joinOptions, uid: user.id });
+      if (stream?.fallback) return { ok: false, errors: ['Il video non è partito: riprova tra poco.'], streamFallback: stream.fallback };
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(user.id) ? { ...g, status: 'in-onda' } : g);
+      const onAir = [...new Set([...(live.onAirGuestIds || []), String(user.id)])];
+      const updated = dataStore.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir });
+      return { ok: true, errors: [], item: updated.item, streamMode: stream?.mode || provider.name, role: 'ospite' };
+    },
+
+    // L'ospite esce da solo: la SUA sessione video si chiude, la
+    // diretta del conduttore RESTA in corso.
+    async leaveLiveGuest(liveId, userId, leaveOptions = {}) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Non sei ospite di questa diretta.'] };
+      if (leaveOptions.leaveStream !== false) {
+        try { await provider.stop(live); } catch { /* sessione già chiusa */ }
+      }
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId) ? { ...g, status: 'uscito' } : g);
+      const onAir = (live.onAirGuestIds || []).filter(id => String(id) !== String(userId));
+      const updated = dataStore.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir });
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    // Il conduttore rimuove un ospite (invitato o in onda).
+    removeLiveGuest(liveId, hostId, userId) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può rimuovere un ospite.'] };
+      if (!liveGuestInvite(live, userId)) return { ok: false, errors: ['Ospite non trovato in questa diretta.'] };
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId) ? { ...g, status: 'rimosso' } : g);
+      const onAir = (live.onAirGuestIds || []).filter(id => String(id) !== String(userId));
+      return dataStore.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir, guestIds: (live.guestIds || []).filter(id => String(id) !== String(userId)) });
+    },
+
+    listLiveGuests(liveId) {
+      const live = dataStore.getById('lives', liveId);
+      return live && Array.isArray(live.guestInvites) ? live.guestInvites : [];
+    },
+
+    // Dirette in corso dove l'utente ha un invito ospite in attesa:
+    // la schermata le usa per mostrare l'invito da accett/rifiutare.
+    liveGuestInvitesFor(userId) {
+      return dataStore.query('lives', live => live.state === 'in-diretta'
+        && (live.guestInvites || []).some(g => String(g.userId) === String(userId || '') && g.status === 'invitato'));
+    },
+
+    // --- Reazioni condivise (1.4.2) -------------------------------
+    // La reazione è un evento nella collezione condivisa
+    // «messages» (kind «reazione-diretta», testo = simbolo): tutti
+    // i dispositivi la leggono e il contatore è la somma degli
+    // eventi, uguale per conduttore e spettatori.
+    addLiveReaction(liveId, input) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Le reazioni sono aperte solo durante la diretta.'] };
+      const kind = liveReactionKind(input?.kind);
+      if (!kind) return { ok: false, errors: ['Reazione non valida.'] };
+      return dataStore.insert('messages', {
+        fromId: String(input?.fromId || 'locale'),
+        authorName: String(input?.authorName || ''),
+        text: kind.icon,
+        reaction: kind.id,
+        liveId,
+        kind: 'reazione-diretta'
+      });
+    },
+
+    listLiveReactions(liveId) {
+      return dataStore.query('messages', message => message.liveId === liveId && message.kind === 'reazione-diretta')
+        .slice()
+        .reverse()
+        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    },
+
+    liveReactionCounts(liveId) {
+      return liveReactionCounts(this.listLiveReactions(liveId));
+    },
+
     addLiveComment(liveId, input) {
       const live = dataStore.getById('lives', liveId);
       if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
@@ -5581,10 +10919,10 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
       // L'archivio restituisce dai più recenti: inverto per avere l'ordine
       // di arrivo, poi ordino per data (stabile: a pari data resta l'ordine
       // di arrivo, anche per commenti nello stesso millisecondo).
-      // Solo i commenti veri: i sottotitoli della diretta viaggiano
-      // nella stessa collezione ma con kind dedicato e NON devono
-      // comparire tra i commenti.
-      return dataStore.query('messages', message => message.liveId === liveId && message.kind !== 'sottotitolo-diretta')
+      // Solo i commenti veri: sottotitoli e REAZIONI (1.4.2)
+      // viaggiano nella stessa collezione con kind dedicati e NON
+      // devono comparire tra i commenti.
+      return dataStore.query('messages', message => message.liveId === liveId && message.kind === 'commento-diretta')
         .slice()
         .reverse()
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -6371,9 +11709,31 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
       return typeof provider.playLocalPreview === 'function' ? provider.playLocalPreview(element) : false;
     },
 
+    // Filtro sul FLUSSO pubblicato e suo modo reale (1.4.2): come
+    // nel servizio locale, inoltrati al provider Agora.
+    async applyStreamFilter(css) {
+      return typeof provider.applyStreamFilter === 'function'
+        ? provider.applyStreamFilter(css)
+        : { applied: false, mode: null };
+    },
+
+    getVideoFilterMode() {
+      return typeof provider.getVideoFilterMode === 'function' ? provider.getVideoFilterMode() : null;
+    },
+
+    async setLiveVideoFilter(liveId, hostId, filterId, mode) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può cambiare il filtro della diretta.'] };
+      const preset = liveVideoFilter(filterId);
+      return store.update('lives', liveId, { videoFilterId: preset.id, videoFilterMode: mode === 'flusso' ? 'flusso' : (mode === 'anteprima' ? 'anteprima' : null) });
+    },
+
     async startLive(input, joinOptions = {}) {
       const errors = validateLive(input);
       if (errors.length) return { ok: false, errors };
+      const visibility = LIVE_VISIBILITIES.includes(input.visibility) ? input.visibility : 'pubblica';
+      const invitedIds = sanitizeLiveIdList(input.invitedIds);
       const inserted = await store.insert('lives', {
         title: String(input.title).trim(),
         hostId: String(input.hostId || 'locale'),
@@ -6383,6 +11743,12 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
         state: 'programmata',
         isSaleLive: input.isSaleLive === true,
         showcaseProductId: '',
+        visibility,
+        invitedIds,
+        guestInvites: [],
+        guestIds: [],
+        onAirGuestIds: [],
+        videoFilterId: 'nessuno',
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -6400,14 +11766,20 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
       });
       const live = updated.item || inserted.item;
       const followers = await store.query('follows', f => f.followedId === live.hostId);
-      for (const follow of followers) {
+      // Diretta PRIVATA (1.4.2): notifiche solo agli invitati.
+      const recipients = live.visibility === 'privata'
+        ? [...new Set(live.invitedIds || [])].map(userId => ({ followerId: userId }))
+        : followers;
+      for (const follow of recipients) {
         await store.insert('notifications', {
           userId: follow.followerId,
           type: 'collega-in-diretta',
           liveId: live.id,
           hostId: live.hostId,
           hostName: live.hostName,
-          text: `${live.hostName} è in diretta ora: «${live.title}».`,
+          text: live.visibility === 'privata'
+            ? `${live.hostName} ti ha invitato alla sua diretta privata: «${live.title}».`
+            : `${live.hostName} è in diretta ora: «${live.title}».`,
           read: false
         });
         if (pushSender) {
@@ -6426,7 +11798,7 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
       // non può dire «sei in onda» né spiegare perché il video non
       // è partito (permessi negati, token mancante…) e il fallimento
       // del video restava muto — garanzia «mai muto» della 1.2.6.
-      return { ok: true, errors: [], item: live, notificationsSent: followers.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
+      return { ok: true, errors: [], item: live, notificationsSent: recipients.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
     },
 
     async endLive(liveId) {
@@ -6491,6 +11863,149 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
       return stateFilter ? items.filter(live => live.state === stateFilter) : items;
     },
 
+    // Dirette visibili all'utente (1.4.2): le private solo a
+    // conduttore e invitati — come nel servizio locale.
+    async listLivesFor(userId, stateFilter) {
+      const items = (await store.list('lives')).filter(live => liveVisibleTo(live, userId));
+      return stateFilter ? items.filter(live => live.state === stateFilter) : items;
+    },
+
+    // --- Ospiti in diretta (1.4.2): specchio cloud del servizio
+    // locale in live.js, con archivio asincrono. ---
+    async inviteLiveGuest(liveId, host, guest) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Gli ospiti si invitano solo durante la diretta.'] };
+      if (String(live.hostId) !== String(host?.id || '')) return { ok: false, errors: ['Solo il conduttore può invitare ospiti.'] };
+      const guestId = String(guest?.id || '');
+      if (!guestId) return { ok: false, errors: ['Manca lo spettatore da invitare.'] };
+      if (guestId === String(live.hostId)) return { ok: false, errors: ['Il conduttore è già in onda: non serve invitarlo.'] };
+      const invites = Array.isArray(live.guestInvites) ? [...live.guestInvites] : [];
+      const existing = invites.find(g => String(g.userId) === guestId);
+      const now = new Date().toISOString();
+      if (existing && (existing.status === 'invitato' || existing.status === 'accettato' || existing.status === 'in-onda')) {
+        return { ok: true, errors: [], item: live, alreadyInvited: true };
+      }
+      const record = { userId: guestId, userName: String(guest?.name || ''), status: 'invitato', invitedAt: now, respondedAt: null };
+      const next = existing ? invites.map(g => (String(g.userId) === guestId ? record : g)) : [...invites, record];
+      const updated = await store.update('lives', liveId, { guestInvites: next, guestIds: [...new Set([...(live.guestIds || []), guestId])] });
+      await store.insert('notifications', {
+        userId: guestId,
+        type: 'invito-ospite-diretta',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: `${live.hostName} ti invita a trasmettere con lui nella diretta «${live.title}».`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: guestId,
+            title: 'Mani nel Mondo — invito in diretta',
+            body: `${live.hostName} ti invita a trasmettere con lui: «${live.title}».`,
+            data: { type: 'invito-ospite-diretta', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    async respondLiveGuestInvite(liveId, userId, accept) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Nessun invito per te in questa diretta.'] };
+      if (invite.status !== 'invitato') return { ok: false, errors: ['Hai già risposto a questo invito.'] };
+      const now = new Date().toISOString();
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId)
+        ? { ...g, status: accept ? 'accettato' : 'rifiutato', respondedAt: now }
+        : g);
+      return store.update('lives', liveId, { guestInvites: next });
+    },
+
+    async joinLiveGuest(liveId, user, joinOptions = {}) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      const invite = liveGuestInvite(live, user?.id);
+      if (!invite) return { ok: false, errors: ['Non sei stato invitato come ospite in questa diretta.'] };
+      if (invite.status !== 'accettato' && invite.status !== 'uscito' && invite.status !== 'in-onda') {
+        return { ok: false, errors: ['Prima accetta l’invito del conduttore.'] };
+      }
+      if (typeof provider.joinAsGuest !== 'function') return { ok: false, errors: ['Il servizio video non supporta gli ospiti in diretta.'] };
+      const stream = await provider.joinAsGuest(live, { ...joinOptions, uid: user.id });
+      if (stream?.fallback) return { ok: false, errors: ['Il video non è partito: riprova tra poco.'], streamFallback: stream.fallback };
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(user.id) ? { ...g, status: 'in-onda' } : g);
+      const onAir = [...new Set([...(live.onAirGuestIds || []), String(user.id)])];
+      const updated = await store.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir });
+      return { ok: true, errors: [], item: updated.item, streamMode: stream?.mode || provider.name, role: 'ospite' };
+    },
+
+    async leaveLiveGuest(liveId, userId, leaveOptions = {}) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Non sei ospite di questa diretta.'] };
+      if (leaveOptions.leaveStream !== false) {
+        try { await provider.stop(live); } catch { /* sessione già chiusa */ }
+      }
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId) ? { ...g, status: 'uscito' } : g);
+      const onAir = (live.onAirGuestIds || []).filter(id => String(id) !== String(userId));
+      const updated = await store.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir });
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    async removeLiveGuest(liveId, hostId, userId) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può rimuovere un ospite.'] };
+      if (!liveGuestInvite(live, userId)) return { ok: false, errors: ['Ospite non trovato in questa diretta.'] };
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId) ? { ...g, status: 'rimosso' } : g);
+      const onAir = (live.onAirGuestIds || []).filter(id => String(id) !== String(userId));
+      return store.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir, guestIds: (live.guestIds || []).filter(id => String(id) !== String(userId)) });
+    },
+
+    async listLiveGuests(liveId) {
+      const live = await store.getById('lives', liveId);
+      return live && Array.isArray(live.guestInvites) ? live.guestInvites : [];
+    },
+
+    async liveGuestInvitesFor(userId) {
+      return store.query('lives', live => live.state === 'in-diretta'
+        && (live.guestInvites || []).some(g => String(g.userId) === String(userId || '') && g.status === 'invitato'));
+    },
+
+    // --- Reazioni condivise (1.4.2): eventi nella collezione
+    // «messages» condivisa, kind «reazione-diretta». ---
+    async addLiveReaction(liveId, input) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Le reazioni sono aperte solo durante la diretta.'] };
+      const kind = liveReactionKind(input?.kind);
+      if (!kind) return { ok: false, errors: ['Reazione non valida.'] };
+      return store.insert('messages', {
+        fromId: String(input?.fromId || 'locale'),
+        authorName: String(input?.authorName || ''),
+        text: kind.icon,
+        reaction: kind.id,
+        liveId,
+        kind: 'reazione-diretta'
+      });
+    },
+
+    async listLiveReactions(liveId) {
+      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'reazione-diretta');
+      return items
+        .slice()
+        .reverse()
+        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    },
+
+    async liveReactionCounts(liveId) {
+      return liveReactionCounts(await this.listLiveReactions(liveId));
+    },
+
     async addLiveComment(liveId, input) {
       const live = await store.getById('lives', liveId);
       if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
@@ -6505,7 +12020,9 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
     },
 
     async listLiveComments(liveId) {
-      const items = await store.query('messages', message => message.liveId === liveId && message.kind !== 'sottotitolo-diretta');
+      // Solo commenti veri: sottotitoli e reazioni (1.4.2) hanno
+      // kind dedicati nella stessa collezione e restano fuori.
+      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'commento-diretta');
       return items
         .slice()
         .reverse()
@@ -12159,10 +17676,10 @@ const UI_STRINGS_IT = {
   'create.momentTitlePh': 'Esempio: Ultimo pallet sistemato',
   'create.story': 'Racconto breve',
   'create.storyPh': 'Cosa è successo oggi al lavoro?',
-  'create.video': 'Video dal telefono, solo anteprima locale',
+  'create.video': 'Video dal telefono',
   'create.safety': 'Regole di sicurezza',
   'create.confirmRules': 'Confermo di rispettare queste regole.',
-  'create.saveMoment': 'Salva momento locale',
+  'create.saveMoment': 'Pubblica momento',
   'scene.office': 'Ufficio',
   'scene.warehouse': 'Magazzino',
   'scene.workshop': 'Officina',
@@ -12374,10 +17891,10 @@ const UI_STRINGS_EN = {
   'create.momentTitlePh': 'Example: Last pallet sorted',
   'create.story': 'Short story',
   'create.storyPh': 'What happened at work today?',
-  'create.video': 'Video from your phone, local preview only',
+  'create.video': 'Video from your phone',
   'create.safety': 'Safety rules',
   'create.confirmRules': 'I confirm I will follow these rules.',
-  'create.saveMoment': 'Save local moment',
+  'create.saveMoment': 'Publish moment',
   'scene.office': 'Office',
   'scene.warehouse': 'Warehouse',
   'scene.workshop': 'Workshop',
@@ -12589,10 +18106,10 @@ const UI_STRINGS_ES = {
   'create.momentTitlePh': 'Ejemplo: Último palé colocado',
   'create.story': 'Relato breve',
   'create.storyPh': '¿Qué pasó hoy en el trabajo?',
-  'create.video': 'Vídeo del teléfono, solo vista previa local',
+  'create.video': 'Vídeo del teléfono',
   'create.safety': 'Reglas de seguridad',
   'create.confirmRules': 'Confirmo que respetaré estas reglas.',
-  'create.saveMoment': 'Guardar momento local',
+  'create.saveMoment': 'Publicar momento',
   'scene.office': 'Oficina',
   'scene.warehouse': 'Almacén',
   'scene.workshop': 'Taller',
@@ -12804,10 +18321,10 @@ const UI_STRINGS_FR = {
   'create.momentTitlePh': 'Exemple : Dernière palette rangée',
   'create.story': 'Récit bref',
   'create.storyPh': 'Que s’est-il passé au travail aujourd’hui ?',
-  'create.video': 'Vidéo du téléphone, aperçu local seulement',
+  'create.video': 'Vidéo du téléphone',
   'create.safety': 'Règles de sécurité',
   'create.confirmRules': 'Je confirme que je respecterai ces règles.',
-  'create.saveMoment': 'Enregistrer le moment local',
+  'create.saveMoment': 'Publier le moment',
   'scene.office': 'Bureau',
   'scene.warehouse': 'Entrepôt',
   'scene.workshop': 'Atelier',
@@ -13019,10 +18536,10 @@ const UI_STRINGS_DE = {
   'create.momentTitlePh': 'Beispiel: Letzte Palette einsortiert',
   'create.story': 'Kurze Erzählung',
   'create.storyPh': 'Was ist heute bei der Arbeit passiert?',
-  'create.video': 'Video vom Telefon, nur lokale Vorschau',
+  'create.video': 'Video vom Telefon',
   'create.safety': 'Sicherheitsregeln',
   'create.confirmRules': 'Ich bestätige, dass ich diese Regeln einhalte.',
-  'create.saveMoment': 'Lokalen Moment speichern',
+  'create.saveMoment': 'Moment veröffentlichen',
   'scene.office': 'Büro',
   'scene.warehouse': 'Lager',
   'scene.workshop': 'Werkstatt',
@@ -13234,10 +18751,10 @@ const UI_STRINGS_PT = {
   'create.momentTitlePh': 'Exemplo: Última palete arrumada',
   'create.story': 'Relato breve',
   'create.storyPh': 'O que aconteceu hoje no trabalho?',
-  'create.video': 'Vídeo do telemóvel, só pré-visualização local',
+  'create.video': 'Vídeo do telemóvel',
   'create.safety': 'Regras de segurança',
   'create.confirmRules': 'Confirmo que vou respeitar estas regras.',
-  'create.saveMoment': 'Guardar momento local',
+  'create.saveMoment': 'Publicar momento',
   'scene.office': 'Escritório',
   'scene.warehouse': 'Armazém',
   'scene.workshop': 'Oficina',
@@ -13449,10 +18966,10 @@ const UI_STRINGS_JA = {
   'create.momentTitlePh': '例：最後のパレットを片付けた',
   'create.story': '短いエピソード',
   'create.storyPh': '今日、仕事で何がありましたか？',
-  'create.video': '端末の動画、ローカルプレビューのみ',
+  'create.video': '端末の動画',
   'create.safety': '安全ルール',
   'create.confirmRules': 'これらのルールを守ることを確認します。',
-  'create.saveMoment': 'ローカルにモーメントを保存',
+  'create.saveMoment': 'モーメントを公開',
   'scene.office': 'オフィス',
   'scene.warehouse': '倉庫',
   'scene.workshop': '工房',
@@ -13664,10 +19181,10 @@ const UI_STRINGS_ZH = {
   'create.momentTitlePh': '例如：最后一托盘整理完毕',
   'create.story': '简短故事',
   'create.storyPh': '今天工作时发生了什么？',
-  'create.video': '手机视频，仅本地预览',
+  'create.video': '手机视频',
   'create.safety': '安全规则',
   'create.confirmRules': '我确认遵守这些规则。',
-  'create.saveMoment': '保存本地时刻',
+  'create.saveMoment': '发布时刻',
   'scene.office': '办公室',
   'scene.warehouse': '仓库',
   'scene.workshop': '车间',
@@ -13879,10 +19396,10 @@ const UI_STRINGS_AR = {
   'create.momentTitlePh': 'مثال: آخر منصة تم ترتيبها',
   'create.story': 'قصة قصيرة',
   'create.storyPh': 'ماذا حدث اليوم في العمل؟',
-  'create.video': 'فيديو من الهاتف، معاينة محلية فقط',
+  'create.video': 'فيديو من الهاتف',
   'create.safety': 'قواعد السلامة',
   'create.confirmRules': 'أؤكد أنني سأحترم هذه القواعد.',
-  'create.saveMoment': 'حفظ اللحظة محليًا',
+  'create.saveMoment': 'نشر اللحظة',
   'scene.office': 'مكتب',
   'scene.warehouse': 'مستودع',
   'scene.workshop': 'ورشة',
@@ -14094,10 +19611,10 @@ const UI_STRINGS_RU = {
   'create.momentTitlePh': 'Пример: Последний поддон убран',
   'create.story': 'Короткий рассказ',
   'create.storyPh': 'Что случилось сегодня на работе?',
-  'create.video': 'Видео с телефона, только локальный предпросмотр',
+  'create.video': 'Видео с телефона',
   'create.safety': 'Правила безопасности',
   'create.confirmRules': 'Подтверждаю, что буду соблюдать эти правила.',
-  'create.saveMoment': 'Сохранить локальный момент',
+  'create.saveMoment': 'Опубликовать момент',
   'scene.office': 'Офис',
   'scene.warehouse': 'Склад',
   'scene.workshop': 'Мастерская',
@@ -14309,10 +19826,10 @@ const UI_STRINGS_KO = {
   'create.momentTitlePh': '예: 마지막 팔레트 정리 완료',
   'create.story': '짧은 이야기',
   'create.storyPh': '오늘 일하면서 무슨 일이 있었나요?',
-  'create.video': '휴대폰 영상, 로컬 미리보기만',
+  'create.video': '휴대폰 영상',
   'create.safety': '안전 규칙',
   'create.confirmRules': '이 규칙을 지키겠습니다.',
-  'create.saveMoment': '로컬 모멘트 저장',
+  'create.saveMoment': '모멘트 게시',
   'scene.office': '사무실',
   'scene.warehouse': '창고',
   'scene.workshop': '작업장',
@@ -14524,10 +20041,10 @@ const UI_STRINGS_NL = {
   'create.momentTitlePh': 'Voorbeeld: Laatste pallet opgeruimd',
   'create.story': 'Kort verhaal',
   'create.storyPh': 'Wat gebeurde er vandaag op het werk?',
-  'create.video': 'Video van de telefoon, alleen lokale preview',
+  'create.video': 'Video van de telefoon',
   'create.safety': 'Veiligheidsregels',
   'create.confirmRules': 'Ik bevestig dat ik deze regels naleef.',
-  'create.saveMoment': 'Lokaal moment opslaan',
+  'create.saveMoment': 'Moment publiceren',
   'scene.office': 'Kantoor',
   'scene.warehouse': 'Magazijn',
   'scene.workshop': 'Werkplaats',
@@ -14739,10 +20256,10 @@ const UI_STRINGS_PL = {
   'create.momentTitlePh': 'Przykład: Ostatnia paleta ułożona',
   'create.story': 'Krótka opowieść',
   'create.storyPh': 'Co wydarzyło się dziś w pracy?',
-  'create.video': 'Film z telefonu, tylko lokalny podgląd',
+  'create.video': 'Film z telefonu',
   'create.safety': 'Zasady bezpieczeństwa',
   'create.confirmRules': 'Potwierdzam, że będę przestrzegać tych zasad.',
-  'create.saveMoment': 'Zapisz lokalny moment',
+  'create.saveMoment': 'Opublikuj moment',
   'scene.office': 'Biuro',
   'scene.warehouse': 'Magazyn',
   'scene.workshop': 'Warsztat',
@@ -14954,10 +20471,10 @@ const UI_STRINGS_TR = {
   'create.momentTitlePh': 'Örnek: Son palet yerleştirildi',
   'create.story': 'Kısa hikaye',
   'create.storyPh': 'Bugün işte ne oldu?',
-  'create.video': 'Telefondan video, yalnızca yerel önizleme',
+  'create.video': 'Telefondan video',
   'create.safety': 'Güvenlik kuralları',
   'create.confirmRules': 'Bu kurallara uyacağımı onaylıyorum.',
-  'create.saveMoment': 'Yerel anı kaydet',
+  'create.saveMoment': 'Anı yayınla',
   'scene.office': 'Ofis',
   'scene.warehouse': 'Depo',
   'scene.workshop': 'Atölye',
@@ -15169,10 +20686,10 @@ const UI_STRINGS_UK = {
   'create.momentTitlePh': 'Приклад: Останній піддон прибрано',
   'create.story': 'Коротка розповідь',
   'create.storyPh': 'Що сталося сьогодні на роботі?',
-  'create.video': 'Відео з телефону, лише локальний перегляд',
+  'create.video': 'Відео з телефону',
   'create.safety': 'Правила безпеки',
   'create.confirmRules': 'Підтверджую, що дотримуватимуся цих правил.',
-  'create.saveMoment': 'Зберегти локальний момент',
+  'create.saveMoment': 'Опублікувати момент',
   'scene.office': 'Офіс',
   'scene.warehouse': 'Склад',
   'scene.workshop': 'Майстерня',
@@ -15313,6 +20830,7 @@ const UI_STRINGS = {
 };
 
 ;
+
 
 
 
@@ -15505,6 +21023,7 @@ async function bootBackend() {
     accountService = backend.accountService;
     mediaService = backend.mediaService;
     storyService = backend.storyService;
+    momentStore = backend.dataStore;
     liveService = backend.liveService;
     novitaService = createNovitaService(backend.dataStore, { pushSender: maniPushSender });
     giftService = createGiftService(backend.dataStore);
@@ -15547,6 +21066,9 @@ async function bootBackend() {
     backendErrorDetail = (backend && (backend.probeError || backend.fallback)) || '';
   }
   updateBackendUi();
+  // Momenti online: prima lettura dall'archivio attivo (cloud se
+  // l'innesto è riuscito, locale altrimenti), poi il disegno.
+  await refreshRemoteMoments();
   renderAll();
 }
 bootBackend();
@@ -15576,6 +21098,8 @@ function setupBillingBridge() {
 }
 setupBillingBridge();
 let selectedVideoFile = null;
+let selectedMomentPhotoFile = null;
+let momentPhotoObjectUrl = null;
 let selectedStoryFile = null;
 let selectedStoryDuration = null;
 let activeStoryId = null;
@@ -15617,6 +21141,53 @@ function toast(message) {
   const el = $('#toast'); el.textContent = message; el.classList.add('show');
   setTimeout(() => el.classList.remove('show'), 2600);
 }
+// ---------------------------------------------------------------
+// MOMENTI ONLINE (release 1.4.2, buco chiuso dal controllo A-Z):
+// i post del feed NON vivono più solo nel localStorage di chi li
+// scrive. Alla pubblicazione il momento viene scritto anche nella
+// collezione «moments» dell'archivio dati unico: con il cloud
+// attivo è Firestore, e gli altri iscritti lo leggono nel loro
+// feed; la lettura avviene in refreshRemoteMoments(), che tiene
+// una copia in memoria fusa da allMoments() con i momenti locali.
+// L'archivio segue lo stesso innesto degli altri servizi: locale
+// all'avvio, cloud appena il backend è attivo (vedi bootBackend).
+// ---------------------------------------------------------------
+let momentStore = localDataStore;
+let remoteMoments = [];
+
+async function refreshRemoteMoments() {
+  try {
+    const items = await momentStore.list('moments');
+    remoteMoments = (Array.isArray(items) ? items : [])
+      .filter(m => m && typeof m.id === 'string' && m.id)
+      .map(m => ({ ...m, localOnly: false, simulated: false }));
+  } catch { /* archivio non leggibile ora: restano i momenti locali */ }
+  return remoteMoments;
+}
+
+// Scrive il momento nell'archivio condiviso. Il documento porta lo
+// stesso id della copia locale (gli adapter locale e Firestore lo
+// rispettano) e ownerId = account corrente: le regole Firestore
+// della collezione «moments» accettano la creazione solo così.
+// Ritorna { ok } senza mai lanciare: chi chiama dichiara l'esito.
+async function publishMomentOnline(moment) {
+  const doc = { ...moment, ownerId: currentAccountId(), localOnly: false };
+  try {
+    const result = await momentStore.insert('moments', doc);
+    if (result && result.ok === false) return { ok: false, errors: result.errors || ['Pubblicazione online non riuscita.'] };
+    return { ok: true, item: (result && result.item) || doc };
+  } catch (error) {
+    return { ok: false, errors: [String(error?.message || error)] };
+  }
+}
+
+async function removeMomentOnline(moment) {
+  if (!moment || moment.localOnly) return;
+  if (String(moment.ownerId || '') !== currentAccountId()) return;
+  try { await momentStore.remove('moments', moment.id); } catch { /* resta solo la copia locale già tolta */ }
+  remoteMoments = remoteMoments.filter(m => m.id !== moment.id);
+}
+
 function allMoments() {
   // I momenti dei profili di esempio esistono SOLO nella demo
   // locale dichiarata: con il cloud attivo (o in attesa di
@@ -15624,7 +21195,14 @@ function allMoments() {
   const examples = demoContentVisible()
     ? visibleProfiles(EXAMPLE_PROFILES, state).map(p => ({...p, title:p.story, localOnly:false}))
     : [];
-  return [...state.moments, ...examples]
+  // Fusione per id: prima i momenti letti dall'archivio condiviso
+  // (propri già pubblicati e post degli altri iscritti), poi le
+  // copie locali non ancora pubblicate (bozze e pubblicazioni
+  // fallite per rete assente), senza doppioni.
+  const byId = new Map();
+  for (const m of remoteMoments) byId.set(m.id, m);
+  for (const m of state.moments) if (!byId.has(m.id)) byId.set(m.id, m);
+  return [...byId.values(), ...examples]
     .sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 
@@ -15738,6 +21316,10 @@ function hashtagHtml(text) {
 }
 
 async function renderFeed() {
+  // A ogni disegno del feed si rileggono i momenti dall'archivio
+  // condiviso: i post degli altri iscritti (e i miei da altri
+  // dispositivi) compaiono senza riavviare l'app.
+  await refreshRemoteMoments();
   const query = $('#feed-search').value;
   let moments = searchMoments(allMoments(), query, ['name','occupation','country','city','scene','emotion','title','story']);
   if (activeHashtag) moments = filterByHashtag(moments, activeHashtag);
@@ -15756,7 +21338,9 @@ async function renderFeed() {
     return `<article class="moment reel">
       <div class="reel-media">
         ${videoUrl
-          ? `<video controls playsinline preload="metadata" src="${escapeHtml(videoUrl)}"${videoRecord?.musicTrackId ? ` data-music-track="${escapeHtml(videoRecord.musicTrackId)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video><span class="simulated">Video locale</span>${videoRecord?.musicTrackId ? `<button type="button" class="music-toggle" data-music-toggle="${escapeHtml(moment.id)}">🎵 ${escapeHtml(videoRecord.musicTitle || 'Musica')} · attiva</button>` : ''}`
+          ? `<video controls playsinline preload="metadata" src="${escapeHtml(videoUrl)}"${videoRecord?.musicTrackId ? ` data-music-track="${escapeHtml(videoRecord.musicTrackId)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video>${videoRecord?.remoteUrl ? '' : '<span class="simulated">Video locale</span>'}${videoRecord?.musicTrackId ? `<button type="button" class="music-toggle" data-music-toggle="${escapeHtml(moment.id)}">🎵 ${escapeHtml(videoRecord.musicTitle || 'Musica')} · attiva</button>` : ''}`
+          : moment.photoUrl
+          ? `<img class="moment-photo" src="${escapeHtml(moment.photoUrl)}" alt="">`
           : `<div class="video-sim">
         ${moment.simulated ? '<span class="simulated">Profilo e video simulati</span>' : '<span class="simulated">Momento locale</span>'}
         <button class="play" data-play="${escapeHtml(moment.id)}" aria-label="Anteprima momento">▶</button>
@@ -15778,7 +21362,7 @@ async function renderFeed() {
       <div class="meta"><span>${escapeHtml(moment.country)}</span>${moment.city ? `<span>${escapeHtml(moment.city)}</span>` : ''}<span>${escapeHtml(moment.emotion)}</span></div>
       <div class="actions">
         <button data-report="${escapeHtml(moment.id)}">Segnala</button>
-        ${moment.simulated ? `<button data-block="${escapeHtml(moment.id)}">Blocca profilo</button>` : `<button data-delete-moment="${escapeHtml(moment.id)}">Elimina momento</button>`}
+        ${moment.simulated ? `<button data-block="${escapeHtml(moment.id)}">Blocca profilo</button>` : (moment.localOnly || String(moment.ownerId || '') === currentAccountId()) ? `<button data-delete-moment="${escapeHtml(moment.id)}">Elimina momento</button>` : ''}
       </div>
       <div class="comments">
         <strong>Commenti locali</strong>
@@ -15832,9 +21416,14 @@ async function renderFeed() {
     state = addComment(state, form.dataset.commentForm, text);
     saveState(); renderFeed(); toast('Commento salvato localmente.');
   }));
-  document.querySelectorAll('[data-delete-moment]').forEach(btn => btn.addEventListener('click', () => {
-    if (!confirm('Eliminare questo momento locale?')) return;
-    state = deleteMoment(state, btn.dataset.deleteMoment); saveState(); renderAll(); toast('Momento locale eliminato.');
+  document.querySelectorAll('[data-delete-moment]').forEach(btn => btn.addEventListener('click', async () => {
+    if (!confirm('Eliminare questo momento? Se è pubblicato online, sparisce anche dal feed degli altri iscritti.')) return;
+    const target = allMoments().find(m => m.id === btn.dataset.deleteMoment);
+    state = deleteMoment(state, btn.dataset.deleteMoment); saveState();
+    // Se era pubblicato, si toglie anche dall'archivio condiviso:
+    // altrimenti resterebbe nel feed degli altri per sempre.
+    if (target) await removeMomentOnline(target);
+    renderAll(); toast('Momento eliminato.');
   }));
   document.querySelectorAll('[data-delete-comment]').forEach(btn => btn.addEventListener('click', () => {
     state = deleteComment(state, btn.dataset.momentId, btn.dataset.deleteComment); saveState(); renderFeed(); toast('Commento eliminato.');
@@ -15925,11 +21514,11 @@ async function renderLiveStrip() {
   const title = $('#live-strip-title');
   if (!strip || !title) return;
   let lives = [];
-  try { lives = await liveService.listLives('in-diretta'); } catch { lives = []; }
+  try { lives = await liveService.listLivesFor(currentAccountId(), 'in-diretta'); } catch { lives = []; }
   title.hidden = !lives.length;
   strip.innerHTML = lives.map(l => `
     <button class="live-card" type="button" data-live-open="${escapeHtml(l.id)}">
-      <span class="live-card-thumb"><span class="live-badge">${l.saleLive ? 'ASTA' : 'LIVE'}</span><span class="live-card-title">${escapeHtml(l.title || 'Diretta')}</span></span>
+      <span class="live-card-thumb"><span class="live-badge">${l.saleLive ? 'ASTA' : 'LIVE'}</span><span class="live-card-title">${l.visibility === 'privata' ? '🔒 ' : ''}${escapeHtml(l.title || 'Diretta')}</span></span>
       <span class="live-card-meta"><strong>${escapeHtml(l.hostName || '')}</strong><br>${escapeHtml(l.occupation || '')}${l.country ? ` · ${escapeHtml(l.country)}` : ''}</span>
     </button>`).join('');
   strip.querySelectorAll('[data-live-open]').forEach(btn => btn.addEventListener('click', () => {
@@ -15956,7 +21545,7 @@ async function renderVideoFeed() {
   let videos = [];
   let lives = [];
   try { videos = await mediaService.listVideos(); } catch { videos = []; }
-  try { lives = await liveService.listLives('in-diretta'); } catch { lives = []; }
+  try { lives = await liveService.listLivesFor(currentAccountId(), 'in-diretta'); } catch { lives = []; }
   const moments = allMoments();
   const withVideo = moments.filter(m => m.videoId);
   const withoutVideo = moments.filter(m => !m.videoId);
@@ -15998,6 +21587,8 @@ async function renderVideoFeed() {
     return `<article class="vslide">
       ${videoUrl
         ? `<video playsinline loop preload="metadata" src="${escapeHtml(videoUrl)}"${track ? ` data-music-track="${escapeHtml(track.id)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video>`
+        : moment.photoUrl
+        ? `<img class="moment-photo" src="${escapeHtml(moment.photoUrl)}" alt="">`
         : `<div class="vscene"><div class="vscene-big">${escapeHtml(moment.title || moment.story)}</div><div class="vscene-small">${escapeHtml(moment.scene || '')} · ${escapeHtml(moment.emotion || '')}</div></div>`}
       <div class="vrail">
         <span class="vavatar">${escapeHtml(avatarInitials(moment.name))}</span>
@@ -16447,6 +22038,30 @@ function renderAccount() {
   });
 }
 
+// Badge campanella nella barra alta: numero di notifiche non
+// lette, aggiornato da qui e dal giro periodico dei badge
+// (refreshShellBadges). A lettura avvenuta torna a zero e si
+// nasconde: mai un numerino fermo a un conteggio vecchio.
+async function updateNotificationsBadge() {
+  const topBadge = $('#topbar-notifications-badge');
+  if (!topBadge) return;
+  if (!isAuthenticated()) { topBadge.hidden = true; return; }
+  try {
+    const unread = await liveService.unreadNotificationCount(currentAccountId());
+    topBadge.hidden = unread === 0;
+    topBadge.textContent = unread > 0 ? String(unread) : '';
+  } catch { topBadge.hidden = true; }
+}
+
+// Aggiorna INSIEME i due badge della barra (campanella notifiche
+// e voce Messaggi): li chiama il giro di presenza ogni 4 secondi,
+// così i conteggi seguono gli aggiornamenti reali (Firestore col
+// cloud attivo) senza dover cambiare schermata.
+async function refreshShellBadges() {
+  await updateNotificationsBadge();
+  await updateMessagesBadge();
+}
+
 async function renderNotifications() {
   const list = $('#notifications-list');
   if (!list) return;
@@ -16486,18 +22101,29 @@ const liveCaptionState = {
   cache: new Map()
 };
 
-// Filtri video e reazioni della diretta (completamento 2026-12-28):
-// il filtro scelto (preset in src/live.js) si applica al riquadro
-// video su questo schermo; le reazioni sono cuori animati con
-// conteggio di sessione, solo animazione e conteggio locale.
-const liveFilterState = { id: 'nessuno' };
-const liveReactionsState = { liveId: null, count: 0 };
+// Filtri video e reazioni della diretta (completamento 2026-12-28;
+// reazioni condivise e filtro nel flusso dalla release 1.4.2):
+// - il filtro scelto dal CONDUTTORE entra nel flusso pubblicato
+//   (traccia da canvas filtrato del provider Agora): la schermata
+//   dichiara il modo reale («flusso» o «anteprima») tornato da
+//   applyStreamFilter; gli spettatori NON riapplicano il CSS se il
+//   filtro è già nel flusso (videoFilterMode sul documento);
+// - le reazioni viaggiano sul canale dati condiviso (servizio
+//   dirette, collezione «messages»): conteggi uguali per tutti e
+//   cuori animati anche per le reazioni degli altri, scoperti dal
+//   giro di aggiornamento liveSocial.
+const liveFilterState = { id: 'nessuno', mode: null };
+const liveSocialState = { liveId: null, timer: null, seenReactionIds: new Set(), counts: { totale: 0 } };
 
-function applyLiveVideoFilter(panel, mine) {
+function applyLiveVideoFilter(panel, mine, isHost = false) {
   const preset = liveVideoFilter(liveFilterState.id);
   const stage = panel.querySelector('#live-video-stage');
-  if (stage) stage.style.filter = preset.css || '';
-  liveService.setVideoFilter(preset.css || '');
+  // Conduttore: CSS sulla propria anteprima + provider (che lo
+  // mette anche nel flusso, se la traccia filtrata è attiva).
+  // Spettatore: CSS locale SOLO se il filtro non è già nel flusso.
+  const streamFiltered = mine?.videoFilterMode === 'flusso';
+  if (stage) stage.style.filter = (isHost || !streamFiltered) ? (preset.css || '') : '';
+  if (isHost) liveService.setVideoFilter(preset.css || '');
   const overlay = panel.querySelector('#live-stage-overlay');
   if (overlay) {
     const symbols = preset.overlay === 'cuori' ? '❤️' : preset.overlay === 'festa' ? '🎉' : '';
@@ -16508,6 +22134,41 @@ function applyLiveVideoFilter(panel, mine) {
   panel.querySelectorAll('[data-live-filter]').forEach(chip => {
     chip.classList.toggle('selected', chip.dataset.liveFilter === liveFilterState.id);
   });
+}
+
+function updateLiveReactionCounts(panel) {
+  if (!panel) return;
+  for (const kind of LIVE_REACTION_KINDS) {
+    const el = panel.querySelector(`[data-reaction-count="${kind.id}"]`);
+    if (el) el.textContent = String(liveSocialState.counts[kind.id] || 0);
+  }
+  const total = panel.querySelector('#live-reaction-total');
+  if (total) total.textContent = String(liveSocialState.counts.totale || 0);
+}
+
+function stopLiveSocialPolling() {
+  if (liveSocialState.timer) { clearInterval(liveSocialState.timer); liveSocialState.timer = null; }
+}
+
+// Giro di aggiornamento sociale della diretta (ogni 4 secondi,
+// come i sottotitoli): rilegge reazioni condivise e ospiti dal
+// servizio e aggiorna SOLO i riquadri interessati, senza ridisegnare
+// il pannello (che perderebbe commenti e video in corso).
+async function refreshLiveSocial() {
+  const panel = $('#live-panel');
+  if (!panel || !liveSocialState.liveId) return;
+  let live = null;
+  try { live = await liveService.getLive(liveSocialState.liveId); } catch { live = null; }
+  if (!live || live.state !== 'in-diretta') return;
+  try {
+    const reactions = await liveService.listLiveReactions(live.id);
+    const fresh = reactions.filter(r => !liveSocialState.seenReactionIds.has(r.id));
+    for (const r of reactions) liveSocialState.seenReactionIds.add(r.id);
+    liveSocialState.counts = liveReactionCounts(reactions);
+    updateLiveReactionCounts(panel);
+    if (fresh.length) spawnLiveHearts(panel, Math.min(10, fresh.length * 2));
+  } catch { /* giro saltato: riprova al prossimo */ }
+  renderLiveGuestsBox(panel, live);
 }
 
 function spawnLiveHearts(panel, count) {
@@ -16524,6 +22185,92 @@ function spawnLiveHearts(panel, count) {
     layer.appendChild(el);
     setTimeout(() => el.remove(), heart.delay + heart.duration + 100);
   }
+}
+
+// Riquadro OSPITI della diretta (1.4.2): conduttore che invita,
+// invitato che accetta/rifiuta e va in onda, ospite che esce senza
+// chiudere la diretta, ospiti in onda visibili a tutti. Si
+// ridisegna da solo a ogni giro sociale e dopo ogni azione.
+function renderLiveGuestsBox(panel, live) {
+  const box = panel?.querySelector('#live-guests-box');
+  if (!box || !live) return;
+  const me = currentAccountId();
+  const isHost = String(live.hostId) === me;
+  const guests = Array.isArray(live.guestInvites) ? live.guestInvites : [];
+  const onAir = guests.filter(g => g.status === 'in-onda');
+  const myInvite = guests.find(g => String(g.userId) === me) || null;
+  const statusLabel = { invitato: 'invito in attesa', accettato: 'ha accettato', rifiutato: 'ha rifiutato', 'in-onda': '🔴 in onda', uscito: 'è uscito', rimosso: 'rimosso' };
+  box.innerHTML = `
+    <strong>🎙️ Ospiti in diretta</strong>
+    ${live.visibility === 'privata' ? '<p class="muted">🔒 Diretta privata: la vedono solo il conduttore e gli invitati.</p>' : ''}
+    ${onAir.length ? `<p>In onda anche: ${onAir.map(g => `<strong>${escapeHtml(g.userName || 'Ospite')}</strong>`).join(', ')}</p>` : '<p class="muted">Nessun ospite in onda: il conduttore può invitare uno spettatore a trasmettere con lui.</p>'}
+    ${isHost ? `
+      <form class="comment-form" id="live-guest-invite-form">
+        <input name="guest" maxlength="120" placeholder="Nome o email dello spettatore da invitare a trasmettere" aria-label="Spettatore da invitare come ospite">
+        <button class="secondary" type="submit">Invita come ospite</button>
+      </form>
+      ${guests.length ? `<div>${guests.map(g => `<p class="comment"><strong>${escapeHtml(g.userName || 'Spettatore')}</strong> — ${statusLabel[g.status] || g.status} ${g.status === 'invitato' || g.status === 'accettato' || g.status === 'in-onda' ? `<button class="secondary" type="button" data-guest-remove="${escapeHtml(g.userId)}">Rimuovi</button>` : ''}</p>`).join('')}</div>` : ''}
+    ` : ''}
+    ${!isHost && myInvite?.status === 'invitato' ? `
+      <p class="comment"><strong>${escapeHtml(live.hostName)}</strong> ti invita a trasmettere con lui in questa diretta.</p>
+      <div class="actions">
+        <button class="primary" type="button" data-guest-respond="accept">Accetta e preparati a trasmettere</button>
+        <button class="secondary" type="button" data-guest-respond="refuse">Rifiuta</button>
+      </div>
+    ` : ''}
+    ${!isHost && myInvite?.status === 'accettato' ? `
+      <p class="comment">Hai accettato l’invito: quando sei pronto, vai in onda come ospite (telecamera e microfono si accendono).</p>
+      <div class="actions"><button class="primary" type="button" data-guest-join>🔴 Vai in onda come ospite</button></div>
+    ` : ''}
+    ${!isHost && myInvite?.status === 'in-onda' ? `
+      <p class="comment">Sei in onda come ospite: gli spettatori vedono anche te.</p>
+      <div class="actions"><button class="secondary" type="button" data-guest-leave>Esci dalla diretta (resta aperta)</button></div>
+    ` : ''}
+    ${!isHost && myInvite?.status === 'uscito' ? `
+      <p class="comment">Sei uscito dalla diretta come ospite: la diretta del conduttore è continuata.</p>
+      <div class="actions"><button class="secondary" type="button" data-guest-join>Torna in onda come ospite</button></div>
+    ` : ''}
+    ${!isHost && myInvite?.status === 'rifiutato' ? '<p class="muted">Hai rifiutato l’invito a trasmettere in questa diretta.</p>' : ''}
+  `;
+  box.querySelector('#live-guest-invite-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const text = String(new FormData(event.currentTarget).get('guest') || '').trim();
+    if (!text) return;
+    const resolved = await resolveLiveInviteeIds(text);
+    if (resolved.missing.length || !resolved.ids.length) { toast(`Spettatore non trovato tra gli iscritti: ${resolved.missing.join(', ') || text}.`); return; }
+    let profiles = [];
+    try { profiles = (await accountService.listProfiles()) || []; } catch { profiles = []; }
+    const guestProfile = profiles.find(p => p.id === resolved.ids[0]);
+    const result = await liveService.inviteLiveGuest(live.id, { id: me }, { id: resolved.ids[0], name: guestProfile?.name || text });
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast(result.alreadyInvited ? 'Questo spettatore è già invitato.' : 'Invito inviato: lo spettatore lo vede nella diretta e nelle notifiche.');
+    refreshLiveSocial();
+  });
+  box.querySelectorAll('[data-guest-remove]').forEach(btn => btn.addEventListener('click', async () => {
+    const result = await liveService.removeLiveGuest(live.id, me, btn.dataset.guestRemove);
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast('Ospite rimosso dalla diretta.');
+    refreshLiveSocial();
+  }));
+  box.querySelectorAll('[data-guest-respond]').forEach(btn => btn.addEventListener('click', async () => {
+    const result = await liveService.respondLiveGuestInvite(live.id, me, btn.dataset.guestRespond === 'accept');
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast(btn.dataset.guestRespond === 'accept' ? 'Invito accettato: quando sei pronto, vai in onda come ospite.' : 'Invito rifiutato.');
+    refreshLiveSocial();
+  }));
+  box.querySelector('[data-guest-join]')?.addEventListener('click', async () => {
+    const stage = panel.querySelector('#live-video-stage');
+    const result = await liveService.joinLiveGuest(live.id, { id: me, name: currentDisplayName() }, { localElement: stage || undefined });
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast('Sei in onda come ospite: gli spettatori vedono anche te.');
+    renderLive();
+  });
+  box.querySelector('[data-guest-leave]')?.addEventListener('click', async () => {
+    const result = await liveService.leaveLiveGuest(live.id, me);
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    toast('Sei uscito dalla diretta: la diretta del conduttore continua.');
+    renderLive();
+  });
 }
 
 function stopLiveCaptionPolling() {
@@ -16650,13 +22397,17 @@ async function renderLive() {
   }
   const me = currentAccountId();
   const followers = (await liveService.listFollowers(me)).length;
-  const active = await liveService.listLives('in-diretta');
+  // Solo le dirette VISIBILI a me (1.4.2): le private degli altri,
+  // dove non sono invitato, qui non esistono nemmeno.
+  const active = await liveService.listLivesFor(me, 'in-diretta');
   const mine = active.find(l => l.hostId === me) || active[0];
   if (!mine) {
     stopLiveShopPolling();
     stopLiveCaptionPolling();
+    stopLiveSocialPolling();
     if (liveCaptionState.active) stopHostCaptions();
     liveCaptionState.liveId = null;
+    liveSocialState.liveId = null;
     panel.innerHTML = `<div class="card"><p class="muted">${t('live.none')} ${t('live.followers', { count: followers })}</p></div>`;
     return;
   }
@@ -16665,6 +22416,21 @@ async function renderLive() {
     if (liveCaptionState.active) stopHostCaptions();
     liveCaptionState.liveId = mine.id;
     liveCaptionState.cache = new Map();
+  }
+  if (liveSocialState.liveId !== mine.id) {
+    stopLiveSocialPolling();
+    liveSocialState.liveId = mine.id;
+    liveSocialState.seenReactionIds = new Set();
+    liveSocialState.counts = { totale: 0 };
+    liveFilterState.id = mine.videoFilterId || 'nessuno';
+    liveFilterState.mode = mine.videoFilterMode || null;
+    // Primo giro immediato: conteggi condivisi e ospiti veri, non
+    // gli zeri del primo disegno.
+    try {
+      const reactions = await liveService.listLiveReactions(mine.id);
+      for (const r of reactions) liveSocialState.seenReactionIds.add(r.id);
+      liveSocialState.counts = liveReactionCounts(reactions);
+    } catch { /* conteggi a zero finché il giro sociale non li legge */ }
   }
   const isHost = mine.hostId === me;
   const comments = await liveService.listLiveComments(mine.id);
@@ -16680,14 +22446,19 @@ async function renderLive() {
       </div>
       <div class="live-filters" role="group" aria-label="Filtri video della diretta">
         <strong>Filtri video:</strong>
+        ${isHost ? `
         ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip" data-live-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
-        <p class="muted">Il filtro si applica subito al video su questo schermo (anteprima di chi trasmette e riproduzione di chi guarda da questo dispositivo).</p>
+        <p class="muted" id="live-filter-note">${liveFilterState.mode === 'flusso' ? 'Filtro attivo DENTRO il video che gli spettatori ricevono.' : 'Il filtro scelto entra nel video che gli spettatori ricevono (traccia filtrata); se il servizio video non la sostiene, resta sull’anteprima e viene dichiarato.'}</p>
+        ` : `<p class="muted">Filtro del conduttore: <strong>${escapeHtml(liveVideoFilter(mine.videoFilterId || 'nessuno').name)}</strong>${mine.videoFilterMode === 'flusso' ? ' — è già dentro il video che stai guardando.' : ''}</p>`}
       </div>
       <div class="live-reactions">
-        <button class="secondary" type="button" id="live-like">❤️ Mi piace</button>
-        <span id="live-like-count">${liveReactionsState.liveId === mine.id ? liveReactionsState.count : 0} ❤️</span>
-        <span class="muted">Tocca più volte: ogni tocco è una raffica di cuori.</span>
+        <strong>Reazioni di tutti, condivise in diretta:</strong>
+        <div class="actions">
+          ${LIVE_REACTION_KINDS.map(k => `<button class="secondary" type="button" data-live-reaction="${k.id}">${k.icon} ${escapeHtml(k.name)} <span data-reaction-count="${k.id}">${liveSocialState.counts[k.id] || 0}</span></button>`).join('')}
+        </div>
+        <span class="muted">Totale reazioni: <span id="live-reaction-total">${liveSocialState.counts.totale || 0}</span> — le vedono il conduttore e tutti gli spettatori: ogni tocco viaggia sul canale della diretta.</span>
       </div>
+      <div class="live-guests" id="live-guests-box"></div>
       <div class="live-gifts">
         <strong>🎁 Regali ${isHost ? 'ricevuti' : `per ${escapeHtml(mine.hostName)}`}</strong>
         <p class="muted">Le tue monete: <span id="live-coin-balance">…</span></p>
@@ -16718,7 +22489,7 @@ async function renderLive() {
         <label>${t('live.viewerLang')} <select id="live-caption-viewer-lang">${novitaLangOptions(liveCaptionState.viewerLang)}</select></label>
         <div id="live-captions-box"><p class="muted">${t('live.captionsWaiting')}</p></div>
       </div>
-      <div class="actions"><button class="danger-button" type="button" id="live-end">${t('live.end')}</button></div>
+      ${isHost ? `<div class="actions"><button class="danger-button" type="button" id="live-end">${t('live.end')}</button></div>` : ''}
     </div>`;
   panel.querySelector('#live-comment-form').addEventListener('submit', async event => {
     event.preventDefault();
@@ -16728,25 +22499,48 @@ async function renderLive() {
     if (!result.ok) { toast(result.errors.join(' ')); return; }
     renderLive();
   });
-  // Riquadro video: anteprima della telecamera del conduttore (il
-  // provider Agora la aggancia qui) e filtro corrente applicato.
+  // Riquadro video: anteprima della telecamera di chi trasmette
+  // (conduttore o ospite in onda: il provider Agora la aggancia
+  // qui) e filtro corrente applicato.
   const stageEl = panel.querySelector('#live-video-stage');
-  if (stageEl && isHost) liveService.playLocalPreview(stageEl);
-  applyLiveVideoFilter(panel, mine);
+  const meOnAirAsGuest = (mine.guestInvites || []).some(g => String(g.userId) === me && g.status === 'in-onda');
+  if (stageEl && (isHost || meOnAirAsGuest)) liveService.playLocalPreview(stageEl);
+  applyLiveVideoFilter(panel, mine, isHost);
   // Mani nel Mondo Shop: vetrina, pannello venditore e aste.
   setupLiveShop(panel, mine, isHost);
-  panel.querySelectorAll('[data-live-filter]').forEach(chip => chip.addEventListener('click', () => {
+  // Filtri (solo conduttore): la scelta entra nel FLUSSO pubblicato
+  // tramite il provider (traccia da canvas filtrato) e il modo reale
+  // viene dichiarato nella nota sotto i filtri e salvato sul
+  // documento, così gli spettatori sanno com'è fatto il video.
+  panel.querySelectorAll('[data-live-filter]').forEach(chip => chip.addEventListener('click', async () => {
     liveFilterState.id = chip.dataset.liveFilter;
-    applyLiveVideoFilter(panel, mine);
+    const preset = liveVideoFilter(liveFilterState.id);
+    applyLiveVideoFilter(panel, mine, isHost);
+    const applied = await liveService.applyStreamFilter(preset.css || '').catch(() => ({ applied: false, mode: 'anteprima' }));
+    liveFilterState.mode = applied.mode || null;
+    await liveService.setLiveVideoFilter(mine.id, me, preset.id, liveFilterState.mode).catch(() => null);
+    const note = panel.querySelector('#live-filter-note');
+    if (note) {
+      note.textContent = liveFilterState.mode === 'flusso'
+        ? `Filtro «${preset.name}» attivo DENTRO il video che gli spettatori ricevono.`
+        : preset.id === 'nessuno'
+          ? 'Nessun filtro attivo.'
+          : `Filtro «${preset.name}» solo sull’anteprima di questo dispositivo: il servizio video non ha accettato la traccia filtrata, gli spettatori vedono il video normale.`;
+    }
   }));
-  // Reazioni: ogni tocco alza il conteggio e lancia una raffica.
-  if (liveReactionsState.liveId !== mine.id) { liveReactionsState.liveId = mine.id; liveReactionsState.count = 0; const c = panel.querySelector('#live-like-count'); if (c) c.textContent = '0 ❤️'; }
-  panel.querySelector('#live-like').addEventListener('click', () => {
-    liveReactionsState.count += 1;
-    const countEl = panel.querySelector('#live-like-count');
-    if (countEl) countEl.textContent = `${liveReactionsState.count} ❤️`;
+  // Reazioni CONDIVISE (1.4.2): ogni tocco scrive un evento sul
+  // canale dati della diretta; il contatore è la somma degli
+  // eventi di tutti e si aggiorna per tutti (giro sociale).
+  panel.querySelectorAll('[data-live-reaction]').forEach(btn => btn.addEventListener('click', async () => {
+    const result = await liveService.addLiveReaction(mine.id, { fromId: me, authorName: currentDisplayName(), kind: btn.dataset.liveReaction });
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
     spawnLiveHearts(panel, 6);
-  });
+    refreshLiveSocial();
+  }));
+  renderLiveGuestsBox(panel, mine);
+  if (!liveSocialState.timer) {
+    liveSocialState.timer = setInterval(() => { refreshLiveSocial().catch(() => {}); }, 4000);
+  }
   // Regali e monete: saldo, invio regali, registro della diretta.
   const refreshGiftUi = async () => {
     const balanceEl = panel.querySelector('#live-coin-balance');
@@ -16790,7 +22584,7 @@ async function renderLive() {
       showPackNote(`Acquisto non riuscito: riprova. Dettaglio tecnico: ${error?.message || error}`);
     }
   }));
-  panel.querySelector('#live-end').addEventListener('click', async () => {
+  panel.querySelector('#live-end')?.addEventListener('click', async () => {
     stopHostCaptions();
     stopLiveCaptionPolling();
     await liveService.endLive(mine.id);
@@ -17532,10 +23326,17 @@ async function toggleCallCamera() {
 // Presenza: ogni pochi secondi si controlla se qualcuno sta
 // chiamando (la schermata di arrivo compare solo con l'app
 // aperta: è il limite dichiarato delle notifiche push assenti).
+let badgeTimer = null;
+
 function startPresenceLoops() {
   if (presenceTimer || !isAuthenticated()) return;
   presenceTimer = setInterval(checkIncomingCalls, 4000);
   checkIncomingCalls();
+  // Badge non letti (notifiche e messaggi): stesso giro di
+  // aggiornamento della presenza — ogni 4 secondi i conteggi si
+  // riallineano ai dati veri, e a lettura avvenuta si azzerano.
+  refreshShellBadges().catch(() => {});
+  if (!badgeTimer) badgeTimer = setInterval(() => { refreshShellBadges().catch(() => {}); }, 4000);
 }
 
 async function checkIncomingCalls() {
@@ -18101,7 +23902,7 @@ async function refreshLiveShop(liveId) {
   if (!wrap || !isAuthenticated()) return;
   const me = accountService.currentUser();
   if (!me) return;
-  const lives = await liveService.listLives('in-diretta').catch(() => []);
+  const lives = await liveService.listLivesFor(me.id, 'in-diretta').catch(() => []);
   const live = lives.find(l => l.id === liveId);
   if (!live) { wrap.innerHTML = ''; return; }
   const isHost = String(live.hostId) === String(me.id);
@@ -20501,7 +26302,109 @@ document.querySelectorAll('[data-catalog]').forEach(btn => btn.addEventListener(
 // Notifiche. Compositore in Home e scorciatoie varie portano alle
 // viste vere.
 $('#topbar-coins')?.addEventListener('click', () => navigateTo({ view: 'profile', catalogMode, modal: null }));
-$('#topbar-search')?.addEventListener('click', () => navigateTo({ view: 'esplora', catalogMode, modal: null }));
+// ------------------------------------------------------------------
+// RICERCA GLOBALE nella barra alta (1.4.2, stile Facebook): la
+// casella è SEMPRE visibile e cerca tra gli iscritti veri — con il
+// cloud attivo i profili letti da Firestore — per nome, mestiere
+// e posto (Paese e città), con la stessa ricerca di Esplora
+// (searchItems, insensibile ad accenti e maiuscole). Toccando un
+// risultato si apre Esplora Persone già filtrato su quella
+// persona, con le sue azioni vere (Segui, Scrivi, Videochiama).
+// ------------------------------------------------------------------
+const globalSearchState = { timer: null, profiles: [], profilesAt: 0 };
+
+async function globalSearchProfiles() {
+  const now = Date.now();
+  if (globalSearchState.profiles.length && now - globalSearchState.profilesAt < 30000) return globalSearchState.profiles;
+  let people;
+  if (demoContentVisible()) {
+    people = visibleProfiles(EXAMPLE_PROFILES, state);
+  } else if (typeof accountService.listProfiles === 'function') {
+    const blocked = new Set(state.blockedIds || []);
+    try { people = (await accountService.listProfiles()).filter(p => !blocked.has(p.id)); }
+    catch { people = []; }
+  } else {
+    people = [];
+  }
+  globalSearchState.profiles = people;
+  globalSearchState.profilesAt = now;
+  return people;
+}
+
+function closeGlobalSearchResults() {
+  const box = $('#global-search-results');
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+}
+
+async function runGlobalSearch() {
+  const input = $('#global-search');
+  const box = $('#global-search-results');
+  if (!input || !box) return;
+  const query = input.value.trim();
+  if (!query) { closeGlobalSearchResults(); return; }
+  if (!isAuthenticated()) {
+    box.innerHTML = '<p class="search-empty">Accedi o registrati per cercare le persone iscritte.</p>';
+    box.hidden = false;
+    return;
+  }
+  const people = await globalSearchProfiles();
+  const found = searchItems(people, query, ['name', 'occupation', 'country', 'city']).slice(0, 8);
+  box.innerHTML = found.length
+    ? `<p class="search-head">Persone</p>` + found.map(p => `
+      <button type="button" class="search-result" data-search-person="${escapeHtml(p.id)}" data-search-name="${escapeHtml(p.name)}">
+        <span class="search-avatar" aria-hidden="true">${escapeHtml(String(p.name || '?').trim().charAt(0).toUpperCase() || '?')}</span>
+        <span class="search-result-text"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.occupation || '')}${p.city || p.country ? ` · ${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}` : ''}</span></span>
+      </button>`).join('')
+    : `<p class="search-empty">Nessun iscritto trovato per «${escapeHtml(query)}»: prova con un nome, un mestiere o un posto.</p>`;
+  box.hidden = false;
+  box.querySelectorAll('[data-search-person]').forEach(btn => btn.addEventListener('click', () => {
+    const name = btn.dataset.searchName || '';
+    closeGlobalSearchResults();
+    catalogMode = 'people';
+    navigateTo({ view: 'esplora', catalogMode, modal: null });
+    const peopleSearch = $('#people-search');
+    if (peopleSearch) peopleSearch.value = name;
+    renderCatalog();
+  }));
+}
+
+{
+  const input = $('#global-search');
+  if (input) {
+    input.addEventListener('input', () => {
+      if (globalSearchState.timer) clearTimeout(globalSearchState.timer);
+      globalSearchState.timer = setTimeout(() => { runGlobalSearch().catch(() => {}); }, 180);
+    });
+    input.addEventListener('focus', () => { if (input.value.trim()) runGlobalSearch().catch(() => {}); });
+    input.addEventListener('keydown', event => { if (event.key === 'Escape') { closeGlobalSearchResults(); input.blur(); } });
+    document.addEventListener('click', event => {
+      if (!event.target.closest('.topbar-search')) closeGlobalSearchResults();
+    });
+  }
+}
+
+// ------------------------------------------------------------------
+// TEMA CHIARO/SCURO (1.4.2): lo script inline in index.html ha già
+// applicato il tema giusto al primo disegno (scelta salvata o
+// impostazione di sistema); qui si allinea l'interruttore nel
+// Profilo e si salva ogni cambio, ricordato tra le sessioni.
+// ------------------------------------------------------------------
+{
+  const current = initialTheme({
+    storage: window.localStorage,
+    matchMediaFn: typeof window.matchMedia === 'function' ? (q => window.matchMedia(q)) : undefined,
+    root: document.documentElement
+  });
+  const toggle = $('#theme-toggle');
+  if (toggle) {
+    toggle.checked = current === 'dark';
+    toggle.addEventListener('change', () => {
+      const next = toggle.checked ? 'dark' : 'light';
+      applyTheme(document.documentElement, next);
+      saveTheme(window.localStorage, next);
+    });
+  }
+}
 $('#topbar-notifications')?.addEventListener('click', () => navigateTo({ view: 'notifiche', catalogMode, modal: null }));
 document.querySelectorAll('[data-composer-go]').forEach(btn => btn.addEventListener('click', () => {
   navigateTo({ view: btn.dataset.composerGo === 'live' ? 'live' : 'create', catalogMode, modal: null });
@@ -20576,7 +26479,24 @@ $('#video-input').addEventListener('change', event => {
   preview.src = videoObjectUrl;
   preview.hidden = false;
   syncPreviewMusic();
-  toast('Video in anteprima locale: non è stato caricato online.');
+  toast('Video in anteprima: verrà caricato online quando pubblichi il momento.');
+});
+
+$('#moment-photo-input').addEventListener('change', event => {
+  const file = event.target.files?.[0];
+  selectedMomentPhotoFile = file || null;
+  const preview = $('#moment-photo-preview');
+  if (momentPhotoObjectUrl) URL.revokeObjectURL(momentPhotoObjectUrl);
+  momentPhotoObjectUrl = null;
+  preview.removeAttribute('src');
+  if (!file) { preview.hidden = true; return; }
+  if (!file.type.startsWith('image/')) {
+    event.target.value = ''; selectedMomentPhotoFile = null; preview.hidden = true;
+    toast('Scegli un file immagine valido.'); return;
+  }
+  momentPhotoObjectUrl = URL.createObjectURL(file);
+  preview.src = momentPhotoObjectUrl;
+  preview.hidden = false;
 });
 
 // ---------------------------------------------------------------
@@ -20595,20 +26515,30 @@ function syncPreviewMusic() {
   if (previewMusicHandle) { previewMusicHandle.detach(); previewMusicHandle = null; }
   const trackId = select.value || '';
   if (trackId && !preview.hidden) previewMusicHandle = attachMusicToVideo(preview, audio, trackId);
+  // Info del brano scelto: artista e credito con la licenza PROPRIA
+  // del brano (per Eric Matyas la riga è il credito esatto chiesto
+  // dalla sua licenza: «Music by Eric Matyas, www.soundimage.org»).
+  const creditEl = $('#music-selected-credit');
+  if (creditEl) {
+    const track = trackId ? musicTrackById(trackId) : null;
+    creditEl.textContent = track ? musicCreditLine(track) : '';
+  }
 }
 {
   const select = $('#music-select');
   if (select) {
-    // Selettore raggruppato per atmosfera (optgroup): con 20 brani
+    // Selettore raggruppato per atmosfera (optgroup): con 283 brani
     // l'elenco piatto sarebbe illeggibile; ogni gruppo è un'atmosfera
-    // e ogni brano si può sentire in anteprima col video.
+    // e ogni brano si può sentire in anteprima col video. Ogni voce
+    // mostra anche l'artista (dal catalogo unito non c'è più un
+    // solo autore).
     for (const { group, tracks } of musicTracksByGroup()) {
       const optgroup = document.createElement('optgroup');
       optgroup.label = group;
       for (const track of tracks) {
         const option = document.createElement('option');
         option.value = track.id;
-        option.textContent = `🎵 ${track.title} — ${track.mood}`;
+        option.textContent = `🎵 ${track.title} — ${track.artist} · ${track.mood}`;
         optgroup.appendChild(option);
       }
       select.appendChild(optgroup);
@@ -20616,19 +26546,34 @@ function syncPreviewMusic() {
     select.addEventListener('change', syncPreviewMusic);
   }
   const credits = $('#music-credits');
-  if (credits) credits.textContent = `Brani liberi da diritti (CC BY 4.0): ${musicCredits().join(' ')}`;
+  if (credits) credits.textContent = `Brani liberi da diritti, ognuno con la sua licenza: ${musicCredits().join(' ')}`;
 }
 
 $('#moment-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.currentTarget));
+  const form = event.currentTarget;
+  const data = Object.fromEntries(new FormData(form));
   const occupation = String(data.otherOccupation || data.occupation || '').trim();
   const country = COUNTRIES.find(c => normalize(c.name) === normalize(data.country));
   const input = {...data, occupation, country: country?.name || data.country, countryCode: country?.code || '', rulesAccepted: data.rulesAccepted === 'on'};
   const errors = validateMoment(input);
   $('#form-error').textContent = errors.join(' ');
   if (errors.length) return;
-  const moment = createMoment(input);
+  const notes = [];
+  // Foto del momento (release 1.4.2): caricamento reale sullo spazio
+  // esterno (Cloudinary), come le foto dei prodotti Shop e gli
+  // allegati chat. Senza URL remoto la foto resterebbe su questo
+  // telefono e gli altri non la vedrebbero: se il caricamento non
+  // riesce, il momento esce senza foto e l'esito viene dichiarato.
+  let photoUrl = '';
+  if (selectedMomentPhotoFile) {
+    const uploaded = mediaStorageAdapter
+      ? await mediaStorageAdapter.upload(selectedMomentPhotoFile, { folder: 'mani-nel-mondo/momenti' }).catch(() => null)
+      : null;
+    if (uploaded?.ok && uploaded.remoteUrl) photoUrl = uploaded.remoteUrl;
+    else notes.push('Foto non caricata online: il momento è uscito senza foto.');
+  }
+  const moment = createMoment({ ...input, ownerId: currentAccountId(), photoUrl });
   if (selectedVideoFile && videoObjectUrl) {
     const registered = await mediaService.registerVideo(
       { title: input.title, ownerId: currentAccountId(), ownerName: input.name, occupation, country: input.country, hashtags: moment.hashtags, musicTrackId: String(data.musicTrackId || '') },
@@ -20638,14 +26583,37 @@ $('#moment-form').addEventListener('submit', async event => {
       await mediaService.attachLocalBlob(registered.item.id, videoObjectUrl);
       moment.videoId = registered.item.id;
       videoObjectUrl = null; // l'URL passa al player del feed: non revocarlo
+      // Caricamento REALE del file video (release 1.4.2, buco chiuso
+      // dal controllo A-Z): senza uploadVideo la scheda restava con
+      // remoteUrl null e il file solo su questo dispositivo; ora la
+      // scheda nell'archivio condiviso porta l'URL remoto e il feed
+      // degli altri iscritti riproduce il video vero.
+      const uploaded = await mediaService.uploadVideo(registered.item.id, selectedVideoFile).catch(() => null);
+      if (!uploaded?.ok) notes.push('Video non caricato online: per ora si vede solo su questo dispositivo.');
     }
   }
   selectedVideoFile = null;
+  selectedMomentPhotoFile = null;
+  if (momentPhotoObjectUrl) URL.revokeObjectURL(momentPhotoObjectUrl);
+  momentPhotoObjectUrl = null;
   if (previewMusicHandle) { previewMusicHandle.detach(); previewMusicHandle = null; }
+  // Pubblicazione online del post (release 1.4.2): la scheda va
+  // anche nell'archivio condiviso — Firestore col cloud attivo —
+  // così gli altri iscritti la vedono nel feed. A pubblicazione
+  // riuscita la copia locale perde il marchio «solo locale».
+  const published = await publishMomentOnline(moment);
+  if (published.ok) {
+    moment.localOnly = false;
+    remoteMoments = [published.item, ...remoteMoments.filter(m => m.id !== moment.id)];
+  } else {
+    notes.push('Pubblicazione online non riuscita: il momento resta su questo dispositivo, riprova con la connessione.');
+  }
   state.moments = [moment, ...state.moments];
-  saveState(); event.currentTarget.reset(); $('#video-preview').hidden = true; if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl); videoObjectUrl = null; renderAll();
+  saveState(); form.reset(); $('#video-preview').hidden = true; $('#moment-photo-preview').hidden = true; if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl); videoObjectUrl = null; renderAll();
   navigateTo({ view: 'feed', catalogMode, modal: null });
-  toast('Momento salvato localmente. Non è ancora pubblicato online.');
+  toast(published.ok
+    ? (notes.length ? `Momento pubblicato. ${notes.join(' ')}` : 'Momento pubblicato: lo vedono tutti gli iscritti.')
+    : `Momento salvato su questo dispositivo. ${notes.join(' ')}`);
 });
 
 $('#profile-form').addEventListener('submit', event => {
@@ -20744,6 +26712,29 @@ $('#register-form').addEventListener('submit', async event => {
   }
 });
 
+// Dirette private (1.4.2): nomi o email scritti dal conduttore
+// vengono risolti negli id dei profili iscritti; chi non si trova
+// viene dichiarato nel modulo, mai ignorato in silenzio.
+async function resolveLiveInviteeIds(text) {
+  const wanted = String(text || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (!wanted.length) return { ids: [], missing: [] };
+  let profiles = [];
+  try { profiles = typeof accountService.listProfiles === 'function' ? await accountService.listProfiles() : []; } catch { profiles = []; }
+  const ids = [];
+  const missing = [];
+  for (const name of wanted) {
+    const needle = normalize(name);
+    const found = (profiles || []).find(p => normalize(p.name || '') === needle || normalize(p.email || '') === needle);
+    if (found) ids.push(found.id); else missing.push(name);
+  }
+  return { ids: [...new Set(ids)], missing };
+}
+
+$('#live-visibility')?.addEventListener('change', event => {
+  const row = $('#live-invitees-row');
+  if (row) row.hidden = event.target.value !== 'privata';
+});
+
 $('#live-form').addEventListener('submit', async event => {
   event.preventDefault();
   // Il modulo si cattura SUBITO: dopo un await, event.currentTarget
@@ -20757,12 +26748,30 @@ $('#live-form').addEventListener('submit', async event => {
   errorEl.textContent = '';
   try {
     const data = Object.fromEntries(new FormData(form));
+    // Diretta privata: gli invitati si risolvono PRIMA di partire;
+    // un nome non trovato ferma l'avvio e viene detto nel modulo.
+    const visibility = data.visibility === 'privata' ? 'privata' : 'pubblica';
+    let invitedIds = [];
+    if (visibility === 'privata') {
+      const resolved = await resolveLiveInviteeIds(data.privateInvitees);
+      if (resolved.missing.length) {
+        errorEl.textContent = `Invitati non trovati tra gli iscritti: ${resolved.missing.join(', ')}. Controlla nome o email e riprova.`;
+        return;
+      }
+      if (!resolved.ids.length) {
+        errorEl.textContent = 'Diretta privata senza invitati: scrivi almeno un nome o un’email di un iscritto.';
+        return;
+      }
+      invitedIds = resolved.ids;
+    }
     const result = await liveService.startLive({
       title: data.title,
       hostId: currentAccountId(),
       hostName: currentDisplayName(),
       occupation: currentOccupation(),
       country: currentCountry(),
+      visibility,
+      invitedIds,
       // Diretta di vendita Mani nel Mondo Shop: solo se il
       // commerciante attivo ha spuntato l'opzione nel modulo.
       isSaleLive: data.saleLive === 'on' && isSellerProfile(accountService.currentUser() || {})
@@ -20817,12 +26826,20 @@ $('#story-form').addEventListener('submit', async event => {
   if (!result.ok) return;
   const url = storyObjectUrls.get('pending');
   if (url) { await storyService.attachLocalBlob(result.item.id, url); storyObjectUrls.delete('pending'); }
+  // Caricamento REALE del file della storia (release 1.4.2, buco
+  // chiuso dal controllo A-Z): senza uploadStory la scheda restava
+  // con remoteUrl null e foto/video solo su questo dispositivo;
+  // ora la scheda nell'archivio condiviso porta l'URL remoto e le
+  // storie degli altri iscritti si vedono davvero.
+  const storyUploaded = await storyService.uploadStory(result.item.id, selectedStoryFile).catch(() => null);
   selectedStoryFile = null; selectedStoryDuration = null;
   event.currentTarget.reset();
   $('#story-preview-img').hidden = true; $('#story-preview-video').hidden = true;
   renderAll();
   navigateTo({ view: 'feed', catalogMode, modal: null });
-  toast('Storia pubblicata: sparirà tra 24 ore.');
+  toast(storyUploaded?.ok
+    ? 'Storia pubblicata: sparirà tra 24 ore.'
+    : 'Storia salvata su questo dispositivo: caricamento online non riuscito, gli altri iscritti non la vedranno.');
 });
 
 $('#ui-lang-select')?.addEventListener('change', event => {

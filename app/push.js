@@ -23,6 +23,34 @@
 // Il plugin è raggiunto in modo dinamico da window.Capacitor.Plugins:
 // se in una build il plugin nativo non c'è, la registrazione si
 // chiude in silenzio con motivo «plugin-assente».
+//
+// ⚠️ CRASH 1.3.2 (2026-12-29) — NON reintrodurre il pacchetto nativo
+// @capacitor/push-notifications senza google-services.json nel
+// progetto Android. Senza quel file non esiste la FirebaseApp di
+// default: PushNotifications.register() chiama
+// FirebaseMessaging.getInstance(), che lancia IllegalStateException
+// («Default FirebaseApp is not initialized»); il bridge Capacitor
+// (Bridge.callPluginMethod) rilancia l'eccezione come RuntimeException
+// sul suo thread e il processo muore all'avvio, a ogni apertura, per
+// gli utenti con sessione attiva (initPushRegistration in app.js).
+// Risultato sul campo: l'app di Laura si chiudeva da sola appena
+// aperta («continua a interrompersi»), anche dopo la reinstallazione.
+// Correzione: pacchetto nativo rimosso dalle dipendenze (2026-12-29);
+// le push restano «costruite ma non attive», come da gate previsto.
+// ATTIVAZIONE 1.4.2 (2026-12-29): google-services.json è presente in
+// android/app/ — è il file VERO scaricato dalla Console Firebase
+// per l'app Android registrata (project_number 238225398946,
+// project_id mani-nel-mondo, app Android
+// 1:238225398946:android:16b03a4c3cfef291b90bfb, package
+// com.maninel.mondo, con la API key propria dell'app Android) —
+// e il pacchetto @capacitor/push-notifications è stato
+// REINSERITO: con la risorsa
+// google_app_id nel pacchetto, FirebaseApp si inizializza da sola e
+// la condizione del crash non esiste più (prova sul pacchetto
+// finito: capacitor.plugins.json contiene PushNotificationsPlugin
+// E le risorse google-services sono nell'AAB). La spedizione resta
+// comunque gated lato server finché su Render non c'è
+// FIREBASE_SERVICE_ACCOUNT_JSON (passo di Ivan).
 // ------------------------------------------------------------------
 
 export const PUSH_SERVER_BASE = 'https://mani-token-server.onrender.com';

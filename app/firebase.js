@@ -42,7 +42,7 @@ import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
 import { createAccountService, validateLogin, validateProfileUpdate, validateRegistration } from './account.js';
 import { DATA_COLLECTIONS, createDataStore, isChatMessagesCollection, isKnownCollection, validateAiVideo, validateBadge, validateBeforeAfter, validateCall, validateChallenge, validateChatMessage, validateCoinEntry, validateColleagueSearch, validateConversation, validateFairEvent, validateFamilyStory, validateFollow, validateGameChallenge, validateGameResult, validateGift, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateTrick, validateLiveProduct, validateLiveAuction, validateAuctionBid, isAuctionBidsCollection, validateOrder } from './store.js';
 import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, isStoryExpired, storyExpiresAt, validateStoryMedia, validateVideoFile, validateVideoRecord, VIDEO_STATES } from './media.js';
-import { createAgoraStreamingProvider, createLiveService, createLocalStreamingProvider, validateLive } from './live.js';
+import { LIVE_VISIBILITIES, createAgoraStreamingProvider, createLiveService, createLocalStreamingProvider, liveGuestInvite, liveReactionCounts, liveReactionKind, liveVideoFilter, liveVisibleTo, sanitizeLiveIdList, validateLive } from './live.js';
 import { extractHashtags } from './core.js';
 import { normalizeMusicSelection } from './music.js';
 
@@ -689,9 +689,31 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
       return typeof provider.playLocalPreview === 'function' ? provider.playLocalPreview(element) : false;
     },
 
+    // Filtro sul FLUSSO pubblicato e suo modo reale (1.4.2): come
+    // nel servizio locale, inoltrati al provider Agora.
+    async applyStreamFilter(css) {
+      return typeof provider.applyStreamFilter === 'function'
+        ? provider.applyStreamFilter(css)
+        : { applied: false, mode: null };
+    },
+
+    getVideoFilterMode() {
+      return typeof provider.getVideoFilterMode === 'function' ? provider.getVideoFilterMode() : null;
+    },
+
+    async setLiveVideoFilter(liveId, hostId, filterId, mode) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può cambiare il filtro della diretta.'] };
+      const preset = liveVideoFilter(filterId);
+      return store.update('lives', liveId, { videoFilterId: preset.id, videoFilterMode: mode === 'flusso' ? 'flusso' : (mode === 'anteprima' ? 'anteprima' : null) });
+    },
+
     async startLive(input, joinOptions = {}) {
       const errors = validateLive(input);
       if (errors.length) return { ok: false, errors };
+      const visibility = LIVE_VISIBILITIES.includes(input.visibility) ? input.visibility : 'pubblica';
+      const invitedIds = sanitizeLiveIdList(input.invitedIds);
       const inserted = await store.insert('lives', {
         title: String(input.title).trim(),
         hostId: String(input.hostId || 'locale'),
@@ -701,6 +723,12 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
         state: 'programmata',
         isSaleLive: input.isSaleLive === true,
         showcaseProductId: '',
+        visibility,
+        invitedIds,
+        guestInvites: [],
+        guestIds: [],
+        onAirGuestIds: [],
+        videoFilterId: 'nessuno',
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -718,14 +746,20 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
       });
       const live = updated.item || inserted.item;
       const followers = await store.query('follows', f => f.followedId === live.hostId);
-      for (const follow of followers) {
+      // Diretta PRIVATA (1.4.2): notifiche solo agli invitati.
+      const recipients = live.visibility === 'privata'
+        ? [...new Set(live.invitedIds || [])].map(userId => ({ followerId: userId }))
+        : followers;
+      for (const follow of recipients) {
         await store.insert('notifications', {
           userId: follow.followerId,
           type: 'collega-in-diretta',
           liveId: live.id,
           hostId: live.hostId,
           hostName: live.hostName,
-          text: `${live.hostName} è in diretta ora: «${live.title}».`,
+          text: live.visibility === 'privata'
+            ? `${live.hostName} ti ha invitato alla sua diretta privata: «${live.title}».`
+            : `${live.hostName} è in diretta ora: «${live.title}».`,
           read: false
         });
         if (pushSender) {
@@ -744,7 +778,7 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
       // non può dire «sei in onda» né spiegare perché il video non
       // è partito (permessi negati, token mancante…) e il fallimento
       // del video restava muto — garanzia «mai muto» della 1.2.6.
-      return { ok: true, errors: [], item: live, notificationsSent: followers.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
+      return { ok: true, errors: [], item: live, notificationsSent: recipients.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
     },
 
     async endLive(liveId) {
@@ -809,6 +843,149 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
       return stateFilter ? items.filter(live => live.state === stateFilter) : items;
     },
 
+    // Dirette visibili all'utente (1.4.2): le private solo a
+    // conduttore e invitati — come nel servizio locale.
+    async listLivesFor(userId, stateFilter) {
+      const items = (await store.list('lives')).filter(live => liveVisibleTo(live, userId));
+      return stateFilter ? items.filter(live => live.state === stateFilter) : items;
+    },
+
+    // --- Ospiti in diretta (1.4.2): specchio cloud del servizio
+    // locale in live.js, con archivio asincrono. ---
+    async inviteLiveGuest(liveId, host, guest) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Gli ospiti si invitano solo durante la diretta.'] };
+      if (String(live.hostId) !== String(host?.id || '')) return { ok: false, errors: ['Solo il conduttore può invitare ospiti.'] };
+      const guestId = String(guest?.id || '');
+      if (!guestId) return { ok: false, errors: ['Manca lo spettatore da invitare.'] };
+      if (guestId === String(live.hostId)) return { ok: false, errors: ['Il conduttore è già in onda: non serve invitarlo.'] };
+      const invites = Array.isArray(live.guestInvites) ? [...live.guestInvites] : [];
+      const existing = invites.find(g => String(g.userId) === guestId);
+      const now = new Date().toISOString();
+      if (existing && (existing.status === 'invitato' || existing.status === 'accettato' || existing.status === 'in-onda')) {
+        return { ok: true, errors: [], item: live, alreadyInvited: true };
+      }
+      const record = { userId: guestId, userName: String(guest?.name || ''), status: 'invitato', invitedAt: now, respondedAt: null };
+      const next = existing ? invites.map(g => (String(g.userId) === guestId ? record : g)) : [...invites, record];
+      const updated = await store.update('lives', liveId, { guestInvites: next, guestIds: [...new Set([...(live.guestIds || []), guestId])] });
+      await store.insert('notifications', {
+        userId: guestId,
+        type: 'invito-ospite-diretta',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: `${live.hostName} ti invita a trasmettere con lui nella diretta «${live.title}».`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: guestId,
+            title: 'Mani nel Mondo — invito in diretta',
+            body: `${live.hostName} ti invita a trasmettere con lui: «${live.title}».`,
+            data: { type: 'invito-ospite-diretta', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    async respondLiveGuestInvite(liveId, userId, accept) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Nessun invito per te in questa diretta.'] };
+      if (invite.status !== 'invitato') return { ok: false, errors: ['Hai già risposto a questo invito.'] };
+      const now = new Date().toISOString();
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId)
+        ? { ...g, status: accept ? 'accettato' : 'rifiutato', respondedAt: now }
+        : g);
+      return store.update('lives', liveId, { guestInvites: next });
+    },
+
+    async joinLiveGuest(liveId, user, joinOptions = {}) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      const invite = liveGuestInvite(live, user?.id);
+      if (!invite) return { ok: false, errors: ['Non sei stato invitato come ospite in questa diretta.'] };
+      if (invite.status !== 'accettato' && invite.status !== 'uscito' && invite.status !== 'in-onda') {
+        return { ok: false, errors: ['Prima accetta l’invito del conduttore.'] };
+      }
+      if (typeof provider.joinAsGuest !== 'function') return { ok: false, errors: ['Il servizio video non supporta gli ospiti in diretta.'] };
+      const stream = await provider.joinAsGuest(live, { ...joinOptions, uid: user.id });
+      if (stream?.fallback) return { ok: false, errors: ['Il video non è partito: riprova tra poco.'], streamFallback: stream.fallback };
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(user.id) ? { ...g, status: 'in-onda' } : g);
+      const onAir = [...new Set([...(live.onAirGuestIds || []), String(user.id)])];
+      const updated = await store.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir });
+      return { ok: true, errors: [], item: updated.item, streamMode: stream?.mode || provider.name, role: 'ospite' };
+    },
+
+    async leaveLiveGuest(liveId, userId, leaveOptions = {}) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Non sei ospite di questa diretta.'] };
+      if (leaveOptions.leaveStream !== false) {
+        try { await provider.stop(live); } catch { /* sessione già chiusa */ }
+      }
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId) ? { ...g, status: 'uscito' } : g);
+      const onAir = (live.onAirGuestIds || []).filter(id => String(id) !== String(userId));
+      const updated = await store.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir });
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    async removeLiveGuest(liveId, hostId, userId) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può rimuovere un ospite.'] };
+      if (!liveGuestInvite(live, userId)) return { ok: false, errors: ['Ospite non trovato in questa diretta.'] };
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId) ? { ...g, status: 'rimosso' } : g);
+      const onAir = (live.onAirGuestIds || []).filter(id => String(id) !== String(userId));
+      return store.update('lives', liveId, { guestInvites: next, onAirGuestIds: onAir, guestIds: (live.guestIds || []).filter(id => String(id) !== String(userId)) });
+    },
+
+    async listLiveGuests(liveId) {
+      const live = await store.getById('lives', liveId);
+      return live && Array.isArray(live.guestInvites) ? live.guestInvites : [];
+    },
+
+    async liveGuestInvitesFor(userId) {
+      return store.query('lives', live => live.state === 'in-diretta'
+        && (live.guestInvites || []).some(g => String(g.userId) === String(userId || '') && g.status === 'invitato'));
+    },
+
+    // --- Reazioni condivise (1.4.2): eventi nella collezione
+    // «messages» condivisa, kind «reazione-diretta». ---
+    async addLiveReaction(liveId, input) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Le reazioni sono aperte solo durante la diretta.'] };
+      const kind = liveReactionKind(input?.kind);
+      if (!kind) return { ok: false, errors: ['Reazione non valida.'] };
+      return store.insert('messages', {
+        fromId: String(input?.fromId || 'locale'),
+        authorName: String(input?.authorName || ''),
+        text: kind.icon,
+        reaction: kind.id,
+        liveId,
+        kind: 'reazione-diretta'
+      });
+    },
+
+    async listLiveReactions(liveId) {
+      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'reazione-diretta');
+      return items
+        .slice()
+        .reverse()
+        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    },
+
+    async liveReactionCounts(liveId) {
+      return liveReactionCounts(await this.listLiveReactions(liveId));
+    },
+
     async addLiveComment(liveId, input) {
       const live = await store.getById('lives', liveId);
       if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
@@ -823,7 +1000,9 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
     },
 
     async listLiveComments(liveId) {
-      const items = await store.query('messages', message => message.liveId === liveId && message.kind !== 'sottotitolo-diretta');
+      // Solo commenti veri: sottotitoli e reazioni (1.4.2) hanno
+      // kind dedicati nella stessa collezione e restano fuori.
+      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'commento-diretta');
       return items
         .slice()
         .reverse()
