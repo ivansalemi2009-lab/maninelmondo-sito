@@ -48,9 +48,16 @@
 // google_app_id nel pacchetto, FirebaseApp si inizializza da sola e
 // la condizione del crash non esiste più (prova sul pacchetto
 // finito: capacitor.plugins.json contiene PushNotificationsPlugin
-// E le risorse google-services sono nell'AAB). La spedizione resta
-// comunque gated lato server finché su Render non c'è
-// FIREBASE_SERVICE_ACCOUNT_JSON (passo di Ivan).
+// E le risorse google-services sono nell'AAB).
+// COMPLETAMENTO 1.4.3 (2026-12-29): il server push è ATTIVO
+// (GET /push/status = available:true, chiave di servizio Firebase
+// configurata su Render) e in questa release le push coprono
+// anche le CHIAMATE: chi avvia una videochiamata (uno-a-uno o di
+// gruppo) manda la push FCM al chiamato con callPushData, e il
+// tocco sulla notifica apre l'app sulla sezione giusta tramite
+// initPushListeners/pushTargetForData. I guard anti-crash restano:
+// senza plugin o senza FirebaseApp inizializzata non si lancia
+// nulla e l'app continua senza push.
 // ------------------------------------------------------------------
 
 export const PUSH_SERVER_BASE = 'https://mani-token-server.onrender.com';
@@ -129,4 +136,75 @@ export async function sendPushViaServer({ tokens, title, body, data = {} }, { se
 // alla registrazione): profili senza token vengono saltati.
 export function pushTokensOf(profiles) {
   return [...new Set((profiles || []).map(p => String(p?.pushToken || '').trim()).filter(Boolean))];
+}
+
+// ------------------------------------------------------------------
+// CHIAMATE IN ARRIVO VIA PUSH (release 1.4.3).
+//
+// Il server (token-server, POST /push/send) inoltra a FCM il campo
+// «data» così com'è, convertendo ogni valore in stringa: il
+// payload delle chiamate è quindi fatto di sole stringhe, con la
+// stessa convenzione delle altre push (data.type + id collegato).
+// - Chiamata uno-a-uno: type «chiamata-in-arrivo», callId,
+//   callerName, kind «singolo».
+// - Videochiamata di gruppo: type «chiamata-in-arrivo», callId,
+//   callerName, kind «gruppo».
+// Quando l'utente tocca la notifica, l'app si apre e
+// pushTargetForData dice dove portarlo: per le chiamate la
+// schermata di arrivo è quella dei Messaggi (da lì il giro di
+// presenza mostra subito l'invito/squillo vero, letto da Firestore).
+// ------------------------------------------------------------------
+export function callPushData(call, kind = '') {
+  const isGroup = String(kind || '') === 'gruppo' || String(call?.kind || '') === 'gruppo';
+  return {
+    type: 'chiamata-in-arrivo',
+    callId: String(call?.id || ''),
+    callerName: String(call?.callerName || ''),
+    kind: isGroup ? 'gruppo' : 'singolo'
+  };
+}
+
+// Destinazione nell'app per una push toccata dall'utente: riceve
+// il campo data della notifica e ritorna la vista da aprire e
+// l'eventuale id collegato. Funzione pura, sotto test.
+export function pushTargetForData(data = {}) {
+  const type = String(data?.type || '');
+  if (type === 'chiamata-in-arrivo') {
+    return { view: 'messages', callId: String(data?.callId || ''), group: String(data?.kind || '') === 'gruppo' };
+  }
+  if (type === 'collega-in-diretta' || type === 'invito-ospite-diretta') {
+    return { view: 'live', liveId: String(data?.liveId || '') };
+  }
+  if (type === 'sfida-ricevuta') {
+    return { view: 'novita', challengeId: String(data?.challengeId || '') };
+  }
+  return { view: 'notifiche' };
+}
+
+// Listener delle push sul dispositivo: notifica ARRIVATA con app
+// in primo piano (onForeground) e notifica TOCCATA con app in
+// background/chiusa (onAction, con la destinazione già risolta da
+// pushTargetForData). Guard anti-crash: plugin assente o che
+// lancia in registrazione → { ok:false, reason } senza eccezioni,
+// come registerPushToken. Non registra nulla sul web.
+export async function initPushListeners({ plugin, onAction, onForeground } = {}) {
+  const push = plugin || capacitorPushPlugin();
+  if (!push || typeof push.addListener !== 'function') return { ok: false, reason: 'plugin-assente' };
+  try {
+    if (typeof onAction === 'function') {
+      await push.addListener('pushNotificationActionPerformed', action => {
+        const data = action?.notification?.data || {};
+        try { onAction(pushTargetForData(data), data); } catch { /* destinazione guasta: si ignora */ }
+      });
+    }
+    if (typeof onForeground === 'function') {
+      await push.addListener('pushNotificationReceived', notification => {
+        const data = notification?.data || {};
+        try { onForeground(pushTargetForData(data), data, notification); } catch { /* si ignora */ }
+      });
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: 'listener-falliti' };
+  }
 }

@@ -1,14 +1,14 @@
 import { COUNTRIES, EXAMPLE_PROFILES, OCCUPATIONS, SAFETY_RULES, TRADE_JOKES, VETRINA_CARRELLATA, VETRINA_VIDEOS, WORLD_MAP_LAND, WORLD_MAP_VIEWBOX, toggleWorldMapSelection, worldMapMarkers, worldMapZonePeople } from './data.js';
-import { addComment, blockProfile, complimentiCount, createMoment, createNavigation, deleteComment, deleteMoment, extractHashtags, filterByHashtag, hashtagsOf, normalize, popNavigation, pushNavigation, reportContent, sanitizeState, searchItems, searchMoments, toggleComplimenti, togglePasswordVisibility, toggleReaction, validateMoment, visibleProfiles } from './core.js';
-import { MUSIC_TRACKS, attachMusicToVideo, musicCreditLine, musicCredits, musicTrackById, musicTracksByGroup } from './music.js';
-import { pushTokensOf, registerPushToken, sendPushViaServer } from './push.js';
+import { MOMENT_SEARCH_FIELDS, PROFILE_SEARCH_FIELDS, accountInviteVisible, addComment, avatarContent, blockProfile, complimentiCount, createMoment, createNavigation, dedupeById, deleteComment, deleteMoment, extractHashtags, filterByHashtag, filterEsploraContent, hashtagsOf, normalize, popNavigation, pushNavigation, reportContent, sanitizeState, searchItems, searchMoments, toggleComplimenti, togglePasswordVisibility, toggleReaction, validateMoment, visibleProfiles } from './core.js';
+import { MUSIC_TRACKS, attachMusicToVideo, musicCredits, musicTrackById, musicTracksByGroup } from './music.js';
+import { callPushData, initPushListeners, pushTokensOf, registerPushToken, sendPushViaServer } from './push.js';
 import { applyTheme, initialTheme, saveTheme } from './theme.js';
 import { ACCOUNT_STORAGE_KEY, createAccountService } from './account.js';
 import { createDataStore } from './store.js';
 import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured } from './media.js';
-import { COIN_PACKS, GIFT_CATALOG, LIVE_REACTION_KINDS, LIVE_VIDEO_FILTERS, createGiftService, createAgoraStreamingProvider, createLiveService, heartBurst, liveReactionCounts, liveVideoFilter } from './live.js';
+import { COIN_PACKS, GIFT_CATALOG, LIVE_REACTION_KINDS, LIVE_VIDEO_FILTERS, createGiftService, createAgoraStreamingProvider, createLiveService, heartBurst, liveReactionCounts, liveVideoFilter, mediaPermissionsDeniedMessage } from './live.js';
 import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
-import { createBackendServices } from './firebase.js';
+import { createBackendServices, probeBackendReachable } from './firebase.js';
 import { ATTREZZI_BANK, ATTREZZO_QUIZ_BANK, FASI_BANK, GAME_DEFS, NOVITA_FEATURES, NOVITA_GROUPS, QUIZ_LAMPO_BANK, QUIZ_MESTIERI_BANK, SICUREZZA_BANK, createChoiceGame, createMemoryGame, createNovitaService, createOrderGame, createTimedQuiz, createTrueFalseGame, fetchWeather, gameChallengeOutcome, gameDef, medalTier, novitaFeature } from './novita.js';
 import { ARCADE_DANGERS, aimStop, aimTick, arcadeMoveBasket, arcadeSecondsLeft, arcadeStep, balancePush, balanceSecondsLeft, balanceTick, conveyorTap, conveyorTick, countAnswer, countTick, createAimGame, createArcadeGame, createBalanceGame, createConveyorGame, createCountGame, createDodgeGame, createFlashGame, createGoNoGoGame, createHuntGame, createIntruderGame, createMatchGame, createMissingPhaseGame, createPairsGame, createPathGame, createPopGame, createReflexGame, createSafetyDashGame, createSequenceGame, createSortGame, createStackGame, createTimedMemoryGame, createWheelGame, createWordGame, dodgeStep, flashTap, flashTick, gngCurrent, gngTap, gngTick, huntSecondsLeft, huntTap, huntTick, intruderTap, intruderTick, matchAnswer, matchTick, missingPhaseAnswer, missingPhaseTick, pairsSelect, pairsTick, pathTap, pathTick, phasesSecondsLeft, phasesTap, phasesTick, popSecondsLeft, popTap, popTick, reflexTap, reflexTick, safetyDashAnswer, safetyDashTick, sequenceTap, sequenceToShow, sortChoose, sortSecondsLeft, sortTick, stackDrop, stackTick, timedMemoryClose, timedMemoryFlip, timedMemoryTick, wheelStop, wheelTick, wordAnswer, wordTick } from './arcade.js';
 import { AI_SERVER_BASE, AI_VIDEO_KINDS, AI_VIDEO_LEVELS, aiLevelById, aiPrice, createAiVideoService } from './ai-video.js';
@@ -58,6 +58,55 @@ let applyingHistory = false;
 
 const $ = selector => document.querySelector(selector);
 const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
+
+// ---------------------------------------------------------------
+// DIAGNOSTICA DI AVVIO (release 1.4.4, blocco accesso 1.4.2/1.4.3).
+// Lezione del guasto: nel pacchetto Android tutto il codice gira in
+// un unico bundle; un errore sincrono durante la valutazione (fu
+// «initialTheme is not defined»: theme.js mancava dal bundle) ha
+// interrotto lo script PRIMA dei listener di accesso, lasciando la
+// schermata disegnata ma morta — occhio fermo, «Accedi» che ricarica
+// la pagina, nessun messaggio. Da qui, tre difese:
+// 1) i listener di accesso/registrazione si registrano SUBITO, in
+//    cima al boot, prima di backend e push (vedi blocco «ACCESSO»);
+// 2) ogni passo di avvio non essenziale è avvolto in try/catch e un
+//    suo fallimento NON può più fermare il resto;
+// 3) gli errori di avvio si raccolgono qui e si MOSTRANO nel
+//    riquadro «Diagnostica» della schermata di accesso, così il
+//    problema si legge a voce invece di restare invisibile.
+// Nel riquadro finiscono solo fase e messaggio tecnico: nessun dato
+// personale, nessuna email, nessuna password.
+// ---------------------------------------------------------------
+const bootDiagnostics = [];
+let bootWindowOpen = true;
+function renderBootDiagnostics() {
+  try {
+    const box = typeof document !== 'undefined' ? document.querySelector('#boot-diagnostics') : null;
+    if (!box) return;
+    if (!bootDiagnostics.length) { box.hidden = true; box.textContent = ''; return; }
+    box.hidden = false;
+    box.textContent = 'Diagnostica: ' + bootDiagnostics.map(entry => `${entry.phase} — ${entry.message}`).join(' · ');
+  } catch { /* il riquadro è un aiuto alla diagnosi, mai un nuovo guasto */ }
+}
+function reportBootError(phase, error) {
+  const message = String((error && error.message) || error || 'errore sconosciuto').slice(0, 160);
+  if (bootDiagnostics.length < 4 && !bootDiagnostics.some(entry => entry.phase === phase && entry.message === message)) {
+    bootDiagnostics.push({ phase, message });
+  }
+  renderBootDiagnostics();
+  try { console.error(`[boot] ${phase}:`, error); } catch { /* log facoltativo */ }
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  // Errori sfuggiti ai try/catch durante la sola fase di avvio: dopo
+  // la chiusura della finestra di boot (fine valutazione) gli errori
+  // di uso normale non finiscono nel riquadro di accesso.
+  window.addEventListener('error', event => {
+    if (bootWindowOpen) reportBootError('avvio', (event && (event.error || event.message)) || 'errore');
+  });
+  window.addEventListener('unhandledrejection', event => {
+    if (bootWindowOpen) reportBootError('avvio', event && event.reason);
+  });
+}
 
 // Servizi della versione definitiva: account, archivio dati unico,
 // video, storie e dirette. Si parte con gli adapter locali (sincroni);
@@ -111,13 +160,44 @@ let backendMode = isFirebaseConfigured(FIREBASE_CONFIG) ? 'connecting' : 'locale
 // tecnico, così un blocco si capisce subito invece di restare un
 // generico «Senza connessione» (lezione del blocco del 2026-12-28).
 let backendErrorDetail = '';
+// Esito dell'ultima PROVA di rete (release 1.4.3): è solo un
+// indicatore per il badge. Dalla 1.4.3 la prova NON sceglie più i
+// servizi: con la configurazione valida i servizi Firebase si
+// usano anche se la singola fetch della prova fallisce nella
+// WebView (era il blocco accesso della 1.4.2). Se la prova è
+// fallita all'avvio, viene ritentata in background finché la rete
+// non risponde, e il badge si riallinea da solo.
+let backendProbeError = '';
+let probeWatchTimer = null;
 function isCloudActive() { return backendMode === 'firebase'; }
 function demoContentVisible() { return backendMode === 'locale'; }
+
+function startProbeWatch() {
+  if (probeWatchTimer || !backendProbeError) return;
+  let attempts = 0;
+  probeWatchTimer = setInterval(async () => {
+    attempts += 1;
+    const probe = await probeBackendReachable(FIREBASE_CONFIG).catch(() => ({ ok: false, code: 'probe/errore' }));
+    if (probe.ok) {
+      backendProbeError = '';
+      clearInterval(probeWatchTimer);
+      probeWatchTimer = null;
+    } else {
+      backendProbeError = probe.code || 'probe/fallita';
+    }
+    updateBackendUi();
+    if (attempts >= 6 && probeWatchTimer) {
+      clearInterval(probeWatchTimer);
+      probeWatchTimer = null;
+    }
+  }, 20000);
+  if (probeWatchTimer && typeof probeWatchTimer.unref === 'function') probeWatchTimer.unref();
+}
 
 function updateBackendUi() {
   const badge = document.querySelector('#mode-badge');
   if (badge) {
-    badge.textContent = backendMode === 'firebase' ? 'Cloud attivo'
+    badge.textContent = backendMode === 'firebase' ? (backendProbeError ? 'Cloud attivo · rete da verificare' : 'Cloud attivo')
       : backendMode === 'connecting' ? 'Connessione…'
       : backendMode === 'error' ? 'Senza connessione' : 'Demo locale';
   }
@@ -158,13 +238,66 @@ async function maniPushSender({ userId, title, body, data }) {
   return sendPushViaServer({ tokens, title, body, data });
 }
 
+// Push di CHIAMATA (release 1.4.3): chi avvia una videochiamata
+// avvisa i chiamati anche ad app chiusa, con lo stesso mittente
+// best-effort delle altre push. Il payload (callPushData) è quello
+// che il server inoltra a FCM e che pushTargetForData sa riportare
+// alla schermata di arrivo quando l'utente tocca la notifica.
+// Senza token del destinatario non succede nulla: resta lo squillo
+// in app per chi ce l'ha aperta.
+async function sendCallPush(call, recipientIds) {
+  if (!call || !call.id) return;
+  const data = callPushData(call);
+  const title = data.kind === 'gruppo' ? 'Mani nel Mondo — videochiamata di gruppo' : 'Mani nel Mondo — videochiamata in arrivo';
+  const body = data.kind === 'gruppo'
+    ? `${call.callerName || 'Una persona'} ha avviato una videochiamata di gruppo: tocca per entrare.`
+    : `${call.callerName || 'Una persona'} ti sta videochiamando: tocca per rispondere.`;
+  for (const userId of [...new Set((recipientIds || []).map(String).filter(Boolean))]) {
+    try { await maniPushSender({ userId, title, body, data }); } catch { /* push mancata: resta lo squillo in app */ }
+  }
+}
+
 let pushRegistrationStarted = false;
+let pushListenersStarted = false;
+
+// Tocco su una push con l'app in background o chiusa (1.4.3): la
+// destinazione la decide pushTargetForData dal campo data. Per le
+// chiamate si va ai Messaggi e si forza subito il controllo delle
+// chiamate in arrivo, così lo squillo vero (letto da Firestore)
+// compare senza aspettare il giro di presenza.
+async function initPushTapListeners() {
+  if (pushListenersStarted) return;
+  pushListenersStarted = true;
+  const result = await initPushListeners({
+    onAction: target => {
+      if (!target) return;
+      if (target.view === 'messages') {
+        navigateTo({ view: 'messages', catalogMode, modal: null });
+        checkIncomingCalls().catch(() => {});
+      } else if (target.view === 'live') {
+        navigateTo({ view: 'live', catalogMode, modal: null });
+      } else if (target.view === 'novita') {
+        navigateTo({ view: 'novita', catalogMode, modal: null });
+      } else {
+        navigateTo({ view: 'notifiche', catalogMode, modal: null });
+      }
+    },
+    onForeground: target => {
+      // Push arrivata con l'app aperta: per le chiamate il giro di
+      // presenza mostra già lo squillo; qui si riallinea soltanto.
+      if (target && target.view === 'messages') checkIncomingCalls().catch(() => {});
+    }
+  }).catch(() => ({ ok: false }));
+  if (!result || !result.ok) pushListenersStarted = false;
+}
+
 async function initPushRegistration() {
   if (pushRegistrationStarted) return;
   let user = null;
   try { user = accountService.currentUser(); } catch { user = null; }
   if (!user) return;
   pushRegistrationStarted = true;
+  initPushTapListeners().catch(() => {});
   const result = await registerPushToken({
     saveToken: token => accountService.updateProfile({ pushToken: token })
   }).catch(() => ({ ok: false }));
@@ -179,16 +312,22 @@ async function bootBackend() {
   }
   backendMode = 'connecting';
   backendErrorDetail = '';
+  backendProbeError = '';
   updateBackendUi();
   let backend = null;
-  // probe: true = «Cloud attivo» SOLO dopo che una chiamata vera a
-  // Firestore è riuscita, non basta l'inizializzazione dell'SDK
-  // (regola fissata dopo il blocco registrazioni del 2026-12-28).
+  // probe: true = la prova di rete vera si esegue e il suo esito
+  // resta nel risultato, ma dal 1.4.3 è solo indicativa (badge e
+  // ritentativi in background): i servizi Firebase si usano appena
+  // l'SDK si inizializza, anche se la singola fetch della prova
+  // fallisce nella WebView — mai più il ripiego silenzioso sugli
+  // account locali con la configurazione valida (blocco 1.4.2).
   try { backend = await createBackendServices({ config: FIREBASE_CONFIG, probe: true, pushSender: maniPushSender }); }
   catch { backend = null; }
   cloudBackend = backend;
   if (backend && backend.mode === 'firebase') {
     backendMode = 'firebase';
+    backendProbeError = backend.probeError || '';
+    if (backendProbeError) startProbeWatch();
     accountService = backend.accountService;
     mediaService = backend.mediaService;
     storyService = backend.storyService;
@@ -240,7 +379,85 @@ async function bootBackend() {
   await refreshRemoteMoments();
   renderAll();
 }
-bootBackend();
+// ---------------------------------------------------------------
+// ACCESSO: listener di occhio, «Accedi» e «Crea account» registrati
+// SUBITO, prima dell'avvio del backend cloud e delle push (release
+// 1.4.4). Nel bundle Android un errore più sotto non deve mai più
+// poter lasciare la schermata di accesso morta: questi listener
+// stanno in cima al boot e i gestori usano solo funzioni e servizi
+// già definiti a questo punto del file.
+// ---------------------------------------------------------------
+// Occhio mostra/nascondi password (accesso e registrazione): il pulsante
+// è type="button", quindi non invia mai il modulo; tocca solo il type
+// del campo password nel suo contenitore .pw-field.
+document.querySelectorAll('[data-pw-toggle]').forEach(button => {
+  button.addEventListener('click', () => {
+    const input = button.closest('.pw-field')?.querySelector('input');
+    togglePasswordVisibility(input, button);
+    input?.focus();
+  });
+});
+
+$('#go-register')?.addEventListener('click', () => navigateTo({ view: 'register', catalogMode, modal: null }));
+$('#go-login')?.addEventListener('click', () => navigateTo({ view: 'login', catalogMode, modal: null }));
+
+$('#login-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const label = button ? button.textContent : '';
+  // Stato di attesa visibile e pulsante bloccato durante l'accesso:
+  // mai più un tocco che «non dice niente» (blocco del 2026-12-28).
+  if (button) { button.disabled = true; button.textContent = 'Accesso in corso…'; }
+  $('#login-error').textContent = '';
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    const result = await accountService.login(data);
+    $('#login-error').textContent = result.errors.join(' ');
+    if (!result.ok) return;
+    form.reset();
+    state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
+    saveState(); renderAll();
+    navigateTo({ view: 'profile', catalogMode, modal: null });
+    toast(`Bentornato, ${result.user.name}!`);
+  } catch (error) {
+    // Qualsiasi guasto imprevisto diventa un esito visibile, con il
+    // dettaglio tecnico: la schermata non resta mai muta.
+    $('#login-error').textContent = `Accesso non riuscito: riprova. Dettaglio tecnico: ${error?.message || error}`;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = label; }
+  }
+});
+
+$('#register-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const label = button ? button.textContent : '';
+  if (button) { button.disabled = true; button.textContent = 'Registrazione in corso…'; }
+  $('#register-error').textContent = '';
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    const country = COUNTRIES.find(c => normalize(c.name) === normalize(data.country));
+    const result = await accountService.register({ ...data, country: country?.name || data.country });
+    $('#register-error').textContent = result.errors.join(' ');
+    if (!result.ok) return;
+    form.reset();
+    state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
+    // Prima apertura dopo la registrazione: benvenuto guidato con
+    // le 3 cose principali da provare (renderAll lo mostra).
+    try { localStorage.setItem(WELCOME_KEY, '1'); } catch { /* archivio non disponibile */ }
+    saveState(); renderAll();
+    navigateTo({ view: 'profile', catalogMode, modal: null });
+    toast(`Account creato: benvenuto, ${result.user.name}!`);
+  } catch (error) {
+    $('#register-error').textContent = `Registrazione non riuscita: riprova. Dettaglio tecnico: ${error?.message || error}`;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = label; }
+  }
+});
+
+bootBackend().catch(error => reportBootError('avvio cloud', error));
 
 // ------------------------------------------------------------------
 // PONTE GOOGLE PLAY BILLING (release 1.3.0, solo app Android).
@@ -516,8 +733,9 @@ async function renderFeed() {
         <div><h3>${escapeHtml(moment.title || moment.story)}</h3><p>${escapeHtml(moment.scene)} · ${escapeHtml(moment.emotion)}</p></div>
       </div>`}
         <div class="reel-caption">
-          <strong>${escapeHtml(moment.name)} · ${escapeHtml(moment.occupation)}</strong>
-          <p>${hashtagHtml(moment.title || moment.story)}</p>
+          <span class="feed-avatar">${avatarInnerHtml(moment)}</span>
+          <span class="reel-caption-text"><strong>${escapeHtml(moment.name)} · ${escapeHtml(moment.occupation)}</strong>
+          <p>${hashtagHtml(moment.title || moment.story)}</p></span>
         </div>
         <div class="reel-rail">
           <button class="rail-complimenti ${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}" aria-label="Fai i complimenti">👏<span>Complimenti</span><strong>${complimenti}</strong></button>
@@ -616,7 +834,10 @@ async function renderCatalog() {
     } else {
       people = [];
     }
-    people = searchItems(people, query, ['name','occupation','country','city','scene','emotion']);
+    // Profili deduplicati per id (1.4.3) e cercati con i campi
+    // condivisi PROFILE_SEARCH_FIELDS: è la stessa logica che dal
+    // 1.4.3 usa anche la barra di ricerca di Esplora.
+    people = searchItems(dedupeById(people), query, PROFILE_SEARCH_FIELDS);
     const simulated = demoContentVisible();
     const me = currentAccountId();
     const followStates = new Map();
@@ -656,6 +877,53 @@ function avatarInitials(name) {
   return String(name || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
 }
 
+// --- Foto profilo (release 1.4.5) -----------------------------------
+// La regola «foto o iniziali» è avatarContent in core.js. Qui: il
+// disegno dentro gli elementi-avatar della pagina e il contenuto
+// HTML per gli elenchi composti da stringhe.
+function avatarInnerHtml(profile) {
+  const content = avatarContent(profile);
+  return content.kind === 'photo'
+    ? `<img class="avatar-img" src="${escapeHtml(content.url)}" alt="">`
+    : escapeHtml(content.initials);
+}
+function paintAvatar(el, profile) {
+  if (!el) return;
+  const content = avatarContent(profile);
+  if (content.kind === 'photo') el.innerHTML = `<img class="avatar-img" src="${escapeHtml(content.url)}" alt="">`;
+  else el.textContent = content.initials;
+}
+function currentUserPhotoURL() {
+  return accountService.currentUser()?.photoURL || '';
+}
+
+// Cambio foto: caricamento sullo spazio esterno con la stessa
+// pipeline dei media in chat e delle foto dei momenti, poi l'URL
+// si salva sul profilo (updateProfile: documento «profiles» col
+// cloud attivo, quindi la foto la vedono tutti gli iscritti).
+async function changeProfilePhoto(file) {
+  const status = $('#profile-photo-status');
+  const say = text => { if (status) status.textContent = text; };
+  if (!file) return;
+  if (!file.type || !file.type.startsWith('image/')) { say('Scegli un’immagine valida per la foto profilo.'); return; }
+  if (!mediaStorageAdapter || typeof mediaStorageAdapter.upload !== 'function') {
+    say('Caricamento foto non disponibile in questo momento: riprova dall’app connessa.');
+    return;
+  }
+  say('Caricamento della foto in corso…');
+  const uploaded = await mediaStorageAdapter.upload(file, { folder: 'mani-nel-mondo/profili' }).catch(() => null);
+  if (!uploaded?.ok || !uploaded.remoteUrl) {
+    say('Caricamento della foto non riuscito: controlla la connessione e riprova.');
+    return;
+  }
+  const result = await accountService.updateProfile({ photoURL: uploaded.remoteUrl }).catch(() => ({ ok: false, errors: ['Salvataggio della foto non riuscito: riprova.'] }));
+  if (!result.ok) { say(result.errors.join(' ')); return; }
+  say('Foto profilo aggiornata: ora la vedono tutti gli iscritti.');
+  paintAvatar($('#profile-avatar'), result.user);
+  paintAvatar($('#composer-avatar'), result.user);
+  toast('Foto profilo aggiornata.');
+}
+
 function myMoments() {
   const name = currentDisplayName();
   return allMoments().filter(m => !m.simulated && m.name === name);
@@ -672,7 +940,7 @@ async function updateTopbar() {
     catch { coins.textContent = '…'; }
   }
   const avatar = $('#composer-avatar');
-  if (avatar) avatar.textContent = avatarInitials(currentDisplayName());
+  if (avatar) paintAvatar(avatar, accountService.currentUser() || { name: currentDisplayName() });
 }
 
 // Striscia «In diretta ora» in Home: le dirette in corso dal
@@ -683,7 +951,8 @@ async function renderLiveStrip() {
   const title = $('#live-strip-title');
   if (!strip || !title) return;
   let lives = [];
-  try { lives = await liveService.listLivesFor(currentAccountId(), 'in-diretta'); } catch { lives = []; }
+  // Deduplicate per id (1.4.3): mai la stessa diretta due volte.
+  try { lives = dedupeById(await liveService.listLivesFor(currentAccountId(), 'in-diretta')); } catch { lives = []; }
   title.hidden = !lives.length;
   strip.innerHTML = lives.map(l => `
     <button class="live-card" type="button" data-live-open="${escapeHtml(l.id)}">
@@ -714,7 +983,8 @@ async function renderVideoFeed() {
   let videos = [];
   let lives = [];
   try { videos = await mediaService.listVideos(); } catch { videos = []; }
-  try { lives = await liveService.listLivesFor(currentAccountId(), 'in-diretta'); } catch { lives = []; }
+  // Deduplicate per id (1.4.3): mai la stessa diretta due volte.
+  try { lives = dedupeById(await liveService.listLivesFor(currentAccountId(), 'in-diretta')); } catch { lives = []; }
   const moments = allMoments();
   const withVideo = moments.filter(m => m.videoId);
   const withoutVideo = moments.filter(m => !m.videoId);
@@ -760,7 +1030,7 @@ async function renderVideoFeed() {
         ? `<img class="moment-photo" src="${escapeHtml(moment.photoUrl)}" alt="">`
         : `<div class="vscene"><div class="vscene-big">${escapeHtml(moment.title || moment.story)}</div><div class="vscene-small">${escapeHtml(moment.scene || '')} · ${escapeHtml(moment.emotion || '')}</div></div>`}
       <div class="vrail">
-        <span class="vavatar">${escapeHtml(avatarInitials(moment.name))}</span>
+        <span class="vavatar">${avatarInnerHtml(moment)}</span>
         <button type="button" class="${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}">👏<span>Complimenti</span><strong>${complimenti}</strong></button>
         <button type="button" data-react="${escapeHtml(moment.id)}">${reacted ? '❤️' : '🤍'}<span>Mi piace</span><strong>${count}</strong></button>
         <button type="button" data-video-comment="${escapeHtml(moment.id)}">💬<span>Commenti</span><strong>${comments.length}</strong></button>
@@ -845,17 +1115,47 @@ function esploraTile(moment, index, dataAttr) {
   </button>`;
 }
 
-function renderEsploraGrid() {
+// Query UNICA di Esplora (release 1.4.3): la barra di ricerca in
+// alto (#esplora-search), la casella di Persone (#people-search) e
+// quella della Mappa (#esplora-mappa-search) condividono lo stesso
+// testo e lo stesso filtro (filterEsploraContent in core.js, con
+// i campi della ricerca interna di Persone). Prima la casella in
+// alto filtrava solo la griglia dei momenti: «magazziniere» dava
+// zero risultati in «Tutte» pur essendoci i profili, e le schede
+// Persone e Mappa non venivano filtrate affatto dalla barra.
+let esploraQuery = '';
+function syncEsploraQuery(value, sourceEl) {
+  esploraQuery = String(value ?? '');
+  for (const selector of ['#esplora-search', '#people-search', '#esplora-mappa-search']) {
+    const el = document.querySelector(selector);
+    if (el && el !== sourceEl && el.value !== esploraQuery) el.value = esploraQuery;
+  }
+  return esploraQuery;
+}
+
+async function renderEsploraGrid() {
   const grid = $('#esplora-grid');
   if (!grid) return;
-  const query = $('#esplora-search')?.value || '';
-  const moments = searchMoments(allMoments(), query, ['name', 'occupation', 'country', 'city', 'scene', 'emotion', 'title', 'story']);
-  grid.innerHTML = moments.length
-    ? moments.map((m, i) => esploraTile(m, i, 'data-esplora-open')).join('')
+  const query = syncEsploraQuery($('#esplora-search')?.value ?? esploraQuery, $('#esplora-search'));
+  const profiles = query ? await novitaPeople().catch(() => []) : [];
+  const filtered = filterEsploraContent({ moments: allMoments(), profiles }, query);
+  const tiles = filtered.moments.map((m, i) => esploraTile(m, i, 'data-esplora-open'));
+  const peopleTiles = filtered.profiles.map((p, i) => `
+    <button class="etile etile-profile" type="button" data-esplora-person="${escapeHtml(p.id)}" style="background:${ESPLORA_GRADIENTS[(filtered.moments.length + i) % ESPLORA_GRADIENTS.length]}">
+      <span class="etile-title">${escapeHtml(p.name || '')}</span>
+      <span class="etile-plays">👤 ${escapeHtml(p.occupation || 'Profilo')}</span>
+    </button>`);
+  grid.innerHTML = (tiles.length || peopleTiles.length)
+    ? tiles.join('') + peopleTiles.join('')
     : '<div class="card">Nessun contenuto da esplorare per questa ricerca.</div>';
   grid.querySelectorAll('[data-esplora-open]').forEach(btn => btn.addEventListener('click', () => {
     const moment = allMoments().find(m => m.id === btn.dataset.esploraOpen);
     navigateTo({ view: moment && moment.videoId ? 'video' : 'feed', catalogMode, modal: null });
+  }));
+  grid.querySelectorAll('[data-esplora-person]').forEach(btn => btn.addEventListener('click', () => {
+    catalogMode = 'people';
+    applyEsploraTab('people');
+    navigateTo({ view: 'esplora', catalogMode, modal: null });
   }));
 }
 
@@ -867,7 +1167,9 @@ let esploraMappaSelectedKey = null;
 async function renderEsploraMappa() {
   const root = $('#esplora-mappa-root');
   if (!root) return;
-  const people = await novitaPeople();
+  // Profili deduplicati per id (1.4.3): mai la stessa persona
+  // due volte in elenco e nei segnaposto.
+  const people = dedupeById(await novitaPeople());
   root.innerHTML = `
     <label class="search">Cerca per mestiere, città o Paese
       <input id="esplora-mappa-search" type="search" placeholder="Esempio: saldatore, Siracusa, Francia">
@@ -886,11 +1188,14 @@ async function renderEsploraMappa() {
   const searchEl = root.querySelector('#esplora-mappa-search');
   const markersEl = root.querySelector('#esplora-mappa-markers');
   const noteEl = root.querySelector('#esplora-mappa-note');
+  // La casella della mappa parte dalla query condivisa di
+  // Esplora (1.4.3): ciò che è stato cercato nella barra in alto
+  // o in Persone vale anche qui, con gli stessi campi.
+  if (searchEl) searchEl.value = esploraQuery;
   let focusKey = null;
-  const personCard = p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}${p.id && p.id !== currentAccountId() ? `<div class="actions"><button class="secondary" type="button" data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi a ${escapeHtml(p.name)}</button></div>` : ''}</div>`;
+  const personCard = p => `<div class="catalog-item with-avatar"><span class="list-avatar">${avatarInnerHtml(p)}</span><div class="list-avatar-text"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}${p.id && p.id !== currentAccountId() ? `<div class="actions"><button class="secondary" type="button" data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi a ${escapeHtml(p.name)}</button></div>` : ''}</div></div>`;
   const draw = () => {
-    const q = (searchEl.value || '').toLowerCase();
-    const found = people.filter(p => !q || [p.name, p.occupation, p.country, p.city].join(' ').toLowerCase().includes(q));
+    const found = searchItems(people, searchEl.value || '', PROFILE_SEARCH_FIELDS);
     const markers = worldMapMarkers(found);
     if (esploraMappaSelectedKey && !markers.some(m => m.key === esploraMappaSelectedKey)) esploraMappaSelectedKey = null;
     markersEl.innerHTML = markers.map(m => `
@@ -938,7 +1243,7 @@ async function renderEsploraMappa() {
       if (toFocus) toFocus.focus();
     }
   };
-  searchEl.addEventListener('input', draw);
+  searchEl.addEventListener('input', () => { syncEsploraQuery(searchEl.value, searchEl); draw(); });
   draw();
 }
 
@@ -946,7 +1251,7 @@ function applyEsploraTab() {
   document.querySelectorAll('[data-esplora-tab]').forEach(btn => btn.classList.toggle('on', btn.dataset.esploraTab === esploraTab));
   const panes = { grid: $('#esplora-pane-grid'), people: $('#esplora-pane-people'), mappa: $('#esplora-pane-mappa') };
   for (const [key, pane] of Object.entries(panes)) if (pane) pane.hidden = key !== esploraTab;
-  if (esploraTab === 'grid') renderEsploraGrid();
+  if (esploraTab === 'grid') renderEsploraGrid().catch(() => {});
   if (esploraTab === 'people') renderCatalog();
   if (esploraTab === 'mappa') renderEsploraMappa();
 }
@@ -959,7 +1264,7 @@ async function renderProfileHeader() {
   const name = currentDisplayName();
   nameEl.textContent = name;
   const avatar = $('#profile-avatar');
-  if (avatar) avatar.textContent = avatarInitials(name);
+  if (avatar) paintAvatar(avatar, user || { name });
   const sub = $('#profile-display-sub');
   if (sub) sub.textContent = [currentOccupation(), currentCountry()].filter(Boolean).join(' · ');
   const bio = $('#profile-display-bio');
@@ -1092,6 +1397,7 @@ function simulatedStories() {
     id: `sim-story-${p.id}`,
     ownerId: p.id,
     ownerName: p.name,
+    ownerPhotoURL: p.photoURL || '',
     occupation: p.occupation,
     mediaType: 'video',
     caption: p.story,
@@ -1112,7 +1418,7 @@ async function renderStories() {
     </button>
     ${stories.map(s => `
     <button class="story-ring ${activeStoryId === s.id ? 'active' : ''}" data-story-open="${escapeHtml(s.id)}" aria-label="Storia di ${escapeHtml(s.ownerName)}">
-      <span class="story-avatar">${escapeHtml(initials(s.ownerName))}</span>
+      <span class="story-avatar">${avatarInnerHtml(s)}</span>
       <span class="story-name">${escapeHtml(s.ownerName)}${s.simulated ? ' · sim.' : ''}</span>
     </button>`).join('')}
     <div id="story-viewer" class="story-viewer" hidden></div>`;
@@ -1165,6 +1471,19 @@ function renderAccount() {
   if (area.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
   const user = accountService.currentUser();
   if (!user) {
+    // Riquadro «nessun account su questo dispositivo» (1.4.3):
+    // si mostra SOLO nella demo locale, dove l'account vive sul
+    // dispositivo. Con il cloud attivo — o mentre la sessione
+    // cloud si ripristina, o in errore di rete già spiegato dal
+    // banner — l'invito sparisce: a chi è dentro con l'account
+    // cloud non deve comparire (controllo A-Z: era visibile nel
+    // Profilo anche da loggati).
+    if (!accountInviteVisible({ hasUser: false, backendMode })) {
+      area.innerHTML = backendMode === 'connecting'
+        ? '<p class="muted">Connessione all’account in corso…</p>'
+        : '';
+      return;
+    }
     area.innerHTML = `
       <p class="muted">${t('account.none')}</p>
       <div class="actions">
@@ -1185,6 +1504,7 @@ function renderAccount() {
       <label>${t('profile.bio')} <textarea name="bio" rows="3" maxlength="280">${escapeHtml(user.bio || '')}</textarea></label>
       <p id="account-error" class="error" role="alert"></p>
       <button class="primary" type="submit">${t('account.saveProfile')}</button>
+      <button class="secondary" type="button" data-change-photo>📷 Cambia foto profilo</button>
     </form>
     <div class="actions">
       <button class="secondary" type="button" id="account-logout">${t('account.logout')}</button>
@@ -1235,14 +1555,28 @@ async function renderNotifications() {
   const list = $('#notifications-list');
   if (!list) return;
   const me = currentAccountId();
-  const notifications = await liveService.listNotifications(me);
-  const unread = await liveService.unreadNotificationCount(me);
+  // Lettura protetta (1.4.3): se il servizio notifiche lancia (es.
+  // un intoppo del cloud), la schermata mostra comunque lo stato
+  // vuoto con il suo testo — mai una card bianca senza parole,
+  // come visto nel controllo A-Z con l'elenco vuoto.
+  let notifications = [];
+  let unread = 0;
+  try { notifications = await liveService.listNotifications(me); } catch { notifications = []; }
+  try { unread = await liveService.unreadNotificationCount(me); } catch { unread = 0; }
   const badge = $('#notification-badge');
   if (badge) { badge.hidden = unread === 0; badge.textContent = t('notif.new', { count: unread }); }
   const topBadge = $('#topbar-notifications-badge');
   if (topBadge) { topBadge.hidden = unread === 0; topBadge.textContent = unread > 0 ? String(unread) : ''; }
+  // Righe stile bozza (allineamento 1.4.5): ogni notifica è una
+  // scheda con icona tonda colorata per tipo, testo e ora; le non
+  // lette hanno il fondo azzurrissimo del prototipo (#eaf3fd).
+  const notifIcon = type => type === 'collega-in-diretta' || String(type).includes('diretta') ? ['🔴', '#d21f3c']
+    : String(type).includes('sfida') ? ['⚔️', '#7c3aed']
+    : String(type).includes('regalo') || String(type).includes('gift') ? ['🎁', '#f59e0b']
+    : String(type).includes('comment') ? ['💬', '#1d6f8e']
+    : ['🔔', '#475569'];
   list.innerHTML = notifications.length ? `
-    ${notifications.map(n => `<p class="comment ${n.read ? '' : 'unread'}">${n.type === 'collega-in-diretta' ? '🔴 ' : ''}${escapeHtml(n.text)} <span class="muted">${new Date(n.createdAt).toLocaleString(uiLang === 'it' ? 'it-IT' : uiLang)}</span></p>`).join('')}
+    ${notifications.map(n => { const [icon, color] = notifIcon(n.type); return `<div class="notif ${n.read ? '' : 'unreadn'}"><span class="nicon" style="background:${color}">${icon}</span><div class="ntext">${escapeHtml(n.text)}<br><time>${new Date(n.createdAt).toLocaleString(uiLang === 'it' ? 'it-IT' : uiLang)}</time></div></div>`; }).join('')}
     ${unread ? `<button class="secondary" type="button" id="notifications-read-all">${t('notif.markAll')}</button>` : ''}`
     : `<p class="muted">${t('notif.empty')}</p>`;
   list.querySelector('#notifications-read-all')?.addEventListener('click', async () => { await liveService.markAllNotificationsRead(me); renderNotifications(); });
@@ -1829,9 +2163,10 @@ async function renderAll() {
 // in corso («Aggiungi persone») e mostrano i partecipanti in
 // griglia; ognuno entra/esce da solo e la chiamata finisce
 // quando escono tutti. Guide e pulsanti dicono sempre l'azione
-// per esteso; gli stati vuoti spiegano il primo passo. LIMITE
-// DICHIARATO IN APP: senza notifiche push la chiamata suona solo
-// se chi riceve ha l'app aperta.
+// per esteso; gli stati vuoti spiegano il primo passo. SQUILLO:
+// con l'app aperta lo porta il giro di presenza; dalla 1.4.3 le
+// chiamate partono anche come notifica push (sendCallPush), così
+// suonano pure ad app chiusa dove il dispositivo è registrato.
 // ------------------------------------------------------------------
 const messagesUi = { openId: null, timer: null };
 const callUi = { callId: null, provider: null, muted: false, cameraOff: false, timer: null, joined: false, incomingId: null, mode: 'singolo', groupIncomingId: null, gridUids: new Set(), providerUnsubs: [], currentNames: {} };
@@ -1862,7 +2197,13 @@ async function renderMessages() {
   stopMessagesPolling();
   let conversations = [];
   try { conversations = await chatService.listConversationsFor(me.id); } catch { conversations = []; }
-  const groupCard = `<div class="card"><strong>👥 Videochiamata di gruppo</strong><p class="muted">Parla in video con più persone insieme, in una griglia: scegli almeno due persone dalle tue conversazioni. Ognuno può entrare e uscire quando vuole; la chiamata finisce quando escono tutti. Senza notifiche push, gli altri la vedono solo se hanno l'app aperta.</p><div class="actions"><button class="primary" type="button" data-group-call-start>📹 Avvia una videochiamata di gruppo</button></div></div>`;
+  // Foto profilo degli altri partecipanti (release 1.4.5): una
+  // lettura dei profili pubblici; senza foto restano le iniziali.
+  const photoById = new Map();
+  if (typeof accountService.listProfiles === 'function') {
+    try { for (const p of await accountService.listProfiles()) photoById.set(String(p.id), p.photoURL || ''); } catch { /* elenco senza foto */ }
+  }
+  const groupCard = `<div class="card"><strong>👥 Videochiamata di gruppo</strong><p class="muted">Parla in video con più persone insieme, in una griglia: scegli almeno due persone dalle tue conversazioni. Ognuno può entrare e uscire quando vuole; la chiamata finisce quando escono tutti. Gli invitati ricevono la notifica push anche con l'app chiusa; con l'app aperta vedono subito l'invito qui.</p><div class="actions"><button class="primary" type="button" data-group-call-start>📹 Avvia una videochiamata di gruppo</button></div></div>`;
   if (!conversations.length) {
     root.innerHTML = groupCard + '<div class="card"><strong>Nessuna conversazione ancora.</strong><p class="muted">Primo passo: vai su «Persone» o sulla mappa dei mestieri e tocca «✉️ Scrivi» vicino al nome di una persona.</p></div>';
     bindGroupCallStart(root, []);
@@ -1872,7 +2213,7 @@ async function renderMessages() {
     const otherId = chatOtherParticipant(conv, me.id);
     const otherName = (conv.names && conv.names[otherId]) || 'Persona';
     const unread = chatUnreadFor(conv, me.id);
-    return `<div class="catalog-item"><strong>${escapeHtml(otherName)}</strong><span>${escapeHtml(conv.lastMessageText || 'Nessun messaggio ancora')}</span>${unread ? `<span class="nav-badge">${unread} non lett${unread === 1 ? 'o' : 'i'}</span>` : ''}<div class="actions"><button class="primary" type="button" data-conv-open="${escapeHtml(conv.id)}">Apri la conversazione con ${escapeHtml(otherName)}</button></div></div>`;
+    return `<div class="catalog-item with-avatar"><span class="list-avatar">${avatarInnerHtml({ name: otherName, photoURL: photoById.get(String(otherId)) || '' })}</span><div class="list-avatar-text"><strong>${escapeHtml(otherName)}</strong><span>${escapeHtml(conv.lastMessageText || 'Nessun messaggio ancora')}</span>${unread ? `<span class="nav-badge">${unread} non lett${unread === 1 ? 'o' : 'i'}</span>` : ''}<div class="actions"><button class="primary" type="button" data-conv-open="${escapeHtml(conv.id)}">Apri la conversazione con ${escapeHtml(otherName)}</button></div></div></div>`;
   }).join('')}</div>`;
   root.querySelectorAll('[data-conv-open]').forEach(btn => btn.addEventListener('click', () => {
     messagesUi.openId = btn.dataset.convOpen;
@@ -1911,6 +2252,7 @@ function bindGroupCallStart(root, conversations) {
     const result = await callService.startGroupCall(me, chosen, {}).catch(() => ({ ok: false, errors: ['Non sono riuscito ad avviare la videochiamata di gruppo: controlla la connessione e riprova.'] }));
     if (!result.ok) { toast(result.errors.join(' ')); return; }
     openCallScreen(result.item, 'caller');
+    sendCallPush(result.item, chosen.map(p => p.id));
   });
 }
 
@@ -2047,6 +2389,7 @@ async function renderConversationThread(root, me) {
     const result = await callService.startGroupCall(me, chosen, { conversationId: conv.id }).catch(() => ({ ok: false, errors: ['Non sono riuscito ad avviare la videochiamata di gruppo: controlla la connessione e riprova.'] }));
     if (!result.ok) { toast(result.errors.join(' ')); return; }
     openCallScreen(result.item, 'caller');
+    sendCallPush(result.item, chosen.map(p => p.id));
   });
   const form = root.querySelector('#chat-form');
   const errorEl = form.querySelector('[data-chat-error]');
@@ -2196,6 +2539,7 @@ async function startVideoCall(other) {
     const result = await callService.startCall(me, other);
     if (!result.ok) { toast(result.errors.join(' ')); return; }
     openCallScreen(result.item, 'caller');
+    sendCallPush(result.item, [result.item.calleeId]);
   } catch {
     toast('Non sono riuscito ad avviare la videochiamata: controlla la connessione e riprova.');
   }
@@ -2214,13 +2558,13 @@ function openCallScreen(call, role) {
   if (camBtn) camBtn.textContent = '📷 Spegni la camera';
   applyCallScreenMode(call);
   if (callIsGroup(call)) {
-    setCallNote('Videochiamata di gruppo: puoi uscire quando vuoi, la chiamata resta aperta per gli altri e finisce quando escono tutti. Senza notifiche push, gli invitati la vedono solo con l’app aperta.');
+    setCallNote('Videochiamata di gruppo: puoi uscire quando vuoi, la chiamata resta aperta per gli altri e finisce quando escono tutti. Gli invitati ricevono la notifica push anche con l’app chiusa.');
   } else {
     const other = callOtherParty(call, novitaMe().id);
     setCallStatus(role === 'caller'
       ? `Chiamata a ${other?.name || 'la persona'}… in attesa di risposta.`
       : `In collegamento con ${other?.name || 'la persona'}…`);
-    setCallNote('Senza notifiche push, la chiamata suona solo se l’altra persona ha l’app aperta in questo momento.');
+    setCallNote('La chiamata suona subito se l’altra persona ha l’app aperta; se ce l’ha chiusa, la avvisa la notifica push.');
   }
   startCallPolling();
 }
@@ -2326,6 +2670,11 @@ async function joinCallMedia(call) {
     if (result && result.mode === 'agora') {
       if (isGroup) { refreshGroupStatus(call); syncGridFromSession(call); } else { setCallStatus('Siete in videochiamata: video e audio sono collegati.'); }
       setCallNote('');
+    } else if (result?.fallback === 'permessi-camera-microfono-negati') {
+      // Permessi negati (1.4.5): il rimedio è nelle Impostazioni del
+      // telefono, non un «Motivo tecnico» da leggere a metà.
+      setCallStatus('Chiamata aperta, ma il video non è partito.');
+      setCallNote(mediaPermissionsDeniedMessage());
     } else {
       setCallStatus('Chiamata aperta, ma il video non è partito in questo ambiente.');
       setCallNote(`Motivo tecnico: ${result?.fallback || 'video-non-disponibile'}. La chiamata risulta aperta: potete chiuderla con il pulsante qui sotto.`);
@@ -2475,6 +2824,7 @@ async function addPeopleToCall() {
   if (!result.ok) { toast(result.errors.join(' ')); return; }
   applyCallScreenMode(result.item);
   if (callUi.joined) syncGridFromSession(result.item);
+  sendCallPush(result.item, chosen.map(p => p.id));
   toast(`Ho invitato ${chosen.map(p => p.name).join(', ')}: la chiamata ora è di gruppo.`);
 }
 
@@ -3628,7 +3978,7 @@ async function renderNovitaMappa(feature, panel) {
   // ridisegno, per chi naviga da tastiera.
   let selectedKey = null;
   let focusKey = null;
-  const personCard = p => `<div class="catalog-item"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}${p.id && p.id !== currentAccountId() ? `<div class="actions"><button class="secondary" type="button" data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi a ${escapeHtml(p.name)}</button></div>` : ''}</div>`;
+  const personCard = p => `<div class="catalog-item with-avatar"><span class="list-avatar">${avatarInnerHtml(p)}</span><div class="list-avatar-text"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}${p.id && p.id !== currentAccountId() ? `<div class="actions"><button class="secondary" type="button" data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi a ${escapeHtml(p.name)}</button></div>` : ''}</div></div>`;
   const draw = () => {
     const q = (searchEl.value || '').toLowerCase();
     const found = people.filter(p => !q || [p.name, p.occupation, p.country, p.city].join(' ').toLowerCase().includes(q));
@@ -5487,10 +5837,12 @@ async function globalSearchProfiles() {
   if (globalSearchState.profiles.length && now - globalSearchState.profilesAt < 30000) return globalSearchState.profiles;
   let people;
   if (demoContentVisible()) {
-    people = visibleProfiles(EXAMPLE_PROFILES, state);
+    people = dedupeById(visibleProfiles(EXAMPLE_PROFILES, state));
   } else if (typeof accountService.listProfiles === 'function') {
     const blocked = new Set(state.blockedIds || []);
-    try { people = (await accountService.listProfiles()).filter(p => !blocked.has(p.id)); }
+    // Profili deduplicati per id (1.4.3): mai la stessa persona
+    // due volte nei risultati della ricerca in alto.
+    try { people = dedupeById((await accountService.listProfiles()).filter(p => !blocked.has(p.id))); }
     catch { people = []; }
   } else {
     people = [];
@@ -5521,7 +5873,7 @@ async function runGlobalSearch() {
   box.innerHTML = found.length
     ? `<p class="search-head">Persone</p>` + found.map(p => `
       <button type="button" class="search-result" data-search-person="${escapeHtml(p.id)}" data-search-name="${escapeHtml(p.name)}">
-        <span class="search-avatar" aria-hidden="true">${escapeHtml(String(p.name || '?').trim().charAt(0).toUpperCase() || '?')}</span>
+        <span class="search-avatar" aria-hidden="true">${avatarInnerHtml(p)}</span>
         <span class="search-result-text"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.occupation || '')}${p.city || p.country ? ` · ${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}` : ''}</span></span>
       </button>`).join('')
     : `<p class="search-empty">Nessun iscritto trovato per «${escapeHtml(query)}»: prova con un nome, un mestiere o un posto.</p>`;
@@ -5558,7 +5910,10 @@ async function runGlobalSearch() {
 // impostazione di sistema); qui si allinea l'interruttore nel
 // Profilo e si salva ogni cambio, ricordato tra le sessioni.
 // ------------------------------------------------------------------
-{
+// Il tema è un passo NON essenziale dell'avvio: se fallisce (fu il
+// punto esatto del blocco 1.4.2/1.4.3), l'errore va nel riquadro
+// Diagnostica e il resto dell'app parte comunque (release 1.4.4).
+try {
   const current = initialTheme({
     storage: window.localStorage,
     matchMediaFn: typeof window.matchMedia === 'function' ? (q => window.matchMedia(q)) : undefined,
@@ -5573,7 +5928,7 @@ async function runGlobalSearch() {
       saveTheme(window.localStorage, next);
     });
   }
-}
+} catch (error) { reportBootError('tema', error); }
 $('#topbar-notifications')?.addEventListener('click', () => navigateTo({ view: 'notifiche', catalogMode, modal: null }));
 document.querySelectorAll('[data-composer-go]').forEach(btn => btn.addEventListener('click', () => {
   navigateTo({ view: btn.dataset.composerGo === 'live' ? 'live' : 'create', catalogMode, modal: null });
@@ -5586,7 +5941,15 @@ document.querySelectorAll('[data-esplora-tab]').forEach(btn => btn.addEventListe
   if (btn.dataset.esploraTab === esploraTab) return;
   navigateTo({ view: 'esplora', catalogMode, esploraTab: btn.dataset.esploraTab, modal: null });
 }));
-$('#esplora-search')?.addEventListener('input', () => { if (esploraTab === 'grid') renderEsploraGrid(); });
+$('#esplora-search')?.addEventListener('input', event => {
+  // Barra di ricerca di Esplora (1.4.3): aggiorna la query
+  // condivisa e rifiltra la scheda APERTA — Tutte, Persone o
+  // Mappa — con la stessa logica per tutte e tre.
+  syncEsploraQuery(event.target.value, event.target);
+  if (esploraTab === 'grid') renderEsploraGrid().catch(() => {});
+  else if (esploraTab === 'people') renderCatalog();
+  else if (esploraTab === 'mappa') renderEsploraMappa().catch(() => {});
+});
 
 // Foglio Crea: ogni voce chiude il foglio e apre la funzione vera.
 $('#create-sheet-close')?.addEventListener('click', closeCreateSheet);
@@ -5607,10 +5970,24 @@ document.querySelectorAll('[data-menu-go]').forEach(btn => btn.addEventListener(
   const target = btn.dataset.menuGo;
   if (target === 'games') { openNovitaFeature('sfida-nazioni'); return; }
   if (target === 'ai') { openAiPanel(); return; }
+  if (target === 'crediti') { navigateTo({ view: 'crediti', catalogMode, modal: null }); return; }
   navigateTo({ view: 'profile', catalogMode, modal: null });
   const anchor = target === 'shop' ? $('#shop-card') : target === 'orders' ? $('#orders-root') : $('#account-card');
   if (anchor) setTimeout(() => anchor.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
 }));
+
+// Foto profilo: l'avatar nella testata e la voce «Cambia foto
+// profilo» nella scheda account aprono la scelta del file
+// (galleria o fotocamera: capture non forzato).
+$('#profile-avatar-btn')?.addEventListener('click', () => $('#profile-photo-input')?.click());
+document.addEventListener('click', event => {
+  if (event.target.closest('[data-change-photo]')) $('#profile-photo-input')?.click();
+});
+$('#profile-photo-input')?.addEventListener('change', event => {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (file) changeProfilePhoto(file);
+});
 
 // Pulsanti della testata del Profilo.
 $('#profile-menu-btn')?.addEventListener('click', () => navigateTo({ view: 'novita', catalogMode, modal: null }));
@@ -5626,7 +6003,12 @@ $('#report-dialog').addEventListener('click', event => {
   if (event.target === event.currentTarget) goBackInternal();
 });
 $('#feed-search').addEventListener('input', renderFeed);
-$('#people-search').addEventListener('input', renderCatalog);
+$('#people-search').addEventListener('input', event => {
+  // La casella di Persone condivide la query di Esplora (1.4.3):
+  // ciò che si cerca qui vale anche per Tutte e Mappa.
+  syncEsploraQuery(event.target.value, event.target);
+  renderCatalog();
+});
 
 $('#video-input').addEventListener('change', event => {
   const file = event.target.files?.[0];
@@ -5684,13 +6066,15 @@ function syncPreviewMusic() {
   if (previewMusicHandle) { previewMusicHandle.detach(); previewMusicHandle = null; }
   const trackId = select.value || '';
   if (trackId && !preview.hidden) previewMusicHandle = attachMusicToVideo(preview, audio, trackId);
-  // Info del brano scelto: artista e credito con la licenza PROPRIA
-  // del brano (per Eric Matyas la riga è il credito esatto chiesto
-  // dalla sua licenza: «Music by Eric Matyas, www.soundimage.org»).
+  // Info del brano scelto: SOLO titolo e artista (release 1.4.5).
+  // Attribuzioni e licenze NON stanno più qui: sono tutte insieme
+  // nella pagina «Crediti musicali» (Menù → Crediti musicali), così
+  // chi sceglie un brano vede un elenco pulito e gli obblighi di
+  // licenza restano rispettati nella loro pagina.
   const creditEl = $('#music-selected-credit');
   if (creditEl) {
     const track = trackId ? musicTrackById(trackId) : null;
-    creditEl.textContent = track ? musicCreditLine(track) : '';
+    creditEl.textContent = track ? `🎵 ${track.title} — ${track.artist}` : '';
   }
 }
 {
@@ -5714,8 +6098,10 @@ function syncPreviewMusic() {
     }
     select.addEventListener('change', syncPreviewMusic);
   }
-  const credits = $('#music-credits');
-  if (credits) credits.textContent = `Brani liberi da diritti, ognuno con la sua licenza: ${musicCredits().join(' ')}`;
+  // Pagina «Crediti musicali»: le attribuzioni complete di tutto
+  // il catalogo, una riga per brano, SOLO in quella pagina.
+  const creditsList = $('#music-credits-list');
+  if (creditsList) creditsList.innerHTML = musicCredits().map(line => `<p class="comment">${escapeHtml(line)}</p>`).join('');
 }
 
 $('#moment-form').addEventListener('submit', async event => {
@@ -5742,7 +6128,7 @@ $('#moment-form').addEventListener('submit', async event => {
     if (uploaded?.ok && uploaded.remoteUrl) photoUrl = uploaded.remoteUrl;
     else notes.push('Foto non caricata online: il momento è uscito senza foto.');
   }
-  const moment = createMoment({ ...input, ownerId: currentAccountId(), photoUrl });
+  const moment = createMoment({ ...input, ownerId: currentAccountId(), ownerPhotoURL: currentUserPhotoURL(), photoUrl });
   if (selectedVideoFile && videoObjectUrl) {
     const registered = await mediaService.registerVideo(
       { title: input.title, ownerId: currentAccountId(), ownerName: input.name, occupation, country: input.country, hashtags: moment.hashtags, musicTrackId: String(data.musicTrackId || '') },
@@ -5809,76 +6195,6 @@ $('#report-submit').addEventListener('click', event => {
   state = reportContent(state, reportTarget, $('#report-reason').value);
   saveState(); renderProfile(); goBackInternal();
   toast('Segnalazione salvata localmente. Nel lancio reale dovrà arrivare alla moderazione.');
-});
-
-// Occhio mostra/nascondi password (accesso e registrazione): il pulsante
-// è type="button", quindi non invia mai il modulo; tocca solo il type
-// del campo password nel suo contenitore .pw-field.
-document.querySelectorAll('[data-pw-toggle]').forEach(button => {
-  button.addEventListener('click', () => {
-    const input = button.closest('.pw-field')?.querySelector('input');
-    togglePasswordVisibility(input, button);
-    input?.focus();
-  });
-});
-
-$('#go-register')?.addEventListener('click', () => navigateTo({ view: 'register', catalogMode, modal: null }));
-$('#go-login')?.addEventListener('click', () => navigateTo({ view: 'login', catalogMode, modal: null }));
-
-$('#login-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = form.querySelector('button[type="submit"]');
-  const label = button ? button.textContent : '';
-  // Stato di attesa visibile e pulsante bloccato durante l'accesso:
-  // mai più un tocco che «non dice niente» (blocco del 2026-12-28).
-  if (button) { button.disabled = true; button.textContent = 'Accesso in corso…'; }
-  $('#login-error').textContent = '';
-  try {
-    const data = Object.fromEntries(new FormData(form));
-    const result = await accountService.login(data);
-    $('#login-error').textContent = result.errors.join(' ');
-    if (!result.ok) return;
-    form.reset();
-    state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
-    saveState(); renderAll();
-    navigateTo({ view: 'profile', catalogMode, modal: null });
-    toast(`Bentornato, ${result.user.name}!`);
-  } catch (error) {
-    // Qualsiasi guasto imprevisto diventa un esito visibile, con il
-    // dettaglio tecnico: la schermata non resta mai muta.
-    $('#login-error').textContent = `Accesso non riuscito: riprova. Dettaglio tecnico: ${error?.message || error}`;
-  } finally {
-    if (button) { button.disabled = false; button.textContent = label; }
-  }
-});
-
-$('#register-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = form.querySelector('button[type="submit"]');
-  const label = button ? button.textContent : '';
-  if (button) { button.disabled = true; button.textContent = 'Registrazione in corso…'; }
-  $('#register-error').textContent = '';
-  try {
-    const data = Object.fromEntries(new FormData(form));
-    const country = COUNTRIES.find(c => normalize(c.name) === normalize(data.country));
-    const result = await accountService.register({ ...data, country: country?.name || data.country });
-    $('#register-error').textContent = result.errors.join(' ');
-    if (!result.ok) return;
-    form.reset();
-    state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
-    // Prima apertura dopo la registrazione: benvenuto guidato con
-    // le 3 cose principali da provare (renderAll lo mostra).
-    try { localStorage.setItem(WELCOME_KEY, '1'); } catch { /* archivio non disponibile */ }
-    saveState(); renderAll();
-    navigateTo({ view: 'profile', catalogMode, modal: null });
-    toast(`Account creato: benvenuto, ${result.user.name}!`);
-  } catch (error) {
-    $('#register-error').textContent = `Registrazione non riuscita: riprova. Dettaglio tecnico: ${error?.message || error}`;
-  } finally {
-    if (button) { button.disabled = false; button.textContent = label; }
-  }
 });
 
 // Dirette private (1.4.2): nomi o email scritti dal conduttore
@@ -5988,7 +6304,7 @@ $('#story-form').addEventListener('submit', async event => {
   if (!selectedStoryFile) { $('#story-error').textContent = 'Scegli prima una foto o un video breve.'; return; }
   const mediaType = selectedStoryFile.type.startsWith('image/') ? 'foto' : 'video';
   const result = await storyService.createStory(
-    { ownerId: currentAccountId(), ownerName: currentDisplayName(), occupation: currentOccupation(), country: currentCountry(), mediaType, caption: data.caption },
+    { ownerId: currentAccountId(), ownerName: currentDisplayName(), ownerPhotoURL: currentUserPhotoURL(), occupation: currentOccupation(), country: currentCountry(), mediaType, caption: data.caption },
     { type: selectedStoryFile.type, size: selectedStoryFile.size, durationSec: selectedStoryDuration ?? undefined }
   );
   $('#story-error').textContent = result.errors.join(' ');
@@ -6017,11 +6333,17 @@ $('#ui-lang-select')?.addEventListener('change', event => {
   applyUiLanguage();
   renderAll();
 });
-applyUiLanguage();
-fillDatalists();
-history.replaceState({ maniNavigation: true, depth: 0, entry: currentNavigationEntry() }, '', '#feed');
-renderAll();
-applyNavigationEntry(currentNavigationEntry());
+// Disegno iniziale e navigazione: anche questi passi stanno in un
+// try/catch (release 1.4.4). I listener di accesso sono già attivi
+// da inizio boot: un guasto qui si legge nel riquadro Diagnostica,
+// non lascia più l'app muta.
+try {
+  applyUiLanguage();
+  fillDatalists();
+  history.replaceState({ maniNavigation: true, depth: 0, entry: currentNavigationEntry() }, '', '#feed');
+  renderAll();
+  applyNavigationEntry(currentNavigationEntry());
+} catch (error) { reportBootError('schermata iniziale', error); }
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   // Aggiornamenti dell'app: senza controlli attivi, una pagina già
   // aperta (o un telefono che riapre l'app dalla stessa scheda)
@@ -6052,3 +6374,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     });
   }).catch(() => {});
 }
+// Fine della valutazione dello script: la finestra di avvio si
+// chiude e il riquadro Diagnostica mostra ciò che ha raccolto
+// (resta vuoto e nascosto se l'avvio è andato liscio).
+bootWindowOpen = false;
+renderBootDiagnostics();

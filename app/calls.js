@@ -8,8 +8,11 @@
 // entro CALL_RING_TIMEOUT_MS la chiamata si chiude con motivo
 // «nessuna-risposta»: mai attese mute. La chiusura normale è
 // «terminata», l'annullo di chi chiama mentre suona «annullata».
-// LIMITE DICHIARATO: senza notifiche push (decisione aperta) la
-// chiamata suona solo se chi riceve ha l'app aperta.
+// SQUILLO: con l'app aperta lo porta il giro di presenza (il
+// record «calls» viene letto in tempo reale); dalla 1.4.3, con le
+// notifiche push attive (src/push.js), chi chiama manda anche la
+// push FCM al chiamato, così la chiamata si annuncia pure ad app
+// chiusa e il tocco sulla notifica apre l'app sullo squillo.
 // ------------------------------------------------------------------
 import { CALL_END_REASONS, CALL_STATUSES } from './store.js';
 

@@ -132,17 +132,18 @@ export function validateProfileUpdate(input) {
   if (data.stripeAccountId !== undefined && String(data.stripeAccountId).length > 100) errors.push('Account Stripe non valido.');
   if (data.stripeOnboarded !== undefined && typeof data.stripeOnboarded !== 'boolean') errors.push('Stato pagamenti Stripe non valido.');
   if (data.pushToken !== undefined && String(data.pushToken).length > 4096) errors.push('Token notifiche push non valido.');
+  if (data.photoURL !== undefined && String(data.photoURL).length > 2048) errors.push('Indirizzo della foto profilo non valido.');
   return errors;
 }
 
 function accountCleanUser(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const strings = {};
-  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken']) {
+  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken', 'photoURL']) {
     if (typeof raw[key] === 'string') strings[key] = raw[key];
   }
   if (!strings.id || !strings.email || !strings.passwordHash || !strings.salt) return null;
-  return { bio: '', occupation: '', country: '', sellerBusinessName: '', sellerVat: '', sellerPlan: '', stripeAccountId: '', ...strings, sellerActive: raw.sellerActive === true, stripeOnboarded: raw.stripeOnboarded === true };
+  return { bio: '', occupation: '', country: '', sellerBusinessName: '', sellerVat: '', sellerPlan: '', stripeAccountId: '', photoURL: '', ...strings, sellerActive: raw.sellerActive === true, stripeOnboarded: raw.stripeOnboarded === true };
 }
 
 export function sanitizeAccountStore(value) {
@@ -170,6 +171,7 @@ export function publicAccountUser(user) {
     sellerPlan: user.sellerPlan || '',
     stripeAccountId: user.stripeAccountId || '',
     stripeOnboarded: user.stripeOnboarded === true,
+    photoURL: user.photoURL || '',
     createdAt: user.createdAt || '',
     updatedAt: user.updatedAt || ''
   };
@@ -245,7 +247,7 @@ export function createAccountService(storage = accountDefaultStorage()) {
       const store = load();
       const user = sessionUser(store);
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
-      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken', 'photoURL']) {
         if (patch[key] !== undefined) user[key] = String(patch[key]).trim();
       }
       if (patch.sellerActive !== undefined) user.sellerActive = patch.sellerActive === true;

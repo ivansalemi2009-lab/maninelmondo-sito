@@ -163,6 +163,7 @@ export function createStoryService(dataStore, options = {}) {
       const result = dataStore.insert('stories', {
         ownerId: String(input.ownerId || 'locale'),
         ownerName: String(input.ownerName).trim(),
+        ownerPhotoURL: String(input.ownerPhotoURL || ''),
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
         mediaType,

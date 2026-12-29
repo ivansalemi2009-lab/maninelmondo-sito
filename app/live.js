@@ -16,6 +16,7 @@
 //     in app e nel risultato (campo fallback), mai nascosta.
 
 import { AGORA_CONFIG, agoraTokenMode, isAgoraConfigured } from './agora-config.js';
+import { dedupeById } from './core.js';
 
 export const LIVE_STATES = ['programmata', 'in-diretta', 'conclusa'];
 
@@ -407,6 +408,19 @@ export function agoraMediaErrorReason(error) {
   if (/notallowed|permission|denied/i.test(text)) return 'permessi-camera-microfono-negati';
   if (/notsupported|not supported|can_not_get_media|mediastream|getusermedia|notfound|no device/i.test(text)) return 'camera-microfono-non-disponibili';
   return null;
+}
+
+// Messaggio per l'utente quando fotocamera/microfono sono negati
+// durante una VIDEOCHIAMATA (release 1.4.5): deve dire il rimedio
+// vero, non un «Motivo tecnico». Sulla 1.4.4 mancavano i permessi
+// CAMERA/RECORD_AUDIO nel manifest Android e la WebView negava
+// getUserMedia in automatico («camera negate» visto da Ivan); con i
+// permessi dichiarati il rimedio, se l'utente ha detto no al
+// permesso di sistema, è riattivarli nelle Impostazioni del
+// telefono. Testo italiano fisso, come gli altri messaggi della
+// schermata di chiamata in app.js (non passano dal dizionario i18n).
+export function mediaPermissionsDeniedMessage() {
+  return 'Fotocamera o microfono negati: consenti Fotocamera e Microfono per Mani nel Mondo nelle Impostazioni del telefono, poi riprova.';
 }
 
 // Nome del canale di una diretta: quello fissato in configurazione,
@@ -1010,8 +1024,9 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
     // Elenco dirette VISIBILI a un utente (1.4.2): le private
     // compaiono solo al conduttore e agli invitati. Le schermate
     // usano questa, non listLives, per non far trapelare le private.
+    // Deduplicate per id (1.4.3): mai la stessa diretta due volte.
     listLivesFor(userId, stateFilter) {
-      const items = dataStore.list('lives').filter(live => liveVisibleTo(live, userId));
+      const items = dedupeById(dataStore.list('lives').filter(live => liveVisibleTo(live, userId)));
       return stateFilter ? items.filter(live => live.state === stateFilter) : items;
     },
 

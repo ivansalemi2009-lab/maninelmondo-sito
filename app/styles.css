@@ -17,7 +17,7 @@ button.primary{background:var(--blue);color:white;border-color:var(--blue);font-
 .segmented{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#e8eef4;padding:5px;border-radius:999px}.segmented button{border:0}.segmented .selected{background:white;font-weight:800;box-shadow:0 1px 6px rgba(0,0,0,.12)}
 .catalog{display:grid;gap:10px;margin-top:14px}.catalog-item{background:white;border:1px solid var(--line);border-radius:16px;padding:13px}.catalog-item strong{display:block}.catalog-item span{color:var(--muted)}
 .form fieldset{border:1px solid var(--line);border-radius:16px}.check{display:flex!important;grid-template-columns:auto 1fr;align-items:start}.check input{width:auto;margin-top:3px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-video{width:100%;max-height:480px;border-radius:16px;background:black}.error{color:var(--danger);font-weight:700}.links{display:flex;gap:14px;flex-wrap:wrap;margin:18px 0}.links a{color:var(--blue);font-weight:700}
+video{width:100%;max-height:480px;border-radius:16px;background:black}.error{color:var(--danger);font-weight:700}.boot-diagnostics{margin:10px 4px 0;padding:8px 10px;border:1px dashed var(--danger);border-radius:10px;color:var(--danger);font-size:.82rem;line-height:1.45;word-break:break-word}.links{display:flex;gap:14px;flex-wrap:wrap;margin:18px 0}.links a{color:var(--blue);font-weight:700}
 .bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;align-items:end;padding:6px max(8px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -2px 14px rgba(18,60,105,.08)}
 .bottom-nav .nav-btn{position:relative;border:0;background:transparent;min-width:0;padding:6px 2px 2px;font-size:.72rem;font-weight:650;line-height:1.15;color:var(--muted);display:grid;justify-items:center;gap:3px;border-radius:14px}
 .bottom-nav .nav-btn svg{width:26px;height:26px;fill:currentColor}
@@ -469,3 +469,143 @@ body.in-video .bottom-nav .selected{color:#fff}
 :root[data-theme="dark"] .topbar-search input{background:#1c2f45;color:var(--ink)}
 :root[data-theme="dark"] .topbar-search input:focus{background:#0e1c2a}
 :root[data-theme="dark"] .live-guests{border-color:var(--line)}
+
+/* Schermate di ACCESSO e REGISTRAZIONE (release 1.4.5, richiesta di
+   Ivan): stesso linguaggio visivo della bozza social approvata
+   (prototipo in mani-redesign): banda del marchio con il gradiente
+   blu della Vetrina (radiale + lineare #123c69 → #1d6f8e), logo
+   grande nel cerchio bianco, nome in grassetto stile «logo-name»
+   del prototipo, scheda bianca morbida (raggio 14, ombra leggera),
+   campi chiari #f0f2f5 come la casella «A cosa stai pensando?» e
+   pulsante principale pieno e tondo. Solo aspetto: id, classi dei
+   controlli e comportamento (occhio, submit, Diagnostica) sono
+   quelli della 1.4.4, invariati. */
+.auth-hero{background:radial-gradient(circle at 78% 18%, #2b7fb8 0, transparent 42%),linear-gradient(135deg,var(--blue),#1d6f8e);color:#fff;text-align:center;border-radius:22px;padding:26px 18px 22px;margin-bottom:18px;box-shadow:0 1px 3px rgba(18,60,105,.15)}
+.auth-logo{width:84px;height:84px;border-radius:50%;background:#fff;padding:5px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.auth-brand{margin:10px 0 2px;font-size:1.55rem;font-weight:800;letter-spacing:-.3px}
+.auth-tagline{margin:0;font-size:.98rem;opacity:.92}
+.auth-view h2{text-align:center;font-size:1.45rem;font-weight:800;margin:4px 0 6px}
+.auth-intro{text-align:center;max-width:46ch;margin:0 auto}
+.auth-form{border-radius:14px;border:0;box-shadow:0 1px 3px rgba(18,60,105,.08);padding:20px 18px;margin-top:16px}
+.auth-form label{margin:12px 0;font-weight:700}
+.auth-form input{background:#f0f2f5;border-color:transparent;border-radius:14px;padding:14px 16px}
+.auth-form input:focus{outline:2px solid var(--blue);outline-offset:0;background:#fff}
+.auth-form .pw-toggle{background:transparent}
+.auth-form button.primary{width:100%;padding:14px;font-size:1.06rem;font-weight:800;border-radius:999px;margin-top:6px}
+.auth-form .secondary{width:100%;background:transparent;border:0;color:var(--blue);font-weight:800;padding:12px}
+:root[data-theme="dark"] .auth-form input:focus{background:#0e1c2a}
+
+/* Allineamento Home alla bozza approvata (release 1.4.5, confronto
+   elemento per elemento col prototipo in mani-redesign):
+   - nome in barra alta col peso del «logo-name» del prototipo
+     (800, lettere strette);
+   - storie in UNA riga che scorre in orizzontale, come nel
+     prototipo (prima andavano a capo su più righe), senza barra
+     di scorrimento visibile, avatar da 66px con anello arancione;
+   - titolo della striscia dirette in grassetto pieno e schede
+     dirette scure come nel prototipo (fondo #0b1622, testo chiaro),
+     larghe 150px;
+   - schede dei post del feed col raggio del prototipo (14px) e
+     l'ombra leggera delle sue card. Funzioni invariate. */
+.topbar h1{font-weight:800;letter-spacing:-.3px;font-size:21px}
+.stories{flex-wrap:nowrap;scrollbar-width:none;padding:10px 2px 12px}
+.stories::-webkit-scrollbar{display:none}
+.story-avatar{width:66px;height:66px}
+.strip-title{font-weight:800;font-size:1.125rem}
+.live-card{flex-basis:150px;background:#0b1622;border-color:#0b1622}
+.live-card-meta{color:#dbe6f2}
+.live-card-meta strong{color:#fff}
+#view-feed .moment{border-radius:14px;box-shadow:0 1px 3px rgba(18,60,105,.08)}
+.app-version{text-align:center;margin:20px 0 4px;font-weight:700}
+
+/* Barra bassa e contenuti coperti (release 1.4.5, segnalazione di
+   Ivan): la barra inferiore è fissa e alta 64px + l'area sicura del
+   telefono; il vecchio spazio in fondo alla pagina (82px fissi) non
+   bastava sui telefoni con area sicura ampia e la barra copriva le
+   ultime scritte. Ora lo spazio in fondo vale 96px + area sicura,
+   sempre sopra la barra, e anche il flusso Video (contenitore con
+   altezza propria) sconta l'area sicura dalla sua altezza. */
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.video-feed{height:calc(100dvh - 108px - env(safe-area-inset-bottom))}
+
+/* Foto profilo (release 1.4.5): l'immagine riempie il cerchio
+   dell'avatar con object-fit cover; dove la foto manca restano le
+   iniziali. Vale per Profilo, compositore, storie, post, Messaggi,
+   Persone e ricerche: i contenitori-avatar tagliano il contenuto
+   sul cerchio. */
+.avatar-img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
+.profile-avatar{overflow:hidden}
+.profile-avatar-btn{background:none;border:0;padding:0;display:block;margin:0 auto;cursor:pointer;border-radius:50%}
+.profile-photo-hint{margin:0 0 2px;font-size:.85rem}
+.story-avatar,.avatar-chip,.vavatar,.search-avatar{overflow:hidden}
+.list-avatar{width:46px;height:46px;border-radius:50%;background:linear-gradient(140deg,var(--blue),#1d6f8e);color:#fff;font-weight:800;font-size:1rem;display:grid;place-items:center;flex:0 0 auto;overflow:hidden}
+.catalog-item.with-avatar{display:flex;gap:12px;align-items:flex-start}
+.list-avatar-text{flex:1;min-width:0}
+.feed-avatar{width:34px;height:34px;border-radius:50%;overflow:hidden;display:inline-grid;place-items:center;background:linear-gradient(140deg,var(--blue),#1d6f8e);color:#fff;font-weight:800;font-size:.8rem;flex:0 0 auto}
+.reel-caption{display:flex;align-items:center;gap:9px}
+.reel-caption-text{min-width:0}
+
+/* ---------------------------------------------------------------
+   ALLINEAMENTO DI TUTTE LE SCHERMATE ALLA BOZZA (release 1.4.5,
+   correzione di Ivan: non solo Home e accesso — TUTTA l'app come
+   prototipo.html + mappa-funzioni.md approvati). Per schermata:
+   - titoli di vista col carattere della «page-head» del prototipo
+     (22px, peso 800);
+   - VIDEO: schede a tutto schermo senza raggio (nel prototipo le
+     slide toccano i bordi), linguette «Dirette | Video per te»;
+   - ESPLORA: ricerca a pillola bianca con ombra, schede persona
+     bianche raggio 14 senza bordo (le .person del prototipo);
+   - MESSAGGI: righe conversazione come le .chat-row del prototipo
+     (nome 800, ultimo messaggio tagliato con i puntini, pulsante
+     Apri a pillola piccola), bolle chat: mie blu con testo bianco,
+     altrui chiare senza bordo;
+   - NOTIFICHE: schede .notif del prototipo con icona tonda
+     colorata 48px e fondo #eaf3fd per le non lette;
+   - PROFILO: scheda personale SOVRAPPOSTA alla copertina Vetrina
+     (-38px) e avatar sovrapposto alla scheda (-48px), come la
+     .profile-card del prototipo; «Tutte le funzioni» a tutta riga;
+   - MENÙ: gruppi con titolo scuro 800 e funzioni in GRIGLIA di
+     piastrelle a 2 colonne (le .menu-tile del prototipo): scheda
+     bianca raggio 14, descrizione piccola; la funzione aperta
+     (pannello) occupa tutta la riga; «Apri» a pillola azzurra;
+     scorciatoie con icona in pastiglia colorata 42px raggio 12.
+   Funzioni, id e comportamenti invariati: è struttura e aspetto.
+   --------------------------------------------------------------- */
+.view>h2{font-size:1.375rem;font-weight:800}
+#view-video{margin:0 -16px}
+#view-video .video-top{padding:2px 16px 10px}
+#view-video .video-feed{border-radius:0}
+#view-esplora .search{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:999px;padding:6px 16px;box-shadow:0 1px 3px rgba(18,60,105,.08);margin:12px 0 0;position:relative}
+#view-esplora .search>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#view-esplora .search input{border:0;background:transparent;flex:1;padding:8px 0}
+#view-esplora .search input:focus{outline:none}
+.catalog-item{border:0;border-radius:14px;box-shadow:0 1px 3px rgba(18,60,105,.08)}
+.list-avatar-text strong{font-size:1.06rem;font-weight:800}
+#messages-root .list-avatar-text>span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+#messages-root .list-avatar-text>span.nav-badge{display:inline-block;color:#fff}
+#messages-root .catalog-item .actions .primary{padding:8px 16px;border-radius:999px;font-size:.92rem}
+.chat-bubble{background:#f0f2f5;border:0}
+.chat-bubble.mine{background:var(--blue);color:#fff}
+.chat-bubble.mine span{color:#cfe3f5}
+:root[data-theme="dark"] .chat-bubble{background:#1a2c3f}
+:root[data-theme="dark"] .chat-bubble.mine{background:#123c69}
+.notif{display:flex;gap:12px;background:var(--card);margin:10px 0 0;border-radius:14px;padding:14px;align-items:flex-start;box-shadow:0 1px 3px rgba(18,60,105,.08)}
+.notif.unreadn{background:#eaf3fd}
+:root[data-theme="dark"] .notif.unreadn{background:#1c2f45}
+.notif .nicon{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:1.3rem;flex:none;color:#fff}
+.notif .ntext{flex:1;font-size:1rem;line-height:1.45}
+.notif time{font-size:.84rem;color:var(--muted)}
+#notifications-card{border:0;box-shadow:none;background:transparent;padding:0}
+.profile-head-card{margin:-38px 0 0;position:relative;z-index:2}
+.profile-avatar-btn{margin-top:-48px}
+.profile-menu-wide{flex:1}
+#novita-root{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+#novita-root .novita-group{grid-column:1/-1;color:var(--ink);font-size:1.125rem;font-weight:800;margin:18px 2px 0}
+#novita-root .novita-card{border:0;border-radius:14px;box-shadow:0 1px 3px rgba(18,60,105,.08);padding:14px 13px;margin:0}
+#novita-root .novita-card:has(.novita-panel){grid-column:1/-1}
+#novita-root .novita-card:first-child{grid-column:1/-1}
+#novita-root .novita-head strong{font-size:1rem;font-weight:700}
+#novita-root .novita-head span{background:var(--sky);border-radius:999px;padding:4px 10px;font-size:.8rem}
+#novita-root .novita-card>.muted{font-size:.84rem;line-height:1.35;margin:6px 0 0}
+.menu-shortcuts button{border:0}
+.menu-shortcut-icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:1.25rem;color:#fff}

@@ -43,7 +43,7 @@ import { createAccountService, validateLogin, validateProfileUpdate, validateReg
 import { DATA_COLLECTIONS, createDataStore, isChatMessagesCollection, isKnownCollection, validateAiVideo, validateBadge, validateBeforeAfter, validateCall, validateChallenge, validateChatMessage, validateCoinEntry, validateColleagueSearch, validateConversation, validateFairEvent, validateFamilyStory, validateFollow, validateGameChallenge, validateGameResult, validateGift, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateTrick, validateLiveProduct, validateLiveAuction, validateAuctionBid, isAuctionBidsCollection, validateOrder } from './store.js';
 import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, isStoryExpired, storyExpiresAt, validateStoryMedia, validateVideoFile, validateVideoRecord, VIDEO_STATES } from './media.js';
 import { LIVE_VISIBILITIES, createAgoraStreamingProvider, createLiveService, createLocalStreamingProvider, liveGuestInvite, liveReactionCounts, liveReactionKind, liveVideoFilter, liveVisibleTo, sanitizeLiveIdList, validateLive } from './live.js';
-import { extractHashtags } from './core.js';
+import { dedupeById, extractHashtags } from './core.js';
 import { normalizeMusicSelection } from './music.js';
 
 export const FIREBASE_SDK_VERSION = '10.12.5';
@@ -156,6 +156,7 @@ function fbPublicProfile(uid, data, authUser) {
     stripeAccountId: source.stripeAccountId || '',
     stripeOnboarded: source.stripeOnboarded === true,
     pushToken: source.pushToken || '',
+    photoURL: source.photoURL || authUser?.photoURL || '',
     createdAt: source.createdAt || '',
     updatedAt: source.updatedAt || ''
   };
@@ -212,6 +213,7 @@ export function createFirebaseAccountService(auth, db) {
           occupation: String(input.occupation).trim(),
           country: String(input.country).trim(),
           bio: '',
+          photoURL: '',
           createdAt: now,
           updatedAt: now
         };
@@ -252,7 +254,7 @@ export function createFirebaseAccountService(auth, db) {
       const user = authUser();
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
       const clean = {};
-      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken']) {
+      for (const key of ['name', 'occupation', 'country', 'bio', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken', 'photoURL']) {
         if (patch[key] !== undefined) clean[key] = String(patch[key]).trim();
       }
       if (patch.sellerActive !== undefined) clean.sellerActive = patch.sellerActive === true;
@@ -595,6 +597,7 @@ export function createCloudStoryService(store, options = {}) {
       return store.insert('stories', {
         ownerId: String(input.ownerId || 'locale'),
         ownerName: String(input.ownerName).trim(),
+        ownerPhotoURL: String(input.ownerPhotoURL || ''),
         occupation: String(input.occupation || ''),
         country: String(input.country || ''),
         mediaType,
@@ -845,8 +848,10 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
 
     // Dirette visibili all'utente (1.4.2): le private solo a
     // conduttore e invitati — come nel servizio locale.
+    // Deduplicate per id (1.4.3): la stessa diretta non deve
+    // comparire più volte nelle liste di Home e Video.
     async listLivesFor(userId, stateFilter) {
-      const items = (await store.list('lives')).filter(live => liveVisibleTo(live, userId));
+      const items = dedupeById((await store.list('lives')).filter(live => liveVisibleTo(live, userId)));
       return stateFilter ? items.filter(live => live.state === stateFilter) : items;
     },
 
@@ -1060,6 +1065,9 @@ function cloudMediaStorageAdapter() {
 // (rete bloccata, timeout), la prova fallisce e restituisce il
 // codice/nome vero dell'errore, da mostrare all'utente come
 // dettaglio tecnico invece di un generico «Senza connessione».
+// Dal 1.4.3 la prova è solo un INDICATORE (badge e diagnostica):
+// il suo fallimento non sceglie più i servizi — vedi
+// createBackendServices qui sotto.
 export const probeBackendReachable = async (config, options = {}) => {
   const doFetch = typeof options.fetchImpl === 'function'
     ? options.fetchImpl
@@ -1084,22 +1092,30 @@ export const probeBackendReachable = async (config, options = {}) => {
 };
 
 // Selettore del backend: con la configurazione compilata prepara gli
-// adapter Firebase; in ogni altro caso (segnaposto, SDK non caricato,
-// rete assente) restituisce gli adapter locali. È il punto unico da
-// cui le schermate prendono i servizi: account, archivio dati, media,
+// adapter Firebase; in ogni altro caso (segnaposto, SDK non caricato)
+// restituisce gli adapter locali. È il punto unico da cui le
+// schermate prendono i servizi: account, archivio dati, media,
 // storie e dirette, locali sincroni oppure cloud asincroni.
 // Con la configurazione compilata l'inizializzazione viene RITENTATA
 // (options.retries, predefinito 3 tentativi con attesa crescente,
 // options.sleep iniettabile dai test): un intoppo passeggero al primo
 // avvio — WebView fredda, rete che si sta collegando — non deve più
-// condannare l'app alla modalità locale in silenzio. Se tutti i
-// tentativi falliscono, il risultato dichiara il ripiego nel campo
-// «fallback» e le schermate lo mostrano con l'avviso di riprova.
-// Con options.probe === true (lo passa l'app vera in src/app.js) ogni
-// tentativo deve superare ANCHE la prova vera di rete qui sopra:
-// mode 'firebase' viene dichiarato solo dopo che una chiamata reale
-// a Firestore è riuscita; se la prova fallisce, il risultato porta
-// «probeError» col codice vero, mostrato nel banner dell'app.
+// condannare l'app alla modalità locale in silenzio. Se l'SDK non si
+// inizializza proprio in nessun tentativo, il risultato dichiara il
+// ripiego nel campo «fallback» e le schermate lo mostrano con
+// l'avviso di riprova.
+// PROVA DI RETE (options.probe === true, lo passa l'app vera in
+// src/app.js) — SEMANTICA 1.4.3: la prova è solo INDICATIVA. Fino
+// alla 1.4.2 un suo fallimento faceva ricadere TUTTI i servizi in
+// locale anche con SDK inizializzato e configurazione valida: nella
+// WebView Capacitor la singola fetch REST può fallire (origine
+// diversa, rete lenta all'avvio) mentre Auth e Firestore via SDK
+// funzionano — ed era impossibile entrare con l'account cloud
+// (blocco accesso di Ivan e Laura sulla 1.4.2). Ora: se l'SDK si
+// inizializza, i servizi sono quelli Firebase SEMPRE; l'esito della
+// prova viaggia nel risultato («probeOk» e, se fallita,
+// «probeError» col codice vero) e serve solo al badge e ai
+// ritentativi in background dell'app, mai più a scegliere i servizi.
 export const createBackendServices = async (options = {}) => {
   const config = options.config || FIREBASE_CONFIG;
   const storageAdapter = cloudMediaStorageAdapter();
@@ -1120,24 +1136,11 @@ export const createBackendServices = async (options = {}) => {
   const sleep = typeof options.sleep === 'function'
     ? options.sleep
     : (ms => new Promise(resolve => setTimeout(resolve, ms)));
-  let lastProbeError = '';
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const backend = await initFirebase(config, options);
     if (backend) {
-      if (options.probe === true) {
-        const probe = await probeBackendReachable(config, options);
-        if (!probe.ok) {
-          // SDK inizializzato ma rete/backend non raggiunti: NON
-          // dichiarare il cloud attivo. Si ritenta come un tentativo
-          // fallito e, a tentativi esauriti, il codice vero della
-          // prova viaggia nel risultato («probeError»).
-          lastProbeError = probe.code;
-          if (attempt < maxAttempts && retryDelayMs > 0) await sleep(retryDelayMs * attempt);
-          continue;
-        }
-      }
       const cloudStore = createFirestoreDataStore(backend.db);
-      return {
+      const services = {
         mode: 'firebase',
         attempts: attempt,
         accountService: createFirebaseAccountService(backend.auth, backend.db),
@@ -1146,10 +1149,17 @@ export const createBackendServices = async (options = {}) => {
         storyService: createCloudStoryService(cloudStore, { storageAdapter }),
         liveService: createCloudLiveService(cloudStore, createAgoraStreamingProvider(), { pushSender: options.pushSender })
       };
+      if (options.probe === true) {
+        // Prova indicativa (1.4.3): si esegue una volta sola, NON
+        // consuma tentativi e NON cambia i servizi scelti. Il suo
+        // esito resta nel risultato per badge e diagnostica.
+        const probe = await probeBackendReachable(config, options);
+        services.probeOk = probe.ok;
+        if (!probe.ok) services.probeError = probe.code;
+      }
+      return services;
     }
     if (attempt < maxAttempts && retryDelayMs > 0) await sleep(retryDelayMs * attempt);
   }
-  const failure = { ...local(), fallback: 'firebase-non-raggiungibile', attempts: maxAttempts };
-  if (lastProbeError) failure.probeError = lastProbeError;
-  return failure;
+  return { ...local(), fallback: 'firebase-non-raggiungibile', attempts: maxAttempts };
 };
