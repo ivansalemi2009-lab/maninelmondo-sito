@@ -136,10 +136,23 @@ export function faceEffectGeometry(effectId, face) {
 // (test) registra le chiamate senza esplodere: ogni primitiva
 // è protetta dalla presenza del metodo e i gradienti ripiegano
 // su colori pieni dove createLinearGradient non c'è.
+//
+// PASSATA REALISMO (1.7.2, precisazione di Gaia: resa come
+// Facebook/Instagram): ombra portata morbida sotto ogni
+// accessorio (l'oggetto «poggia» sul viso), doppi riflessi
+// sulle lenti, cuciture e luci sul cappello, bordo peloso sulle
+// orecchie, trama di peli a due toni con fili chiari nella
+// barba, banda e rivetti nella corona. LIMITE ONESTO: questo è
+// disegno vettoriale 2D ancorato a un riquadro del viso con
+// pochi punti (non una maglia 3D del volto con texture e luci
+// come gli AR di Facebook/Instagram): la resa è la massima
+// ottenibile con questa tecnologia, non è fotografia.
 export function drawFaceEffect(ctx, effectId, face) {
   const g = faceEffectGeometry(effectId, face);
   if (!ctx || !g) return false;
   const call = (name, ...args) => { if (typeof ctx[name] === 'function') ctx[name](...args); };
+  const softShadow = blur => { ctx.shadowColor = 'rgba(0,0,0,0.28)'; ctx.shadowBlur = blur; ctx.shadowOffsetY = Math.max(1, blur * 0.3); };
+  const noShadow = () => { ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; };
   const ellipse = (cx, cy, rx, ry, rotation = 0) => {
     if (typeof ctx.ellipse === 'function') ctx.ellipse(cx, cy, rx, ry, rotation, 0, Math.PI * 2);
     else if (typeof ctx.arc === 'function') ctx.arc(cx, cy, Math.max(rx, ry), 0, Math.PI * 2);
@@ -176,11 +189,13 @@ export function drawFaceEffect(ctx, effectId, face) {
         const lx = cx - lw / 2;
         const ly = g.eyeY - lh / 2;
         ctx.fillStyle = gradient(lx, ly, lx, ly + lh, [[0, 'rgba(10,14,20,0.94)'], [0.55, 'rgba(31,41,55,0.88)'], [1, 'rgba(75,85,99,0.82)']], 'rgba(17,24,39,0.9)');
+        softShadow(w * 0.015);
         call('beginPath');
         if (typeof ctx.roundRect === 'function') ctx.roundRect(lx, ly, lw, lh, lh * 0.42);
         else call('rect', lx, ly, lw, lh);
         call('fill');
         call('stroke');
+        noShadow();
         // Riflesso: striscia chiara diagonale sulla lente.
         ctx.fillStyle = 'rgba(255,255,255,0.20)';
         call('beginPath');
@@ -190,6 +205,26 @@ export function drawFaceEffect(ctx, effectId, face) {
         call('lineTo', lx + lw * 0.36, ly + lh * 0.86);
         call('closePath');
         call('fill');
+        // Secondo riflesso, più sottile e debole (1.7.2): le
+        // lenti vere ne hanno sempre due, è ciò che le fa
+        // sembrare vetro e non plastica nera.
+        ctx.fillStyle = 'rgba(255,255,255,0.10)';
+        call('beginPath');
+        call('moveTo', lx + lw * 0.58, ly + lh * 0.88);
+        call('lineTo', lx + lw * 0.86, ly + lh * 0.16);
+        call('lineTo', lx + lw * 0.93, ly + lh * 0.16);
+        call('lineTo', lx + lw * 0.65, ly + lh * 0.88);
+        call('closePath');
+        call('fill');
+        // Luce sul bordo alto della montatura.
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+        ctx.lineWidth = Math.max(1, g.frameWidth * 0.35);
+        call('beginPath');
+        call('moveTo', lx + lw * 0.14, ly + lh * 0.10);
+        call('lineTo', lx + lw * 0.86, ly + lh * 0.10);
+        call('stroke');
+        ctx.strokeStyle = '#0b0f14';
+        ctx.lineWidth = g.frameWidth;
       }
       // Ponte e aste verso i lati del viso.
       ctx.lineWidth = g.frameWidth * 0.9;
@@ -211,6 +246,7 @@ export function drawFaceEffect(ctx, effectId, face) {
       // fronte.
       const { crown, visor, button } = g;
       ctx.fillStyle = gradient(crown.x, crown.y, crown.x, crown.y + crown.height, [[0, '#3b82f6'], [0.6, '#2563eb'], [1, '#1d4ed8']], '#2563eb');
+      softShadow(w * 0.02);
       call('beginPath');
       call('moveTo', crown.x, crown.y + crown.height);
       if (typeof ctx.quadraticCurveTo === 'function') {
@@ -220,6 +256,13 @@ export function drawFaceEffect(ctx, effectId, face) {
         call('lineTo', crown.x + crown.width, crown.y + crown.height);
       }
       call('closePath');
+      call('fill');
+      noShadow();
+      // Luce morbida sulla calotta (1.7.2): il tessuto prende
+      // luce da un lato, non è un colore piatto.
+      ctx.fillStyle = 'rgba(255,255,255,0.13)';
+      call('beginPath');
+      ellipse(crown.x + crown.width * 0.34, crown.y + crown.height * 0.30, crown.width * 0.20, crown.height * 0.30);
       call('fill');
       // Cuciture della calotta (due archi chiari).
       ctx.strokeStyle = 'rgba(255,255,255,0.35)';
@@ -245,6 +288,15 @@ export function drawFaceEffect(ctx, effectId, face) {
       call('beginPath');
       ellipse(visor.cx, visor.cy, visor.rx, visor.ry);
       call('fill');
+      // Cucitura della visiera (1.7.2): arco tratteggiato che
+      // segue il bordo, come nei cappellini veri.
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = Math.max(1, w * 0.005);
+      call('setLineDash', [Math.max(2, w * 0.012), Math.max(2, w * 0.009)]);
+      call('beginPath');
+      ellipse(visor.cx, visor.cy, visor.rx * 0.86, visor.ry * 0.72);
+      call('stroke');
+      call('setLineDash', []);
       call('restore');
       return true;
     }
@@ -264,12 +316,29 @@ export function drawFaceEffect(ctx, effectId, face) {
           ctx.rotate(ear.tilt);
           ctx.translate(-ear.cx, -(ear.top + ear.height));
         }
+        softShadow(w * 0.012);
         ctx.fillStyle = gradient(ear.cx, ear.top, ear.cx, ear.top + ear.height, [[0, '#ffffff'], [1, '#e2e8f0']], '#f8fafc');
         ctx.strokeStyle = 'rgba(100,116,139,0.45)';
         ctx.lineWidth = Math.max(1.2, w * 0.008);
         call('beginPath');
         ellipse(ear.cx, ear.top + ear.height / 2, ear.width / 2, ear.height / 2);
         call('fill');
+        call('stroke');
+        noShadow();
+        // Bordo peloso (1.7.2): corti tratti chiari lungo
+        // l'arco alto dell'orecchio — il contorno smette di
+        // essere una linea netta da disegno e «respira» come
+        // il pelo degli accessori veri.
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = Math.max(1, w * 0.005);
+        call('beginPath');
+        for (let i = 0; i <= 8; i += 1) {
+          const a = Math.PI * (1.08 + i * 0.105);
+          const ex = ear.cx + Math.cos(a) * ear.width / 2;
+          const ey = ear.top + ear.height / 2 + Math.sin(a) * ear.height / 2;
+          call('moveTo', ex, ey);
+          call('lineTo', ex + Math.cos(a) * w * 0.014, ey + Math.sin(a) * w * 0.014);
+        }
         call('stroke');
         ctx.fillStyle = gradient(ear.cx, ear.top + ear.height * 0.18, ear.cx, ear.top + ear.height * 0.82, [[0, '#fbcfe8'], [1, '#f472b6']], '#f9a8d4');
         call('beginPath');
@@ -286,6 +355,7 @@ export function drawFaceEffect(ctx, effectId, face) {
       // sopra la bocca e trama di peli (archi scuri leggeri).
       const o = g.outer;
       ctx.fillStyle = gradient(o.x, o.y, o.x, o.y + o.height, [[0, '#7c4a24'], [0.6, '#6b4423'], [1, '#54341a']], '#6b4423');
+      softShadow(w * 0.018);
       call('beginPath');
       call('moveTo', o.x + o.width * 0.04, o.y + o.height * 0.10);
       if (typeof ctx.quadraticCurveTo === 'function') {
@@ -298,6 +368,7 @@ export function drawFaceEffect(ctx, effectId, face) {
       // Foro per la bocca: secondo sottopercorso in evenodd.
       ellipse(g.mouth.cx, g.mouth.cy, g.mouth.rx, g.mouth.ry);
       if (typeof ctx.fill === 'function') ctx.fill('evenodd');
+      noShadow();
       // Baffi: due ali sopra la bocca.
       ctx.fillStyle = '#5d3a1e';
       for (const dir of [-1, 1]) {
@@ -305,15 +376,29 @@ export function drawFaceEffect(ctx, effectId, face) {
         ellipse(g.mouth.cx + dir * (g.mustache.gap + g.mustache.rx * 0.72), g.mustache.cy, g.mustache.rx, g.mustache.ry, dir * 0.35);
         call('fill');
       }
-      // Trama: piccoli archi scuri semitrasparenti.
-      ctx.strokeStyle = 'rgba(40,24,10,0.35)';
+      // Trama (1.7.2, passata realismo): archi a due toni e
+      // fili singoli corti — scuri per la profondità, chiari
+      // per la luce sui peli, qualcuno grigio come nelle
+      // barbe vere. Niente a caso: la disposizione è calcolata
+      // con passi fissi, uguale a ogni disegno.
       ctx.lineWidth = Math.max(1, w * 0.006);
-      const rows = 4;
+      const rows = 6;
       for (let r = 0; r < rows; r += 1) {
-        const yy = o.y + o.height * (0.30 + r * 0.17);
+        const yy = o.y + o.height * (0.26 + r * 0.115);
         const span = o.width * (0.30 + r * 0.09);
+        ctx.strokeStyle = r % 2 ? 'rgba(214,178,132,0.16)' : 'rgba(40,24,10,0.32)';
         call('beginPath');
         if (typeof ctx.arc === 'function') ctx.arc(g.chin.cx, yy - o.height * 0.16, span / 2, Math.PI * 0.25, Math.PI * 0.75);
+        call('stroke');
+      }
+      for (let i = 0; i < 18; i += 1) {
+        const fx = o.x + o.width * (0.16 + 0.68 * ((i * 37 % 100) / 100));
+        const fy = o.y + o.height * (0.34 + 0.52 * ((i * 53 % 100) / 100));
+        if (Math.abs(fx - g.mouth.cx) < g.mouth.rx * 1.2 && fy < g.mouth.cy + g.mouth.ry) continue;
+        ctx.strokeStyle = i % 5 === 4 ? 'rgba(226,232,240,0.30)' : (i % 2 ? 'rgba(214,178,132,0.22)' : 'rgba(40,24,10,0.30)');
+        call('beginPath');
+        call('moveTo', fx, fy);
+        call('lineTo', fx + o.width * 0.008, fy + o.height * 0.075);
         call('stroke');
       }
       call('restore');
@@ -328,6 +413,7 @@ export function drawFaceEffect(ctx, effectId, face) {
       ctx.fillStyle = gradient(left, g.top, left, g.base, [[0, '#fbbf24'], [0.55, '#f59e0b'], [1, '#d97706']], '#f59e0b');
       ctx.strokeStyle = '#92400e';
       ctx.lineWidth = Math.max(1.4, w * 0.009);
+      softShadow(w * 0.015);
       call('beginPath');
       call('moveTo', left, g.base);
       for (let i = 0; i < peaks; i += 1) {
@@ -338,6 +424,21 @@ export function drawFaceEffect(ctx, effectId, face) {
       call('closePath');
       call('fill');
       call('stroke');
+      noShadow();
+      // Fascia bassa della banda (1.7.2): striscia d'oro più
+      // scura con rivetti — la corona vera ha la banda doppia,
+      // non un blocco unico piatto.
+      ctx.fillStyle = 'rgba(146,64,14,0.35)';
+      call('beginPath');
+      call('rect', left, g.base - (g.base - g.top) * 0.18, bandW, (g.base - g.top) * 0.18);
+      call('fill');
+      ctx.fillStyle = '#fcd34d';
+      for (let i = 0; i < 7; i += 1) {
+        const rx = left + bandW * (0.08 + i * 0.14);
+        call('beginPath');
+        ellipse(rx, g.base - (g.base - g.top) * 0.09, Math.max(1.2, w * 0.006), Math.max(1.2, w * 0.006));
+        call('fill');
+      }
       // Palle d'oro sulle punte.
       ctx.fillStyle = '#fcd34d';
       for (let i = 0; i < peaks; i += 1) {
@@ -353,9 +454,12 @@ export function drawFaceEffect(ctx, effectId, face) {
       gems.forEach((color, i) => {
         const gx = left + bandW * (0.25 + i * 0.25);
         ctx.fillStyle = color;
+        ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+        ctx.lineWidth = Math.max(1, w * 0.005);
         call('beginPath');
         ellipse(gx, gemY, g.gemR, g.gemR * 0.82);
         call('fill');
+        call('stroke');
         ctx.fillStyle = 'rgba(255,255,255,0.75)';
         call('beginPath');
         ellipse(gx - g.gemR * 0.3, gemY - g.gemR * 0.3, g.gemR * 0.28, g.gemR * 0.22);

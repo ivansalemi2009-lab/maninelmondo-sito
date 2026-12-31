@@ -35,7 +35,7 @@
     // Dalla ricarica in poi gira solo il codice del pacchetto
     // installato, per Ivan e per i tester, col solo aggiornamento.
     (function () {
-      var SHELL_VERSION = '1.7.1';
+      var SHELL_VERSION = '1.7.3';
       var KEY = 'mani-nel-mondo-shell';
       try {
         var prev = localStorage.getItem(KEY);
@@ -506,7 +506,12 @@
            diagnostica (stato del backend e versione della
            schermata): si compila da sola a ogni avvio, così la
            prova su telefono vero si legge a colpo d'occhio. -->
-      <p class="muted app-version">Versione 1.7.1</p>
+      <!-- Informazioni sul progetto (1.7.2, decisione di Ivan
+           del 2026-12-31): la cofondatrice è dichiarata qui,
+           nella schermata informazioni del Menù. -->
+      <p class="muted app-info">Mani nel Mondo — un social per tutti, con in più il mondo del lavoro.</p>
+      <p class="app-info"><strong>Cofondatrice:</strong> Gaia Salemi</p>
+      <p class="muted app-version">Versione 1.7.3</p>
       <p class="muted" id="backend-diagnostics">Stato: controllo in corso…</p>
     </section>
 
@@ -606,6 +611,11 @@
         <input type="file" id="profile-photo-input" accept="image/*" hidden>
         <p id="profile-photo-status" class="muted" role="status"></p>
         <h3 id="profile-display-name">Il tuo profilo</h3>
+        <!-- Distintivo di ruolo (1.7.2): «Cofondatrice» sotto il
+             nome, SOLO per l'account di Gaia Salemi; lo accende
+             renderProfileHeader dall'email di registrazione,
+             per tutti gli altri resta nascosto. -->
+        <p class="profile-role" id="profile-display-role" hidden></p>
         <p class="muted" id="profile-display-sub"></p>
         <p id="profile-display-bio"></p>
         <div class="profile-stats">
@@ -821,6 +831,17 @@
   </div>
 
   <div id="call-screen" class="call-screen" hidden>
+    <!-- Schermata chiamata modello WhatsApp/Facebook (1.7.3):
+         il PALCO occupa lo spazio sopra e contiene solo i video
+         (l'altra persona grande, o la griglia del gruppo), la
+         striscia alta col titolo e la PROPRIA anteprima piccola
+         in un angolo in basso a destra. I COMANDI stanno sotto,
+         nella zona .call-controls: una striscia dedicata nel
+         flusso della schermata, MAI sopra il video — così la
+         barra effetti non copre né sfiora cornetta e
+         gira-telecamera (prova reale 31/12: toccando un effetto
+         si girava la telecamera e i comandi «Effetti» /
+         «Aggiungi persone» galleggiavano a metà schermo). -->
     <div class="call-stage">
       <div id="call-remote" class="call-remote"><span class="muted">Video dell'altra persona…</span></div>
       <div id="call-grid" class="call-grid" hidden></div>
@@ -830,17 +851,21 @@
       </div>
       <div id="call-local" class="call-local"></div>
       <p id="call-note" role="alert"></p>
+    </div>
+    <div class="call-controls">
       <div id="call-filters" class="live-filters call-filters" role="group" aria-label="Filtri video della chiamata" hidden></div>
-      <!-- Barra comandi (1.7.1, punto 7): UNA sola barra piccola
-           in basso, SOLO SIMBOLI senza scritte — microfono,
-           camera, gira-camera, cornetta. I comandi completi
-           (Effetti, Aggiungi persone) stanno nella riga in più
-           che si apre col pulsante ⋯. Sullo schermo si vedono
-           solo le persone. -->
+      <!-- Riga comandi in più (1.7.1, punto 7): si apre col
+           pulsante ⋯ della barra principale e sta nella zona
+           comandi, sotto il video (1.7.3) — non galleggia più
+           sullo schermo. -->
       <div class="call-more-bar" id="call-more-bar" hidden>
         <button class="secondary" type="button" id="call-effects" aria-label="Filtri e maschere">✨<span>Effetti</span></button>
         <button class="secondary" type="button" id="call-add" hidden>➕<span>Aggiungi persone</span></button>
       </div>
+      <!-- Barra comandi: UNA sola riga bassa ordinata, solo
+           simboli — microfono, camera, gira-camera, altri
+           comandi, cornetta (1.7.1 punto 7; in striscia
+           dedicata dalla 1.7.3). -->
       <div class="call-actions-bar">
         <button class="call-icon-btn" type="button" id="call-mute" aria-label="Spegni il microfono">🎤</button>
         <button class="call-icon-btn" type="button" id="call-camera" aria-label="Spegni la camera">📷</button>
@@ -905,13 +930,16 @@
         <input type="search" class="emoji-search" data-gif-search placeholder="Cerca una GIF…" aria-label="Cerca una GIF">
         <p class="muted emoji-gif-note" data-gif-note hidden>GIF in arrivo: la ricerca GIF si accende appena il servizio viene attivato.</p>
         <div class="gif-grid" data-gif-grid></div>
+        <p class="emoji-picker-label">Le tue GIF</p>
+        <div class="gif-grid" data-gif-mine></div>
+        <button type="button" class="secondary sticker-create-btn" data-gif-create>➕ Crea GIF da un video o una foto</button>
       </div>
       <div class="emoji-picker-pane" data-picker-pane="sticker" hidden>
         <p class="emoji-picker-label">Pacchetto sticker</p>
         <div class="sticker-grid" data-sticker-grid></div>
         <p class="emoji-picker-label">I tuoi sticker</p>
         <div class="sticker-grid" data-sticker-mine></div>
-        <button type="button" class="secondary sticker-create-btn" data-sticker-create>➕ Crea uno sticker da una tua foto</button>
+        <button type="button" class="secondary sticker-create-btn" data-sticker-create>➕ Crea sticker da una tua foto</button>
       </div>
     </div>
   </div>
@@ -927,18 +955,65 @@
         <button type="button" class="emoji-picker-close" data-sticker-editor-close aria-label="Chiudi l’editor degli sticker">✕</button>
       </div>
       <p class="muted">Scegli una foto e ritagliala in quadrato: lo sticker salvato lo ritrovi tra «I tuoi sticker» e lo puoi mandare in ogni chat.</p>
-      <input type="file" accept="image/*" data-sticker-file hidden>
-      <button type="button" class="secondary" data-sticker-pick>📷 Scegli una foto</button>
+      <!-- Apertura foto ROBUSTA su iOS (1.7.2, punto A — prova
+           reale di Gaia sulla web 1.7.1: «Non lo fa fare. Non fa
+           prendere neanche le foto»): PRIMA c'era un input file
+           NASCOSTO (attributo hidden) aperto da un pulsante con
+           fileInput.click() da codice — su Safari iOS quel
+           passaggio indiretto si perde e il selettore foto non
+           si apre mai. ORA l'input sta DENTRO l'etichetta e la
+           copre tutta: il tocco dell'utente cade DIRETTAMENTE
+           sull'input, gesto sincrono, nessun click programmatico
+           e nessun passaggio asincrono in mezzo. -->
+      <label class="secondary sticker-pick-label">📷 Scegli una foto
+        <input type="file" accept="image/*" data-sticker-file class="sticker-file-input">
+      </label>
+      <!-- Errori della scelta foto (1.7.2): la riga errore sta
+           FUORI dal riquadro di ritaglio — prima era dentro il
+           riquadro nascosto e un file sbagliato o illeggibile
+           non si vedeva: silenzio. Ora si vede subito. -->
+      <p class="error" data-sticker-error role="alert" hidden></p>
       <div class="sticker-crop-box" data-sticker-crop-box hidden>
         <canvas data-sticker-canvas width="512" height="512" aria-label="Anteprima del ritaglio dello sticker"></canvas>
         <label class="sticker-zoom">Zoom
           <input type="range" min="1" max="4" step="0.05" value="1" data-sticker-zoom>
         </label>
         <p class="muted">Trascina la foto per spostare il ritaglio, usa lo Zoom per ingrandire.</p>
-        <p class="error" data-sticker-error role="alert" hidden></p>
         <div class="actions">
           <button type="button" class="primary" data-sticker-save>Salva sticker</button>
           <button type="button" class="secondary" data-sticker-editor-close>Annulla</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Crea GIF da video o foto (1.7.2, punto C): si sceglie un
+       video breve o una foto; dal video nasce una GIF animata
+       vera (fotogrammi campionati e ricomposti col
+       codificatore GIF89a dell'app, src/gif-crea.js), dalla
+       foto una GIF ferma (un solo fotogramma). La GIF salvata
+       si ritrova tra «Le tue GIF» nel pannello GIF della chat.
+       La scelta del file usa lo stesso schema dell'editor
+       sticker: input DENTRO l'etichetta, tocco diretto, nessun
+       click programmatico (su iOS è quello che si perde). -->
+  <div id="gif-editor" class="sticker-editor" hidden>
+    <div class="sticker-editor-sheet">
+      <div class="emoji-picker-head">
+        <strong>Crea la tua GIF</strong>
+        <button type="button" class="emoji-picker-close" data-gif-editor-close aria-label="Chiudi l’editor delle GIF">✕</button>
+      </div>
+      <p class="muted">Scegli un video breve o una foto: da un video nasce una GIF animata vera; da una foto, una GIF ferma (un solo fotogramma). La salvi e la ritrovi tra «Le tue GIF» nel pannello GIF e sticker, pronta da mandare in ogni chat.</p>
+      <label class="secondary sticker-pick-label">🎞️ Scegli un video o una foto
+        <input type="file" accept="video/*,image/*" data-gif-file class="sticker-file-input">
+      </label>
+      <p class="error" data-gif-error role="alert" hidden></p>
+      <div class="sticker-crop-box" data-gif-preview-box hidden>
+        <img data-gif-preview-img alt="Anteprima della foto scelta per la GIF" hidden>
+        <video data-gif-preview-video controls playsinline muted loop hidden></video>
+        <p class="muted" data-gif-preview-note></p>
+        <div class="actions">
+          <button type="button" class="primary" data-gif-save>Crea e salva la GIF</button>
+          <button type="button" class="secondary" data-gif-editor-close>Annulla</button>
         </div>
       </div>
     </div>

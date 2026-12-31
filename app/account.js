@@ -178,6 +178,32 @@ export function publicAccountUser(user) {
   };
 }
 
+// ---------------------------------------------------------------
+// COFONDATRICE (decisione di Ivan, 2026-12-31): Gaia Salemi è
+// cofondatrice di Mani nel Mondo e deve risultarlo in app, sul
+// suo profilo visto da lei e visto dagli altri. Il riconoscimento
+// passa dall'EMAIL DI REGISTRAZIONE: è il dato stabile presente
+// in OGNI forma di profilo che l'app maneggia (account locali via
+// publicAccountUser e profili cloud via fbPublicProfile portano
+// entrambi il campo email), quindi il distintivo si accende da
+// solo sul profilo giusto senza toccare dati salvati né regole.
+// SOLO il suo account: nessun altro profilo mostra la dicitura.
+// ---------------------------------------------------------------
+export const COFOUNDER_EMAIL = 'salemigaia3@gmail.com';
+export const COFOUNDER_ROLE_LABEL = 'Cofondatrice';
+
+export function isCofounderProfile(profile) {
+  if (!profile || typeof profile !== 'object') return false;
+  return accountNormalizeEmail(profile.email) === COFOUNDER_EMAIL;
+}
+
+// Dicitura di ruolo da mostrare accanto/sotto il nome del
+// profilo: «Cofondatrice» solo per l'account della cofondatrice,
+// stringa vuota per chiunque altro.
+export function profileRoleLabel(profile) {
+  return isCofounderProfile(profile) ? COFOUNDER_ROLE_LABEL : '';
+}
+
 export function createAccountService(storage = accountDefaultStorage()) {
   const load = () => {
     try { return sanitizeAccountStore(JSON.parse(storage.getItem(ACCOUNT_STORAGE_KEY) || '{}')); }

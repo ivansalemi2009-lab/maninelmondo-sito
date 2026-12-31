@@ -52,6 +52,63 @@ export function tileUrl(layerId, z, x, y) {
     .replace('{y}', String(y));
 }
 
+// Secondo tentativo di una tile fallita: stesso indirizzo con
+// un parametro in più (il servizio lo ignora e serve la tile):
+// aggira i blocchi momentanei della rete o del browser.
+export function retryTileUrl(url) {
+  const u = String(url || '');
+  if (!u) return u;
+  return u + (u.includes('?') ? '&' : '?') + 'retry=1';
+}
+
+// ---------------------------------------------------------------
+// CARICAMENTO TILE E RIPEGO DICHIARATO (1.7.2 — prova reale di
+// Gaia su iPhone, web 1.7.1: la mappa satellitare si vedeva
+// TUTTA NERA, in silenzio). Il servizio tile risponde e gli
+// indirizzi sono giusti: il blocco è nel caricamento lato app
+// (Safari iOS). Regole:
+// - ogni tile che fallisce si ritenta UNA volta, poi è fallita;
+// - se entro TILE_LOAD_TIMEOUT_MS nessuna tile è arrivata
+//   (o sono fallite tutte), il livello è dichiarato fallito e
+//   la schermata passa da sola alla vista Strade mostrando
+//   l'avviso SATELLITE_FALLBACK_NOTICE — mai più nero muto.
+// L'osservatore è puro e iniettabile (timer passati da fuori),
+// così i test simulano il fallimento di tutte le tile.
+// ---------------------------------------------------------------
+export const TILE_LOAD_TIMEOUT_MS = 6000;
+export const SATELLITE_FALLBACK_NOTICE = 'Vista satellite non caricata, mostro la mappa strade';
+
+export function createTileLoadWatch({ expected = 0, timeoutMs = TILE_LOAD_TIMEOUT_MS, setTimeoutImpl, clearTimeoutImpl, onSettled } = {}) {
+  const setT = typeof setTimeoutImpl === 'function' ? setTimeoutImpl : (fn, ms) => setTimeout(fn, ms);
+  const clearT = typeof clearTimeoutImpl === 'function' ? clearTimeoutImpl : id => clearTimeout(id);
+  const total = Math.max(0, Math.floor(Number(expected) || 0));
+  let loaded = 0;
+  let failed = 0;
+  let settled = false;
+  let timer = null;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    if (timer !== null) { clearT(timer); timer = null; }
+    if (typeof onSettled === 'function') onSettled({ ok: loaded > 0, loaded, failed, expected: total });
+  };
+  if (total === 0) {
+    // Nessuna tile da caricare (vista fuori dal mondo): non è
+    // un fallimento, nessun ripiego.
+    settled = true;
+    if (typeof onSettled === 'function') onSettled({ ok: true, loaded: 0, failed: 0, expected: 0 });
+    return { tileLoaded() {}, tileFailed() {}, cancel() {}, get settled() { return true; } };
+  }
+  timer = setT(finish, Math.max(0, Number(timeoutMs) || TILE_LOAD_TIMEOUT_MS));
+  const step = () => { if (loaded + failed >= total) finish(); };
+  return {
+    tileLoaded() { if (settled) return; loaded += 1; step(); },
+    tileFailed() { if (settled) return; failed += 1; step(); },
+    cancel() { if (timer !== null) { clearT(timer); timer = null; } settled = true; },
+    get settled() { return settled; }
+  };
+}
+
 export function clampZoom(zoom) {
   const z = Math.round(Number(zoom) || MAP_DEFAULT_ZOOM);
   return Math.min(MAP_MAX_ZOOM, Math.max(MAP_MIN_ZOOM, z));

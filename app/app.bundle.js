@@ -5322,6 +5322,32 @@ function publicAccountUser(user) {
   };
 }
 
+// ---------------------------------------------------------------
+// COFONDATRICE (decisione di Ivan, 2026-12-31): Gaia Salemi è
+// cofondatrice di Mani nel Mondo e deve risultarlo in app, sul
+// suo profilo visto da lei e visto dagli altri. Il riconoscimento
+// passa dall'EMAIL DI REGISTRAZIONE: è il dato stabile presente
+// in OGNI forma di profilo che l'app maneggia (account locali via
+// publicAccountUser e profili cloud via fbPublicProfile portano
+// entrambi il campo email), quindi il distintivo si accende da
+// solo sul profilo giusto senza toccare dati salvati né regole.
+// SOLO il suo account: nessun altro profilo mostra la dicitura.
+// ---------------------------------------------------------------
+const COFOUNDER_EMAIL = 'salemigaia3@gmail.com';
+const COFOUNDER_ROLE_LABEL = 'Cofondatrice';
+
+function isCofounderProfile(profile) {
+  if (!profile || typeof profile !== 'object') return false;
+  return accountNormalizeEmail(profile.email) === COFOUNDER_EMAIL;
+}
+
+// Dicitura di ruolo da mostrare accanto/sotto il nome del
+// profilo: «Cofondatrice» solo per l'account della cofondatrice,
+// stringa vuota per chiunque altro.
+function profileRoleLabel(profile) {
+  return isCofounderProfile(profile) ? COFOUNDER_ROLE_LABEL : '';
+}
+
 function createAccountService(storage = accountDefaultStorage()) {
   const load = () => {
     try { return sanitizeAccountStore(JSON.parse(storage.getItem(ACCOUNT_STORAGE_KEY) || '{}')); }
@@ -12514,10 +12540,23 @@ function faceEffectGeometry(effectId, face) {
 // (test) registra le chiamate senza esplodere: ogni primitiva
 // è protetta dalla presenza del metodo e i gradienti ripiegano
 // su colori pieni dove createLinearGradient non c'è.
+//
+// PASSATA REALISMO (1.7.2, precisazione di Gaia: resa come
+// Facebook/Instagram): ombra portata morbida sotto ogni
+// accessorio (l'oggetto «poggia» sul viso), doppi riflessi
+// sulle lenti, cuciture e luci sul cappello, bordo peloso sulle
+// orecchie, trama di peli a due toni con fili chiari nella
+// barba, banda e rivetti nella corona. LIMITE ONESTO: questo è
+// disegno vettoriale 2D ancorato a un riquadro del viso con
+// pochi punti (non una maglia 3D del volto con texture e luci
+// come gli AR di Facebook/Instagram): la resa è la massima
+// ottenibile con questa tecnologia, non è fotografia.
 function drawFaceEffect(ctx, effectId, face) {
   const g = faceEffectGeometry(effectId, face);
   if (!ctx || !g) return false;
   const call = (name, ...args) => { if (typeof ctx[name] === 'function') ctx[name](...args); };
+  const softShadow = blur => { ctx.shadowColor = 'rgba(0,0,0,0.28)'; ctx.shadowBlur = blur; ctx.shadowOffsetY = Math.max(1, blur * 0.3); };
+  const noShadow = () => { ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; };
   const ellipse = (cx, cy, rx, ry, rotation = 0) => {
     if (typeof ctx.ellipse === 'function') ctx.ellipse(cx, cy, rx, ry, rotation, 0, Math.PI * 2);
     else if (typeof ctx.arc === 'function') ctx.arc(cx, cy, Math.max(rx, ry), 0, Math.PI * 2);
@@ -12554,11 +12593,13 @@ function drawFaceEffect(ctx, effectId, face) {
         const lx = cx - lw / 2;
         const ly = g.eyeY - lh / 2;
         ctx.fillStyle = gradient(lx, ly, lx, ly + lh, [[0, 'rgba(10,14,20,0.94)'], [0.55, 'rgba(31,41,55,0.88)'], [1, 'rgba(75,85,99,0.82)']], 'rgba(17,24,39,0.9)');
+        softShadow(w * 0.015);
         call('beginPath');
         if (typeof ctx.roundRect === 'function') ctx.roundRect(lx, ly, lw, lh, lh * 0.42);
         else call('rect', lx, ly, lw, lh);
         call('fill');
         call('stroke');
+        noShadow();
         // Riflesso: striscia chiara diagonale sulla lente.
         ctx.fillStyle = 'rgba(255,255,255,0.20)';
         call('beginPath');
@@ -12568,6 +12609,26 @@ function drawFaceEffect(ctx, effectId, face) {
         call('lineTo', lx + lw * 0.36, ly + lh * 0.86);
         call('closePath');
         call('fill');
+        // Secondo riflesso, più sottile e debole (1.7.2): le
+        // lenti vere ne hanno sempre due, è ciò che le fa
+        // sembrare vetro e non plastica nera.
+        ctx.fillStyle = 'rgba(255,255,255,0.10)';
+        call('beginPath');
+        call('moveTo', lx + lw * 0.58, ly + lh * 0.88);
+        call('lineTo', lx + lw * 0.86, ly + lh * 0.16);
+        call('lineTo', lx + lw * 0.93, ly + lh * 0.16);
+        call('lineTo', lx + lw * 0.65, ly + lh * 0.88);
+        call('closePath');
+        call('fill');
+        // Luce sul bordo alto della montatura.
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+        ctx.lineWidth = Math.max(1, g.frameWidth * 0.35);
+        call('beginPath');
+        call('moveTo', lx + lw * 0.14, ly + lh * 0.10);
+        call('lineTo', lx + lw * 0.86, ly + lh * 0.10);
+        call('stroke');
+        ctx.strokeStyle = '#0b0f14';
+        ctx.lineWidth = g.frameWidth;
       }
       // Ponte e aste verso i lati del viso.
       ctx.lineWidth = g.frameWidth * 0.9;
@@ -12589,6 +12650,7 @@ function drawFaceEffect(ctx, effectId, face) {
       // fronte.
       const { crown, visor, button } = g;
       ctx.fillStyle = gradient(crown.x, crown.y, crown.x, crown.y + crown.height, [[0, '#3b82f6'], [0.6, '#2563eb'], [1, '#1d4ed8']], '#2563eb');
+      softShadow(w * 0.02);
       call('beginPath');
       call('moveTo', crown.x, crown.y + crown.height);
       if (typeof ctx.quadraticCurveTo === 'function') {
@@ -12598,6 +12660,13 @@ function drawFaceEffect(ctx, effectId, face) {
         call('lineTo', crown.x + crown.width, crown.y + crown.height);
       }
       call('closePath');
+      call('fill');
+      noShadow();
+      // Luce morbida sulla calotta (1.7.2): il tessuto prende
+      // luce da un lato, non è un colore piatto.
+      ctx.fillStyle = 'rgba(255,255,255,0.13)';
+      call('beginPath');
+      ellipse(crown.x + crown.width * 0.34, crown.y + crown.height * 0.30, crown.width * 0.20, crown.height * 0.30);
       call('fill');
       // Cuciture della calotta (due archi chiari).
       ctx.strokeStyle = 'rgba(255,255,255,0.35)';
@@ -12623,6 +12692,15 @@ function drawFaceEffect(ctx, effectId, face) {
       call('beginPath');
       ellipse(visor.cx, visor.cy, visor.rx, visor.ry);
       call('fill');
+      // Cucitura della visiera (1.7.2): arco tratteggiato che
+      // segue il bordo, come nei cappellini veri.
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = Math.max(1, w * 0.005);
+      call('setLineDash', [Math.max(2, w * 0.012), Math.max(2, w * 0.009)]);
+      call('beginPath');
+      ellipse(visor.cx, visor.cy, visor.rx * 0.86, visor.ry * 0.72);
+      call('stroke');
+      call('setLineDash', []);
       call('restore');
       return true;
     }
@@ -12642,12 +12720,29 @@ function drawFaceEffect(ctx, effectId, face) {
           ctx.rotate(ear.tilt);
           ctx.translate(-ear.cx, -(ear.top + ear.height));
         }
+        softShadow(w * 0.012);
         ctx.fillStyle = gradient(ear.cx, ear.top, ear.cx, ear.top + ear.height, [[0, '#ffffff'], [1, '#e2e8f0']], '#f8fafc');
         ctx.strokeStyle = 'rgba(100,116,139,0.45)';
         ctx.lineWidth = Math.max(1.2, w * 0.008);
         call('beginPath');
         ellipse(ear.cx, ear.top + ear.height / 2, ear.width / 2, ear.height / 2);
         call('fill');
+        call('stroke');
+        noShadow();
+        // Bordo peloso (1.7.2): corti tratti chiari lungo
+        // l'arco alto dell'orecchio — il contorno smette di
+        // essere una linea netta da disegno e «respira» come
+        // il pelo degli accessori veri.
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = Math.max(1, w * 0.005);
+        call('beginPath');
+        for (let i = 0; i <= 8; i += 1) {
+          const a = Math.PI * (1.08 + i * 0.105);
+          const ex = ear.cx + Math.cos(a) * ear.width / 2;
+          const ey = ear.top + ear.height / 2 + Math.sin(a) * ear.height / 2;
+          call('moveTo', ex, ey);
+          call('lineTo', ex + Math.cos(a) * w * 0.014, ey + Math.sin(a) * w * 0.014);
+        }
         call('stroke');
         ctx.fillStyle = gradient(ear.cx, ear.top + ear.height * 0.18, ear.cx, ear.top + ear.height * 0.82, [[0, '#fbcfe8'], [1, '#f472b6']], '#f9a8d4');
         call('beginPath');
@@ -12664,6 +12759,7 @@ function drawFaceEffect(ctx, effectId, face) {
       // sopra la bocca e trama di peli (archi scuri leggeri).
       const o = g.outer;
       ctx.fillStyle = gradient(o.x, o.y, o.x, o.y + o.height, [[0, '#7c4a24'], [0.6, '#6b4423'], [1, '#54341a']], '#6b4423');
+      softShadow(w * 0.018);
       call('beginPath');
       call('moveTo', o.x + o.width * 0.04, o.y + o.height * 0.10);
       if (typeof ctx.quadraticCurveTo === 'function') {
@@ -12676,6 +12772,7 @@ function drawFaceEffect(ctx, effectId, face) {
       // Foro per la bocca: secondo sottopercorso in evenodd.
       ellipse(g.mouth.cx, g.mouth.cy, g.mouth.rx, g.mouth.ry);
       if (typeof ctx.fill === 'function') ctx.fill('evenodd');
+      noShadow();
       // Baffi: due ali sopra la bocca.
       ctx.fillStyle = '#5d3a1e';
       for (const dir of [-1, 1]) {
@@ -12683,15 +12780,29 @@ function drawFaceEffect(ctx, effectId, face) {
         ellipse(g.mouth.cx + dir * (g.mustache.gap + g.mustache.rx * 0.72), g.mustache.cy, g.mustache.rx, g.mustache.ry, dir * 0.35);
         call('fill');
       }
-      // Trama: piccoli archi scuri semitrasparenti.
-      ctx.strokeStyle = 'rgba(40,24,10,0.35)';
+      // Trama (1.7.2, passata realismo): archi a due toni e
+      // fili singoli corti — scuri per la profondità, chiari
+      // per la luce sui peli, qualcuno grigio come nelle
+      // barbe vere. Niente a caso: la disposizione è calcolata
+      // con passi fissi, uguale a ogni disegno.
       ctx.lineWidth = Math.max(1, w * 0.006);
-      const rows = 4;
+      const rows = 6;
       for (let r = 0; r < rows; r += 1) {
-        const yy = o.y + o.height * (0.30 + r * 0.17);
+        const yy = o.y + o.height * (0.26 + r * 0.115);
         const span = o.width * (0.30 + r * 0.09);
+        ctx.strokeStyle = r % 2 ? 'rgba(214,178,132,0.16)' : 'rgba(40,24,10,0.32)';
         call('beginPath');
         if (typeof ctx.arc === 'function') ctx.arc(g.chin.cx, yy - o.height * 0.16, span / 2, Math.PI * 0.25, Math.PI * 0.75);
+        call('stroke');
+      }
+      for (let i = 0; i < 18; i += 1) {
+        const fx = o.x + o.width * (0.16 + 0.68 * ((i * 37 % 100) / 100));
+        const fy = o.y + o.height * (0.34 + 0.52 * ((i * 53 % 100) / 100));
+        if (Math.abs(fx - g.mouth.cx) < g.mouth.rx * 1.2 && fy < g.mouth.cy + g.mouth.ry) continue;
+        ctx.strokeStyle = i % 5 === 4 ? 'rgba(226,232,240,0.30)' : (i % 2 ? 'rgba(214,178,132,0.22)' : 'rgba(40,24,10,0.30)');
+        call('beginPath');
+        call('moveTo', fx, fy);
+        call('lineTo', fx + o.width * 0.008, fy + o.height * 0.075);
         call('stroke');
       }
       call('restore');
@@ -12706,6 +12817,7 @@ function drawFaceEffect(ctx, effectId, face) {
       ctx.fillStyle = gradient(left, g.top, left, g.base, [[0, '#fbbf24'], [0.55, '#f59e0b'], [1, '#d97706']], '#f59e0b');
       ctx.strokeStyle = '#92400e';
       ctx.lineWidth = Math.max(1.4, w * 0.009);
+      softShadow(w * 0.015);
       call('beginPath');
       call('moveTo', left, g.base);
       for (let i = 0; i < peaks; i += 1) {
@@ -12716,6 +12828,21 @@ function drawFaceEffect(ctx, effectId, face) {
       call('closePath');
       call('fill');
       call('stroke');
+      noShadow();
+      // Fascia bassa della banda (1.7.2): striscia d'oro più
+      // scura con rivetti — la corona vera ha la banda doppia,
+      // non un blocco unico piatto.
+      ctx.fillStyle = 'rgba(146,64,14,0.35)';
+      call('beginPath');
+      call('rect', left, g.base - (g.base - g.top) * 0.18, bandW, (g.base - g.top) * 0.18);
+      call('fill');
+      ctx.fillStyle = '#fcd34d';
+      for (let i = 0; i < 7; i += 1) {
+        const rx = left + bandW * (0.08 + i * 0.14);
+        call('beginPath');
+        ellipse(rx, g.base - (g.base - g.top) * 0.09, Math.max(1.2, w * 0.006), Math.max(1.2, w * 0.006));
+        call('fill');
+      }
       // Palle d'oro sulle punte.
       ctx.fillStyle = '#fcd34d';
       for (let i = 0; i < peaks; i += 1) {
@@ -12731,9 +12858,12 @@ function drawFaceEffect(ctx, effectId, face) {
       gems.forEach((color, i) => {
         const gx = left + bandW * (0.25 + i * 0.25);
         ctx.fillStyle = color;
+        ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+        ctx.lineWidth = Math.max(1, w * 0.005);
         call('beginPath');
         ellipse(gx, gemY, g.gemR, g.gemR * 0.82);
         call('fill');
+        call('stroke');
         ctx.fillStyle = 'rgba(255,255,255,0.75)';
         call('beginPath');
         ellipse(gx - g.gemR * 0.3, gemY - g.gemR * 0.3, g.gemR * 0.28, g.gemR * 0.22);
@@ -13363,12 +13493,29 @@ const COIN_WELCOME_BONUS = 100;
 // (collezione gifts: in cloud è Firestore, la stessa contabilità
 // dei regali) — nessuna seconda contabilità che possa divergere.
 // Soglia di pagamento: EARNINGS_PAYOUT_THRESHOLD_EUR euro.
-// IL PAGAMENTO VERO NON È ATTIVO: mancano la verifica del documento
-// e le chiavi Stripe di Ivan. In app lo stato è dichiarato
-// «in-attivazione», senza date promesse.
+// STATO DEI PAGAMENTI (correzione 1.7.2, punto E): lo stato NON
+// è più scritto fisso nel codice. Fino alla 1.7.1 il riepilogo
+// dichiarava SEMPRE «in-attivazione» (decisione del 2026-12-30,
+// quando la verifica Stripe era davvero incompleta): dopo
+// l'attivazione vera dell'account (2026-12-31) l'app continuava
+// a dire «in attivazione» perché nessuno le passava lo stato
+// del server. Ora lo stato si ricava dalla risposta di
+// /payments/status del server (earningsPayoutFromServerStatus):
+// available:true → «attivo»; qualsiasi altra cosa (o stato non
+// interrogato) → «in-attivazione», senza date promesse.
 // ---------------------------------------------------------------------
 const EARNINGS_EUR_PER_COIN = 0.004;
 const EARNINGS_PAYOUT_THRESHOLD_EUR = 25;
+
+// Stato dei versamenti ai creator dalla risposta del server
+// (/payments/status): è il SERVER a dire se i pagamenti sono
+// accesi (available) e in che modo (mode: 'live' quando veri).
+// Pura e provata dai test: { available:true, mode:'live' } →
+// attivo; tutto il resto → in attivazione.
+function earningsPayoutFromServerStatus(serverStatus) {
+  const active = !!serverStatus && serverStatus.available === true;
+  return { payoutActive: active, payoutState: active ? 'attivo' : 'in-attivazione' };
+}
 
 // Euro per un totale di monete ricevute, arrotondati al centesimo
 // (1000 monete = 4,00 €; 10000 monete = 40,00 €). Aritmetica in
@@ -13440,10 +13587,11 @@ function createGiftService(dataStore) {
 
     // Saldo «Guadagni» del creator (1.4.8): monete ricevute in
     // regalo (dirette e match, stesso registro gifts) convertite
-    // in euro a EARNINGS_EUR_PER_COIN. payoutActive resta false
-    // finché Ivan non completa verifica documento e chiavi Stripe:
-    // lo stato dichiarato è «in-attivazione», mai una data.
-    async earningsSummary(userId) {
+    // in euro a EARNINGS_EUR_PER_COIN. Lo stato dei pagamenti
+    // (1.7.2, punto E) viene dallo stato del server passato dal
+    // chiamante (la schermata interroga /payments/status): se
+    // non viene passato, resta il prudente «in-attivazione».
+    async earningsSummary(userId, serverStatus = null) {
       const received = await listGiftsReceived(userId);
       const coinsReceived = received.reduce((sum, g) => sum + (Number(g.coins) || 0), 0);
       const earningsEur = earningsEurForCoins(coinsReceived);
@@ -13454,8 +13602,7 @@ function createGiftService(dataStore) {
         thresholdEur: EARNINGS_PAYOUT_THRESHOLD_EUR,
         remainingEur,
         thresholdReached: earningsEur >= EARNINGS_PAYOUT_THRESHOLD_EUR,
-        payoutActive: false,
-        payoutState: 'in-attivazione'
+        ...earningsPayoutFromServerStatus(serverStatus)
       };
     },
 
@@ -13733,6 +13880,29 @@ function cameraKindFromLabel(label) {
   return '';
 }
 
+// Dimensioni del canvas della traccia filtrata (1.7.3): il
+// canvas deve avere le STESSE proporzioni della fotocamera
+// sorgente. La versione precedente lo fissava a 640×360
+// (orizzontale 16:9): con la fotocamera verticale del telefono
+// il fotogramma veniva stirato in orizzontale e il flusso
+// pubblicato cambiava proporzioni appena si accendeva un
+// filtro o una maschera — gli spettatori, col ritaglio a tutto
+// schermo, vedevano il volto gigante e deformato (prova reale
+// 31/12 di Gaia: «tutta faccia, si vede malissimo»). Ora il
+// canvas segue la sorgente (con un tetto sul lato lungo per
+// non pubblicare flussi enormi): applicare un effetto NON
+// cambia più inquadratura né scala, né in locale né in remoto.
+// Funzione pura, provata in test/release-173.test.js.
+function filteredCanvasSize(videoWidth, videoHeight, maxEdge = 1280) {
+  const vw = Math.floor(Number(videoWidth) || 0);
+  const vh = Math.floor(Number(videoHeight) || 0);
+  if (vw <= 0 || vh <= 0) return { width: 640, height: 360 };
+  const cap = Math.max(2, Math.floor(Number(maxEdge) || 1280));
+  const scale = Math.min(1, cap / Math.max(vw, vh));
+  const even = n => Math.max(2, Math.round(n / 2) * 2);
+  return { width: even(vw * scale), height: even(vh * scale) };
+}
+
 // TRACCIA VIDEO FILTRATA (release 1.4.2): costruisce la traccia da
 // pubblicare nel canale Agora passandola per un canvas che
 // ridisegna la telecamera applicando il CSS `filter` scelto dal
@@ -13770,10 +13940,32 @@ async function createFilteredVideoTrack(sdk, css, options, facingMode = '', devi
       try { await video.play(); } catch { /* riproduzione sorgente rifiutata: il giro di disegno ritenta */ }
     }
     const canvas = env.createElement('canvas');
-    canvas.width = 640;
-    canvas.height = 360;
+    // Dimensioni dalla sorgente vera (1.7.3): mai più il
+    // 640×360 fisso che stirava la fotocamera verticale in
+    // orizzontale. Se le misure della sorgente non sono ancora
+    // note, si parte dal ripiego e il giro di disegno allinea il
+    // canvas appena la sorgente le dichiara (vedi sotto).
+    const sourceSize = () => {
+      let settings = {};
+      try { settings = stream?.getVideoTracks?.()[0]?.getSettings?.() || {}; } catch { settings = {}; }
+      return filteredCanvasSize(video.videoWidth || settings.width, video.videoHeight || settings.height);
+    };
+    const initialSize = sourceSize();
+    canvas.width = initialSize.width;
+    canvas.height = initialSize.height;
     const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
     if (!ctx || typeof canvas.captureStream !== 'function') throw new Error('canvas-non-supportato');
+    // Allineamento continuo (1.7.3): se la sorgente dichiara le
+    // sue misure DOPO l'avvio (metadati in ritardo) o cambia
+    // fotocamera, il canvas la segue — le proporzioni del flusso
+    // pubblicato restano quelle della fotocamera, sempre.
+    const alignCanvasToSource = () => {
+      const size = sourceSize();
+      if (size.width !== canvas.width || size.height !== canvas.height) {
+        canvas.width = size.width;
+        canvas.height = size.height;
+      }
+    };
     let currentCss = String(css || '');
     // Maschere sul viso (1.6.0): pittore opzionale disegnato
     // SOPRA il fotogramma (senza il filtro colore, così gli
@@ -13788,6 +13980,7 @@ async function createFilteredVideoTrack(sdk, css, options, facingMode = '', devi
           const retry = video.play();
           if (retry && typeof retry.catch === 'function') retry.catch(() => {});
         }
+        alignCanvasToSource();
         ctx.filter = currentCss;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         if (overlayPainter) {
@@ -13818,6 +14011,10 @@ async function createFilteredVideoTrack(sdk, css, options, facingMode = '', devi
       // davvero anche con la traccia filtrata attiva.
       deviceId() { try { return stream?.getVideoTracks?.()[0]?.getSettings?.().deviceId || ''; } catch { return ''; } },
       label() { try { return stream?.getVideoTracks?.()[0]?.label || ''; } catch { return ''; } },
+      // Misure correnti del canvas pubblicato (1.7.3): la
+      // schermata e i test verificano da qui che il flusso con
+      // l'effetto attivo abbia le proporzioni della fotocamera.
+      canvasSize() { return { width: canvas.width, height: canvas.height }; },
       // Cambio filtro a diretta in corso: basta aggiornare il CSS
       // usato dal giro di disegno, il flusso pubblicato cambia da
       // solo, senza ripubblicare la traccia.
@@ -13933,7 +14130,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
         try { oldTrack.close?.(); } catch { /* già chiusa */ }
       }
       if (videoElements.local) {
-        try { newTrack.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
+        try { newTrack.play(videoElements.local, { mirror: true }); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
       }
       return true;
     } catch { return false; }
@@ -14084,14 +14281,19 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
         await user.audioTrack.play();
         state.playing = true;
       } else if (mediaType === 'video' && joined.remoteElement && user?.videoTrack) {
-        // A tutto schermo (1.5.3): fit «cover» esplicito e classe
-        // «has-remote-video» sul contenitore — il CSS mette il
-        // player in assoluto su tutto lo stage e nasconde il
-        // segnaposto «Video dell'altra persona…». Senza, il
-        // contenitore a griglia divideva l'altezza col segnaposto
-        // e il video si vedeva a metà con l'altra metà nera
-        // (prova reale 1.5.1 di Ivan).
-        user.videoTrack.play(joined.remoteElement, { fit: 'cover' });
+        // A tutto schermo: classe «has-remote-video» sul
+        // contenitore — il CSS mette il player in assoluto su
+        // tutto lo stage e nasconde il segnaposto «Video
+        // dell'altra persona…». Senza, il contenitore a griglia
+        // divideva l'altezza col segnaposto e il video si vedeva
+        // a metà con l'altra metà nera (prova reale 1.5.1).
+        // Fit «contain» (1.7.3, prova reale 31/12 di Gaia): col
+        // «cover» il video dell'altra persona veniva RITAGLIATO
+        // per riempire lo schermo — telefono verticale visto su
+        // tablet orizzontale = volto gigante che riempie tutto,
+        // «si vede malissimo». Ora il video si vede INTERO e
+        // proporzionato, con la tinta scura dello stage ai lati.
+        user.videoTrack.play(joined.remoteElement, { fit: 'contain' });
         try { joined.remoteElement.classList?.add?.('has-remote-video'); } catch { /* contenitore senza classi: il CSS di base resta */ }
         videoElements.remote = joined.remoteElement;
         applyVideoFilter(joined.remoteElement);
@@ -14228,7 +14430,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
           joined.filterMode = wantedCss ? 'anteprima' : null;
         }
         if (joinOptions.localElement && joined.localVideoTrack) {
-          try { joined.localVideoTrack.play(joinOptions.localElement); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
+          try { joined.localVideoTrack.play(joinOptions.localElement, { mirror: true }); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
         }
         await client.publish([joined.localAudioTrack, joined.localVideoTrack]);
       }
@@ -14534,7 +14736,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
             current.localVideoTrack = restored;
             current.filteredSource = restoredFiltered;
             if (restoredFiltered && facePainter) { try { restoredFiltered.setFaceOverlay(facePainter); } catch { /* canvas senza aggancio */ } }
-            if (videoElements.local) { try { restored.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ } }
+            if (videoElements.local) { try { restored.play(videoElements.local, { mirror: true }); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ } }
           }
         } catch { /* ripristino fallito: la sessione resta senza video locale, l'esito è comunque fallito */ }
         return { ok: false, facing: cameraFacing };
@@ -14554,7 +14756,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
         if (facePainter) { try { newFiltered.setFaceOverlay(facePainter); } catch { /* canvas senza aggancio: video normale */ } }
       }
       if (videoElements.local) {
-        try { newTrack.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
+        try { newTrack.play(videoElements.local, { mirror: true }); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
       }
       const verdict = cameraSwitchVerdict(before, currentCameraInfo());
       if (verdict === 'uguale') return { ok: false, facing: cameraFacing };
@@ -14564,14 +14766,16 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
 
     // Mostra (o rimostra) l'anteprima della telecamera del
     // conduttore nell'elemento dato, col filtro corrente applicato.
-    // Fit «cover» esplicito (1.6.1): il palco della diretta è a
-    // tutto schermo e l'anteprima lo deve coprire bordo a bordo,
-    // senza bande e senza deformare — come già il video remoto
-    // dello spettatore (playRemoteTrack, fit «cover»).
+    // Fit «contain» e specchio (1.7.3): come il video remoto
+    // (playRemoteTrack) l'anteprima si vede INTERA, senza il
+    // ritaglio «cover» che ingigantiva il volto su schermi di
+    // proporzioni diverse; lo specchio è solo sulla VISTA di sé
+    // (come WhatsApp/Facebook), il flusso pubblicato resta
+    // dritto per gli spettatori.
     playLocalPreview(element) {
       if (!session?.localVideoTrack || !element) return false;
       try {
-        session.localVideoTrack.play(element, { fit: 'cover' });
+        session.localVideoTrack.play(element, { fit: 'contain', mirror: true });
         videoElements.local = element;
         applyVideoFilter(element);
         return true;
@@ -22232,6 +22436,11 @@ function createChatService(store) {
 //    documento «stickers» ne tiene l'indirizzo, così lo
 //    sticker resta riutilizzabile in ogni conversazione.
 //
+//  - GIF PERSONALI (1.7.2, punto C): create dall'utente da un
+//    video o una foto con il codificatore di src/gif-crea.js;
+//    stanno nella stessa collezione «stickers» col campo
+//    kind:'gif' e si elencano/inviano dal pannello GIF.
+//
 // La matematica del ritaglio è pura (computeStickerCrop): dato
 // il lato della foto, lo zoom e lo spostamento in frazioni,
 // restituisce il rettangolo sorgente quadrato da disegnare sul
@@ -22309,17 +22518,50 @@ function newStickerId() {
 function createStickerService(store) {
   if (!store) throw new Error('createStickerService richiede un archivio dati.');
 
+  // Elenco grezzo dei documenti personali di un utente
+  // (sticker E gif personali stanno nella stessa collezione
+  // «stickers»: le GIF portano il campo kind:'gif').
+  async function listMineRaw(ownerId) {
+    // Query vincolata sul proprietario quando l'archivio la
+    // offre (regole Firestore dimostrabili); altrove elenco
+    // + filtro in memoria.
+    const all = typeof store.listWhereEqual === 'function'
+      ? await store.listWhereEqual('stickers', 'ownerId', String(ownerId || ''))
+      : (await store.list('stickers')).filter(s => String(s.ownerId || '') === String(ownerId || ''));
+    return all.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  }
+
   return {
-    // I miei sticker personali, dal più recente.
+    // I miei sticker personali, dal più recente (le GIF
+    // personali NON sono sticker e restano fuori).
     async listMyStickers(ownerId) {
-      // Query vincolata sul proprietario quando l'archivio la
-      // offre (regole Firestore dimostrabili); altrove elenco
-      // + filtro in memoria.
-      const all = typeof store.listWhereEqual === 'function'
-        ? await store.listWhereEqual('stickers', 'ownerId', String(ownerId || ''))
-        : (await store.list('stickers')).filter(s => String(s.ownerId || '') === String(ownerId || ''));
-      return all
-        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      return (await listMineRaw(ownerId)).filter(s => String(s.kind || 'sticker') !== 'gif');
+    },
+
+    // Le mie GIF personali (1.7.2, punto C), dalla più recente.
+    async listMyGifs(ownerId) {
+      return (await listMineRaw(ownerId)).filter(s => String(s.kind || '') === 'gif');
+    },
+
+    // Salva una GIF personale creata dall'utente (il file GIF
+    // vero è già stato costruito e caricato dalla schermata):
+    // stesso documento degli sticker, con kind:'gif' — le
+    // regole della collezione coprono già proprietario e
+    // indirizzo del file, nessuna regola nuova serve.
+    async createPersonalGif(owner, uploaded) {
+      const ownerId = String(owner?.id || '');
+      if (!ownerId) return { ok: false, errors: ['Devi aver fatto l’accesso per salvare una GIF.'] };
+      const record = {
+        id: newStickerId(),
+        ownerId,
+        ownerName: String(owner?.name || ''),
+        remoteUrl: String(uploaded?.remoteUrl || ''),
+        remoteId: uploaded?.remoteId ? String(uploaded.remoteId) : null,
+        kind: 'gif'
+      };
+      const errors = validateSticker(record);
+      if (errors.length) return { ok: false, errors };
+      return store.insert('stickers', record);
     },
 
     // Salva uno sticker personale: il file è già stato
@@ -22350,6 +22592,160 @@ function createStickerService(store) {
       return store.remove('stickers', existing.id);
     }
   };
+}
+
+;
+// ------------------------------------------------------------------
+// CREA GIF PERSONALI (release 1.7.2, punto C — direttiva di Gaia,
+// approvata da Ivan): l'utente crea una SUA GIF da un video breve
+// o da una foto e la ritrova nel pannello GIF, accanto agli
+// sticker personali, pronta da mandare in ogni chat.
+//
+// Questo modulo è la parte PURA e verificabile: un codificatore
+// GIF89a vero (intestazione, tavolozza globale a 256 colori
+// 3-3-2, estensione di ciclo NETSCAPE, LZW standard), che dai
+// fotogrammi già ridotti a indici di tavolozza produce i byte
+// del file .gif. La cattura dei fotogrammi (canvas da foto o da
+// video) sta nella schermata (src/app.js); qui niente DOM.
+//
+// Da una FOTO: un solo fotogramma → GIF ferma (il formato GIF
+// con un fotogramma solo è un file GIF vero, semplicemente non
+// animato). Da un VIDEO: più fotogrammi campionati → GIF animata
+// vera. La qualità è quella di una tavolozza fissa a 256 colori:
+// colori vicini vengono approssimati al gradino più prossimo.
+// ------------------------------------------------------------------
+
+// Larghezza massima dei fotogrammi della GIF personale: il file
+// resta leggero da caricare e da mandare in chat.
+const PERSONAL_GIF_WIDTH = 320;
+// Fotogrammi campionati da un video e loro durata.
+const PERSONAL_GIF_FRAMES = 10;
+const PERSONAL_GIF_DELAY_CS = 12;
+
+// Tavolozza globale fissa: 256 colori in griglia 3-3-2 (rosso e
+// verde a 8 gradini, blu a 4). Deterministica: lo stesso pixel
+// cade sempre sullo stesso indice, su ogni telefono.
+function gifPaletteColor(index) {
+  const i = Math.max(0, Math.min(255, Number(index) || 0));
+  const r3 = (i >> 5) & 0x7;
+  const g3 = (i >> 2) & 0x7;
+  const b2 = i & 0x3;
+  return [Math.round(r3 * 255 / 7), Math.round(g3 * 255 / 7), Math.round(b2 * 255 / 3)];
+}
+
+// Pixel RGBA → indice di tavolozza più vicino nella griglia
+// 3-3-2 (i pixel trasparenti cadono sull'indice 0, nero).
+function gifPaletteIndex(r, g, b) {
+  const r3 = Math.round(Math.max(0, Math.min(255, r)) / 255 * 7);
+  const g3 = Math.round(Math.max(0, Math.min(255, g)) / 255 * 7);
+  const b2 = Math.round(Math.max(0, Math.min(255, b)) / 255 * 3);
+  return (r3 << 5) | (g3 << 2) | b2;
+}
+
+// Un fotogramma RGBA (ImageData.data) → indici di tavolozza.
+function quantizeRgbaToIndices(data, width, height) {
+  const count = Math.max(0, (Number(width) || 0) * (Number(height) || 0));
+  const out = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const o = i * 4;
+    const alpha = data[o + 3];
+    out[i] = alpha === undefined || alpha >= 128 ? gifPaletteIndex(data[o] || 0, data[o + 1] || 0, data[o + 2] || 0) : 0;
+  }
+  return out;
+}
+
+// Compressione LZW secondo la specifica GIF89a (codice minimo
+// 8 bit, codice di azzeramento e di fine, dizionario fino a
+// 4096 voci con crescita della larghezza del codice; a
+// dizionario pieno si emette un azzeramento e si riparte).
+function lzwEncodeGif(indices) {
+  const minCodeSize = 8;
+  const clearCode = 1 << minCodeSize;
+  const eoiCode = clearCode + 1;
+  const bytes = [];
+  let bitBuffer = 0;
+  let bitCount = 0;
+  let codeSize = minCodeSize + 1;
+  let nextCode = eoiCode + 1;
+  let dict = new Map();
+  const emit = code => {
+    bitBuffer |= code << bitCount;
+    bitCount += codeSize;
+    while (bitCount >= 8) {
+      bytes.push(bitBuffer & 0xff);
+      bitBuffer >>= 8;
+      bitCount -= 8;
+    }
+  };
+  const resetDict = () => { dict = new Map(); nextCode = eoiCode + 1; codeSize = minCodeSize + 1; };
+  emit(clearCode);
+  let ent = indices[0];
+  for (let i = 1; i < indices.length; i++) {
+    const k = indices[i];
+    const key = ent * 256 + k;
+    const known = dict.get(key);
+    if (known !== undefined) { ent = known; continue; }
+    emit(ent);
+    if (nextCode < 4096) {
+      dict.set(key, nextCode);
+      nextCode += 1;
+      // Il codice appena assegnato non entra nella larghezza
+      // corrente: dalla prossima emissione si scrive più largo
+      // (il decodificatore allarga allo stesso punto).
+      if (nextCode - 1 === (1 << codeSize) && codeSize < 12) codeSize += 1;
+    } else {
+      emit(clearCode);
+      resetDict();
+    }
+    ent = k;
+  }
+  emit(ent);
+  emit(eoiCode);
+  if (bitCount > 0) bytes.push(bitBuffer & 0xff);
+  return bytes;
+}
+
+// Byte completi del file GIF89a.
+// frames: array di Uint8Array di indici (width*height ciascuno);
+// delayCs: durata di ogni fotogramma in centesimi di secondo.
+function encodeGif({ width, height, frames, delayCs = PERSONAL_GIF_DELAY_CS } = {}) {
+  const w = Math.max(1, Math.floor(Number(width) || 0));
+  const h = Math.max(1, Math.floor(Number(height) || 0));
+  const list = (Array.isArray(frames) ? frames : []).filter(f => f && f.length === w * h);
+  if (!list.length) throw new Error('encodeGif: nessun fotogramma valido.');
+  const delay = Math.max(2, Math.min(65535, Math.floor(Number(delayCs) || PERSONAL_GIF_DELAY_CS)));
+  const out = [];
+  const pushText = text => { for (let i = 0; i < text.length; i++) out.push(text.charCodeAt(i)); };
+  const push16 = value => { out.push(value & 0xff, (value >> 8) & 0xff); };
+  pushText('GIF89a');
+  push16(w);
+  push16(h);
+  out.push(0xf7, 0, 0); // tavolozza globale presente, 256 colori
+  for (let i = 0; i < 256; i++) out.push(...gifPaletteColor(i));
+  // Ciclo infinito (NETSCAPE2.0): le GIF animate ripartono.
+  out.push(0x21, 0xff, 11);
+  pushText('NETSCAPE2.0');
+  out.push(3, 1, 0, 0, 0);
+  for (const frame of list) {
+    // Estensione di controllo grafica: durata del fotogramma.
+    out.push(0x21, 0xf9, 4, 0, delay & 0xff, (delay >> 8) & 0xff, 0, 0);
+    // Descrittore immagine a tutto quadro.
+    out.push(0x2c);
+    push16(0);
+    push16(0);
+    push16(w);
+    push16(h);
+    out.push(0);
+    out.push(8); // larghezza minima del codice LZW
+    const compressed = lzwEncodeGif(frame);
+    for (let i = 0; i < compressed.length; i += 255) {
+      const chunk = compressed.slice(i, i + 255);
+      out.push(chunk.length, ...chunk);
+    }
+    out.push(0);
+  }
+  out.push(0x3b);
+  return Uint8Array.from(out);
 }
 
 ;
@@ -22405,6 +22801,63 @@ function tileUrl(layerId, z, x, y) {
     .replace('{z}', String(z))
     .replace('{x}', String(x))
     .replace('{y}', String(y));
+}
+
+// Secondo tentativo di una tile fallita: stesso indirizzo con
+// un parametro in più (il servizio lo ignora e serve la tile):
+// aggira i blocchi momentanei della rete o del browser.
+function retryTileUrl(url) {
+  const u = String(url || '');
+  if (!u) return u;
+  return u + (u.includes('?') ? '&' : '?') + 'retry=1';
+}
+
+// ---------------------------------------------------------------
+// CARICAMENTO TILE E RIPEGO DICHIARATO (1.7.2 — prova reale di
+// Gaia su iPhone, web 1.7.1: la mappa satellitare si vedeva
+// TUTTA NERA, in silenzio). Il servizio tile risponde e gli
+// indirizzi sono giusti: il blocco è nel caricamento lato app
+// (Safari iOS). Regole:
+// - ogni tile che fallisce si ritenta UNA volta, poi è fallita;
+// - se entro TILE_LOAD_TIMEOUT_MS nessuna tile è arrivata
+//   (o sono fallite tutte), il livello è dichiarato fallito e
+//   la schermata passa da sola alla vista Strade mostrando
+//   l'avviso SATELLITE_FALLBACK_NOTICE — mai più nero muto.
+// L'osservatore è puro e iniettabile (timer passati da fuori),
+// così i test simulano il fallimento di tutte le tile.
+// ---------------------------------------------------------------
+const TILE_LOAD_TIMEOUT_MS = 6000;
+const SATELLITE_FALLBACK_NOTICE = 'Vista satellite non caricata, mostro la mappa strade';
+
+function createTileLoadWatch({ expected = 0, timeoutMs = TILE_LOAD_TIMEOUT_MS, setTimeoutImpl, clearTimeoutImpl, onSettled } = {}) {
+  const setT = typeof setTimeoutImpl === 'function' ? setTimeoutImpl : (fn, ms) => setTimeout(fn, ms);
+  const clearT = typeof clearTimeoutImpl === 'function' ? clearTimeoutImpl : id => clearTimeout(id);
+  const total = Math.max(0, Math.floor(Number(expected) || 0));
+  let loaded = 0;
+  let failed = 0;
+  let settled = false;
+  let timer = null;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    if (timer !== null) { clearT(timer); timer = null; }
+    if (typeof onSettled === 'function') onSettled({ ok: loaded > 0, loaded, failed, expected: total });
+  };
+  if (total === 0) {
+    // Nessuna tile da caricare (vista fuori dal mondo): non è
+    // un fallimento, nessun ripiego.
+    settled = true;
+    if (typeof onSettled === 'function') onSettled({ ok: true, loaded: 0, failed: 0, expected: 0 });
+    return { tileLoaded() {}, tileFailed() {}, cancel() {}, get settled() { return true; } };
+  }
+  timer = setT(finish, Math.max(0, Number(timeoutMs) || TILE_LOAD_TIMEOUT_MS));
+  const step = () => { if (loaded + failed >= total) finish(); };
+  return {
+    tileLoaded() { if (settled) return; loaded += 1; step(); },
+    tileFailed() { if (settled) return; failed += 1; step(); },
+    cancel() { if (timer !== null) { clearT(timer); timer = null; } settled = true; },
+    get settled() { return settled; }
+  };
 }
 
 function clampZoom(zoom) {
@@ -22556,6 +23009,34 @@ function assistantBaseUrl(config = AGORA_CONFIG) {
   return raw.replace(/\/token\/?$/, '').replace(/\/+$/, '');
 }
 
+// Cronologia NORMALIZZATA per il servizio esterno (1.7.2 —
+// blocco dell'assistente dopo due messaggi, prova reale di
+// Gaia): il modello a valle accetta SOLO turni alternati
+// user/model che iniziano con user. La schermata può aver
+// salvato in mezzo anche avvisi locali (ruolo «note»: testi di
+// degrado o di errore mostrati all'utente, che NON sono parole
+// dell'assistente e non devono MAI entrare nella cronologia).
+// Qui: si tengono solo i turni user/model veri, si scarta un
+// eventuale inizio «model», si fondono i turni consecutivi
+// dello stesso ruolo tenendo il più recente, e si tengono al
+// massimo gli ultimi ASSISTANT_HISTORY_KEPT turni SENZA rompere
+// l'alternanza (il taglio parte sempre da un turno user).
+function normalizeAssistantHistory(history, maxItems = ASSISTANT_HISTORY_KEPT) {
+  const cap = Math.max(0, Math.floor(Number(maxItems) || 0));
+  const turns = [];
+  for (const item of Array.isArray(history) ? history : []) {
+    if (!item || typeof item.text !== 'string' || !item.text.trim()) continue;
+    if (item.role !== 'user' && item.role !== 'model') continue;
+    const turn = { role: item.role, text: String(item.text).slice(0, ASSISTANT_MAX_MESSAGE_CHARS) };
+    if (turns.length && turns[turns.length - 1].role === turn.role) turns[turns.length - 1] = turn;
+    else turns.push(turn);
+  }
+  while (turns.length && turns[0].role !== 'user') turns.shift();
+  const kept = cap > 0 ? turns.slice(-cap) : [];
+  while (kept.length && kept[0].role !== 'user') kept.shift();
+  return kept;
+}
+
 function createAssistantService({ config = AGORA_CONFIG, fetchImpl } = {}) {
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : ((...args) => globalThis.fetch(...args));
   const base = assistantBaseUrl(config);
@@ -22589,15 +23070,23 @@ function createAssistantService({ config = AGORA_CONFIG, fetchImpl } = {}) {
         return { ok: false, available: true, errors: [`Messaggio troppo lungo: massimo ${ASSISTANT_MAX_MESSAGE_CHARS} caratteri.`] };
       }
       if (!base) return { ok: false, available: false, errors: [] };
-      const keptHistory = (Array.isArray(history) ? history : [])
-        .filter(item => item && typeof item.text === 'string' && item.text.trim())
-        .slice(-ASSISTANT_HISTORY_KEPT)
-        .map(item => ({ role: item.role === 'model' ? 'model' : 'user', text: String(item.text).slice(0, ASSISTANT_MAX_MESSAGE_CHARS) }));
+      const keptHistory = normalizeAssistantHistory(history);
+      // Se la cronologia finisce con un turno user SENZA
+      // risposta (uno scambio precedente è caduto), quel
+      // testo si fonde nel messaggio nuovo: due turni user di
+      // fila sono una sequenza che il modello rifiuta, e da
+      // lì in poi OGNI invio fallirebbe — è il meccanismo che
+      // bloccava l'assistente dopo i primi scambi.
+      let effectiveText = text;
+      if (keptHistory.length && keptHistory[keptHistory.length - 1].role === 'user') {
+        const orphan = keptHistory.pop();
+        effectiveText = `${orphan.text}\n${text}`.slice(0, ASSISTANT_MAX_MESSAGE_CHARS * 2);
+      }
       try {
         const res = await doFetch(`${base}/assistant`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: String(userId || ''), message: text, history: keptHistory })
+          body: JSON.stringify({ userId: String(userId || ''), message: effectiveText, history: keptHistory })
         });
         const body = res && typeof res.json === 'function' ? await res.json().catch(() => null) : null;
         if (body && body.available === false) return { ok: false, available: false, errors: [] };
@@ -27212,6 +27701,7 @@ const UI_STRINGS = {
 
 
 
+
 const STORAGE_KEY = 'mani-nel-mondo-v1';
 const defaultState = { moments: [], reactedIds: [], comments: {}, reports: [], blockedIds: [], profile: {} };
 let state = loadState();
@@ -27458,7 +27948,7 @@ function updateBackendUi() {
     const writeText = !lastWriteOutcome
       ? 'nessuna scrittura ancora in questa sessione'
       : `${lastWriteOutcome.label}: ${lastWriteOutcome.ok ? 'riuscita ✓' : `FALLITA ✗ ${lastWriteOutcome.detail}`} (${lastWriteOutcome.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })})`;
-    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.1 (cache v37) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
+    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.3 (cache v39) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
   }
   const badge = document.querySelector('#mode-badge');
   if (badge) {
@@ -28418,6 +28908,20 @@ async function renderGifPickerGrid(term = '') {
   const noteEl = picker.querySelector('[data-gif-note]');
   const gridEl = picker.querySelector('[data-gif-grid]');
   if (!gridEl) return;
+  // Le MIE GIF personali (1.7.2, punto C): create da me con
+  // «Crea GIF», salvate accanto agli sticker personali. Si
+  // vedono e si mandano anche se il servizio GIF esterno non
+  // è collegato: sono file miei, non del fornitore. Il tocco
+  // usa lo stesso aggancio delle GIF del fornitore
+  // (data-gif-item + data-gif-url): parte come GIF animata.
+  const mineEl = picker.querySelector('[data-gif-mine]');
+  if (mineEl) {
+    const mine = await stickerService.listMyGifs(currentAccountId()).catch(() => []);
+    if (emojiPickerCtx == null) return;
+    mineEl.innerHTML = mine.length
+      ? mine.map(g => `<button type="button" class="gif-cell" data-gif-item="mia-${escapeHtml(g.id)}" data-gif-url="${escapeHtml(g.remoteUrl)}" data-gif-title="La mia GIF"><img src="${escapeHtml(g.remoteUrl)}" alt="Una mia GIF personale"></button>`).join('')
+      : '<p class="muted emoji-empty">Non hai ancora GIF tue: creane una da un video o una foto col pulsante qui sotto.</p>';
+  }
   if (!isGifConfigured(GIF_CONFIG)) {
     // Senza chiave: la scheda lo dice e NON parte nessuna
     // chiamata (il servizio stesso rifiuta senza chiave).
@@ -28586,6 +29090,8 @@ function initEmojiPicker() {
     }
     const stickerCreateBtn = event.target.closest('[data-sticker-create]');
     if (stickerCreateBtn) { openStickerEditor(); }
+    const gifCreateBtn = event.target.closest('[data-gif-create]');
+    if (gifCreateBtn) { closeEmojiPicker(); openGifEditor(); }
   });
   picker.querySelector('[data-picker-search]')?.addEventListener('input', () => renderEmojiPickerGrid());
   picker.querySelector('[data-gif-search]')?.addEventListener('input', event => {
@@ -28619,7 +29125,10 @@ function drawStickerCanvas() {
 
 function openStickerEditor() {
   const editor = document.querySelector('#sticker-editor');
-  if (!editor) return;
+  // Mai silenzio (1.7.2, punto A): se l'editor non c'è nel DOM
+  // (versione vecchia in cache, pagina parziale), l'app lo
+  // DICHIARA invece di non fare niente al tocco.
+  if (!editor) { toast('Editor degli sticker non disponibile in questa versione: ricarica l’app e riprova.'); return; }
   wireStickerEditor();
   editor.hidden = false;
 }
@@ -28633,13 +29142,17 @@ function wireStickerEditor() {
   if (stickerEditorState.wired) return;
   const editor = document.querySelector('#sticker-editor');
   if (!editor) return;
-  stickerEditorState.wired = true;
   const fileInput = editor.querySelector('[data-sticker-file]');
+  // Scelta foto (1.7.2, punto A): NESSUN click() programmatico —
+  // l'input sta dentro l'etichetta «Scegli una foto» e il tocco
+  // cade diretto su di lui (vedi index.html). Se l'input manca,
+  // si dichiara, non si tace.
+  if (!fileInput) { toast('Scelta della foto non disponibile in questa versione: ricarica l’app e riprova.'); return; }
+  stickerEditorState.wired = true;
   const cropBox = editor.querySelector('[data-sticker-crop-box]');
   const errorEl = editor.querySelector('[data-sticker-error]');
   const showError = message => { if (errorEl) { errorEl.textContent = message || ''; errorEl.hidden = !message; } };
   editor.querySelectorAll('[data-sticker-editor-close]').forEach(btn => btn.addEventListener('click', closeStickerEditor));
-  editor.querySelector('[data-sticker-pick]')?.addEventListener('click', () => fileInput?.click());
   fileInput?.addEventListener('change', () => {
     const file = fileInput.files && fileInput.files[0];
     fileInput.value = '';
@@ -28706,6 +29219,163 @@ function wireStickerEditor() {
     closeStickerEditor();
     toast('Sticker salvato: lo trovi tra «I tuoi sticker» nel selettore della chat.');
     if (emojiPickerCtx) renderStickerPickerGrid();
+  });
+}
+
+// ---------------------------------------------------------------
+// EDITOR «CREA GIF» (1.7.2, punto C): file scelto (video breve
+// o foto) → fotogrammi su canvas → file GIF89a vero costruito
+// da src/gif-crea.js → caricamento sullo spazio esterno →
+// documento kind:'gif' nella collezione «stickers» (stesso
+// servizio degli sticker personali). Da un video: fino a
+// PERSONAL_GIF_FRAMES fotogrammi campionati su tutta la durata
+// (max ~6 secondi) → GIF animata. Da una foto: un fotogramma →
+// GIF ferma, dichiarato nella schermata. Ogni errore è visibile
+// nella riga errore dell'editor: mai un tocco muto.
+// ---------------------------------------------------------------
+const gifEditorState = { file: null, kind: '', url: '', wired: false, busy: false };
+
+function openGifEditor() {
+  const editor = document.querySelector('#gif-editor');
+  if (!editor) { toast('Editor delle GIF non disponibile in questa versione: ricarica l’app e riprova.'); return; }
+  wireGifEditor();
+  editor.hidden = false;
+}
+
+function closeGifEditor() {
+  const editor = document.querySelector('#gif-editor');
+  if (editor) editor.hidden = true;
+  if (gifEditorState.url) { try { URL.revokeObjectURL(gifEditorState.url); } catch { /* già revocato */ } }
+  gifEditorState.file = null;
+  gifEditorState.kind = '';
+  gifEditorState.url = '';
+}
+
+function loadGifSourceImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('foto illeggibile'));
+    img.src = url;
+  });
+}
+
+function seekVideoTo(video, time) {
+  return new Promise((resolve, reject) => {
+    const onSeeked = () => { cleanup(); resolve(); };
+    const onError = () => { cleanup(); reject(new Error('video illeggibile')); };
+    const cleanup = () => { video.removeEventListener('seeked', onSeeked); video.removeEventListener('error', onError); };
+    video.addEventListener('seeked', onSeeked);
+    video.addEventListener('error', onError);
+    try { video.currentTime = time; } catch { cleanup(); reject(new Error('video illeggibile')); }
+  });
+}
+
+// Fotogrammi RGBA del file scelto, già alla larghezza della
+// GIF personale. Foto: 1 fotogramma. Video: campionamento
+// uniforme sulla durata (massimo ~6 secondi di video).
+async function captureGifFrames(state) {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('canvas non disponibile');
+  if (state.kind === 'image') {
+    const img = await loadGifSourceImage(state.url);
+    const scale = Math.min(1, PERSONAL_GIF_WIDTH / Math.max(1, img.naturalWidth || img.width));
+    canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+    canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { width: canvas.width, height: canvas.height, frames: [quantizeRgbaToIndices(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)], delayCs: PERSONAL_GIF_DELAY_CS };
+  }
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.src = state.url;
+  await new Promise((resolve, reject) => {
+    video.onloadedmetadata = () => resolve();
+    video.onerror = () => reject(new Error('video illeggibile'));
+  });
+  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+  if (!duration || !video.videoWidth || !video.videoHeight) throw new Error('video illeggibile');
+  const span = Math.min(duration, 6);
+  const scale = Math.min(1, PERSONAL_GIF_WIDTH / video.videoWidth);
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const frames = [];
+  for (let i = 0; i < PERSONAL_GIF_FRAMES; i++) {
+    const t = Math.min(duration - 0.05, (i + 0.5) * span / PERSONAL_GIF_FRAMES);
+    await seekVideoTo(video, Math.max(0, t));
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    frames.push(quantizeRgbaToIndices(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height));
+  }
+  const delayCs = Math.max(5, Math.round(span * 100 / PERSONAL_GIF_FRAMES));
+  return { width: canvas.width, height: canvas.height, frames, delayCs };
+}
+
+function wireGifEditor() {
+  if (gifEditorState.wired) return;
+  const editor = document.querySelector('#gif-editor');
+  if (!editor) return;
+  const fileInput = editor.querySelector('[data-gif-file]');
+  if (!fileInput) { toast('Scelta del file non disponibile in questa versione: ricarica l’app e riprova.'); return; }
+  gifEditorState.wired = true;
+  const previewBox = editor.querySelector('[data-gif-preview-box]');
+  const previewImg = editor.querySelector('[data-gif-preview-img]');
+  const previewVideo = editor.querySelector('[data-gif-preview-video]');
+  const previewNote = editor.querySelector('[data-gif-preview-note]');
+  const errorEl = editor.querySelector('[data-gif-error]');
+  const showError = message => { if (errorEl) { errorEl.textContent = message || ''; errorEl.hidden = !message; } };
+  editor.querySelectorAll('[data-gif-editor-close]').forEach(btn => btn.addEventListener('click', closeGifEditor));
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    const kind = String(file.type || '').startsWith('video/') ? 'video' : String(file.type || '').startsWith('image/') ? 'image' : '';
+    if (!kind) { showError('Questo file non va bene: scegli un video breve o una foto.'); return; }
+    showError('');
+    if (gifEditorState.url) { try { URL.revokeObjectURL(gifEditorState.url); } catch { /* già revocato */ } }
+    gifEditorState.file = file;
+    gifEditorState.kind = kind;
+    gifEditorState.url = URL.createObjectURL(file);
+    if (previewImg) { previewImg.hidden = kind !== 'image'; if (kind === 'image') previewImg.src = gifEditorState.url; }
+    if (previewVideo) { previewVideo.hidden = kind !== 'video'; if (kind === 'video') previewVideo.src = gifEditorState.url; else previewVideo.removeAttribute('src'); }
+    if (previewNote) previewNote.textContent = kind === 'video'
+      ? 'Da questo video nasce una GIF animata vera (fotogrammi campionati, massimo ~6 secondi).'
+      : 'Da questa foto nasce una GIF ferma (un solo fotogramma).';
+    if (previewBox) previewBox.hidden = false;
+  });
+  editor.querySelector('[data-gif-save]')?.addEventListener('click', async () => {
+    if (gifEditorState.busy) return;
+    const me = accountService.currentUser();
+    if (!me) { showError('Devi essere dentro il tuo account per salvare una GIF.'); return; }
+    if (!gifEditorState.file) { showError('Scegli prima un video o una foto.'); return; }
+    if (!mediaStorageAdapter || typeof mediaStorageAdapter.upload !== 'function') {
+      showError('Lo spazio per foto e video non è configurato: la GIF non si può salvare da qui.');
+      return;
+    }
+    gifEditorState.busy = true;
+    showError('');
+    try {
+      const captured = await captureGifFrames(gifEditorState);
+      const bytes = encodeGif(captured);
+      const file = new File([bytes], `gif-personale-${Date.now()}.gif`, { type: 'image/gif' });
+      const uploaded = await mediaStorageAdapter.upload(file, { folder: 'mani-nel-mondo/gif' }).catch(() => null);
+      if (!uploaded || !uploaded.ok) {
+        showError((uploaded && uploaded.errors && uploaded.errors.join(' ')) || 'Caricamento non riuscito: controlla la connessione e riprova.');
+        return;
+      }
+      const created = await stickerService.createPersonalGif(
+        { id: me.id, name: me.name || '' },
+        { remoteUrl: uploaded.remoteUrl, remoteId: uploaded.remoteId || '' }
+      ).catch(() => ({ ok: false, errors: ['Salvataggio non riuscito.'] }));
+      if (!created.ok) { showError((created.errors || []).join(' ')); return; }
+      closeGifEditor();
+      toast('GIF salvata: la trovi tra «Le tue GIF» nel pannello GIF e sticker della chat.');
+    } catch {
+      showError('Non sono riuscito a creare la GIF da questo file: prova con un video più breve o con un’altra foto.');
+    } finally {
+      gifEditorState.busy = false;
+    }
   });
 }
 
@@ -29765,19 +30435,83 @@ function tileMapLayer(view) {
   return MAP_LAYERS.find(l => l.id === view.layer) || MAP_LAYERS[0];
 }
 
-function paintTileMap(stageEl, view, markers, selectedKey) {
+// Stato del caricamento tile (1.7.2 — mappa nera su iPhone):
+// se il satellite è fallito una volta in questa sessione, le
+// mappe partono sulle Strade finché l'utente non ritocca
+// «Satellite» (i pulsanti di livello azzerano la bandierina:
+// è un nuovo tentativo voluto, non un giro a vuoto).
+let satelliteTilesFailed = false;
+let activeTileWatch = null;
+
+function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
   if (!stageEl) return;
+  if (view.layer === 'satellite' && satelliteTilesFailed) view.layer = 'strade';
   const w = stageEl.clientWidth || 360;
   const h = stageEl.clientHeight || 300;
   const tiles = tilesForView(view, w, h, view.layer);
+  const markersHtml = markers.map(m => {
+    if (typeof m.lng !== 'number' || typeof m.lat !== 'number') return '';
+    const p = projectToScreen(m.lng, m.lat, view, w, h);
+    // projectToScreen restituisce { left, top } (contratto
+    // provato in test/mappa-tiles.test.js). La 1.7.1 leggeva
+    // p.x/p.y — sempre undefined: il filtro fuori-schermo non
+    // scattava mai e i segnaposto uscivano con
+    // «left:undefinedpx», cioè NON ancorati alle coordinate.
+    // Corretto qui (1.7.2).
+    if (p.left < -40 || p.top < -40 || p.left > w + 40 || p.top > h + 40) return '';
+    return `<button type="button" class="map-pin${m.key === selectedKey ? ' selected' : ''}" data-marker-key="${escapeHtml(m.key)}" style="left:${p.left}px;top:${p.top}px" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">📍${m.count > 1 ? `<span class="map-pin-count">${m.count}</span>` : ''}</button>`;
+  }).join('');
+  // Concorrenza (1.7.2): se l'insieme di tile è identico
+  // all'ultimo disegno (ricerca, selezione, ridisegni senza
+  // spostamento), le immagini RESTANO quelle già caricate o in
+  // caricamento e si aggiornano solo i segnaposto: niente più
+  // raffica di richieste ripartite da zero a ogni ridisegno,
+  // che su Safari iOS si annullavano a vicenda (mappa nera).
+  const signature = `${view.layer}|${tiles.map(t => `${t.url}@${t.left},${t.top}`).join('|')}`;
+  if (stageEl.dataset.tileSignature === signature) {
+    stageEl.querySelectorAll('.map-pin').forEach(el => el.remove());
+    stageEl.insertAdjacentHTML('beforeend', markersHtml);
+    return;
+  }
+  stageEl.dataset.tileSignature = signature;
+  // NIENTE loading="lazy" sulle tile (1.7.2): su Safari iOS le
+  // immagini pigre posizionate nel palco restavano ferme e la
+  // mappa si vedeva nera — stesso difetto delle GIF in chat.
+  // Gli indirizzi sono https come la pagina: nessun blocco
+  // misto; ogni tile ha gestione errore con UN secondo
+  // tentativo, e l'osservatore dichiara il fallimento totale.
   stageEl.innerHTML = `
-    ${tiles.map(tile => `<img class="map-tile" src="${tile.url}" alt="" style="left:${tile.left}px;top:${tile.top}px" loading="lazy" draggable="false">`).join('')}
-    ${markers.map(m => {
-      if (typeof m.lng !== 'number' || typeof m.lat !== 'number') return '';
-      const p = projectToScreen(m.lng, m.lat, view, w, h);
-      if (p.x < -40 || p.y < -40 || p.x > w + 40 || p.y > h + 40) return '';
-      return `<button type="button" class="map-pin${m.key === selectedKey ? ' selected' : ''}" data-marker-key="${escapeHtml(m.key)}" style="left:${p.x}px;top:${p.y}px" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">📍${m.count > 1 ? `<span class="map-pin-count">${m.count}</span>` : ''}</button>`;
-    }).join('')}`;
+    ${tiles.map(tile => `<img class="map-tile" src="${tile.url}" alt="" style="left:${tile.left}px;top:${tile.top}px" decoding="async" draggable="false">`).join('')}
+    ${markersHtml}`;
+  if (activeTileWatch) activeTileWatch.cancel();
+  const layerAtPaint = view.layer;
+  const watch = createTileLoadWatch({
+    expected: tiles.length,
+    onSettled: ({ ok }) => {
+      if (activeTileWatch === watch) activeTileWatch = null;
+      if (ok || layerAtPaint !== 'satellite' || satelliteTilesFailed) return;
+      // RIPEGO DICHIARATO: satellite non caricato → Strade da
+      // sole + avviso visibile, mai più schermo nero in
+      // silenzio (prova reale di Gaia, iPhone, web 1.7.1).
+      satelliteTilesFailed = true;
+      if (typeof esploraTileView === 'object' && esploraTileView) esploraTileView.layer = 'strade';
+      if (typeof mappaTileView === 'object' && mappaTileView) mappaTileView.layer = 'strade';
+      if (typeof options.onSatelliteFallback === 'function') options.onSatelliteFallback();
+      else toast(SATELLITE_FALLBACK_NOTICE);
+    }
+  });
+  activeTileWatch = watch;
+  stageEl.querySelectorAll('img.map-tile').forEach(img => {
+    img.addEventListener('load', () => watch.tileLoaded());
+    img.addEventListener('error', () => {
+      if (!img.dataset.tileRetried) {
+        img.dataset.tileRetried = '1';
+        img.src = retryTileUrl(img.getAttribute('src') || '');
+      } else {
+        watch.tileFailed();
+      }
+    });
+  });
 }
 
 function wireTileMapGestures(stageEl, view, repaint) {
@@ -29855,6 +30589,7 @@ async function renderEsploraMappa() {
     </label>
     <div id="esplora-mappa-bar"></div>
     <div class="tile-map-stage mini" id="esplora-mappa-stage" role="img" aria-label="Mappa satellitare con i segnaposto dei lavoratori"></div>
+    <p class="map-fallback-note" data-map-fallback-note role="alert" hidden></p>
     <p class="muted novita-world-note" id="esplora-mappa-note"></p>
     <button type="button" class="map-expand-btn" data-mappa-open>⛶ Apri la mappa a schermo intero</button>
     <div id="esplora-mappa-detail"></div>
@@ -29876,9 +30611,15 @@ async function renderEsploraMappa() {
     if (esploraMappaSelectedKey && !markers.some(m => m.key === esploraMappaSelectedKey)) esploraMappaSelectedKey = null;
     if (barEl) {
       barEl.innerHTML = tileMapBarHtml(esploraTileView);
-      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { esploraTileView.layer = btn.dataset.mapLayer; draw(); }));
+      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { if (btn.dataset.mapLayer === 'satellite') satelliteTilesFailed = false; esploraTileView.layer = btn.dataset.mapLayer; draw(); }));
     }
-    paintTileMap(stageEl, esploraTileView, markers, esploraMappaSelectedKey);
+    paintTileMap(stageEl, esploraTileView, markers, esploraMappaSelectedKey, {
+      onSatelliteFallback: () => {
+        draw();
+        const note = root.querySelector('[data-map-fallback-note]');
+        if (note) { note.textContent = SATELLITE_FALLBACK_NOTICE; note.hidden = false; }
+      }
+    });
     stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
       pinEl.addEventListener('click', () => {
         esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, pinEl.dataset.markerKey);
@@ -29937,6 +30678,7 @@ async function renderMappaFull() {
     </div>
     <div id="mappa-full-bar"></div>
     <div class="tile-map-stage full" id="mappa-full-stage" role="img" aria-label="Mappa satellitare grande con i segnaposto dei lavoratori"></div>
+    <p class="map-fallback-note" data-map-fallback-note role="alert" hidden></p>
     <div class="tile-map-zoom">
       <button type="button" data-mappa-zoom="in" aria-label="Avvicina">+</button>
       <button type="button" data-mappa-zoom="out" aria-label="Allontana">−</button>
@@ -29959,9 +30701,15 @@ async function renderMappaFull() {
     if (esploraMappaSelectedKey && !markers.some(m => m.key === esploraMappaSelectedKey)) esploraMappaSelectedKey = null;
     if (barEl) {
       barEl.innerHTML = tileMapBarHtml(mappaTileView);
-      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { mappaTileView.layer = btn.dataset.mapLayer; draw(); }));
+      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { if (btn.dataset.mapLayer === 'satellite') satelliteTilesFailed = false; mappaTileView.layer = btn.dataset.mapLayer; draw(); }));
     }
-    paintTileMap(stageEl, mappaTileView, markers, esploraMappaSelectedKey);
+    paintTileMap(stageEl, mappaTileView, markers, esploraMappaSelectedKey, {
+      onSatelliteFallback: () => {
+        draw();
+        const note = root.querySelector('[data-map-fallback-note]');
+        if (note) { note.textContent = SATELLITE_FALLBACK_NOTICE; note.hidden = false; }
+      }
+    });
     stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
       pinEl.addEventListener('click', () => {
         esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, pinEl.dataset.markerKey);
@@ -30021,6 +30769,16 @@ async function renderProfileHeader() {
   const user = accountService.currentUser();
   const name = currentDisplayName();
   nameEl.textContent = name;
+  // Distintivo di ruolo (1.7.2, decisione di Ivan del 2026-12-31):
+  // «Cofondatrice» sotto il nome, SOLO sul profilo di Gaia Salemi
+  // (riconosciuta dall'email di registrazione, vedi account.js);
+  // per chiunque altro la riga resta nascosta.
+  const roleEl = $('#profile-display-role');
+  if (roleEl) {
+    const roleLabel = profileRoleLabel(user);
+    roleEl.textContent = roleLabel;
+    roleEl.hidden = !roleLabel;
+  }
   const avatar = $('#profile-avatar');
   if (avatar) paintAvatar(avatar, user || { name });
   const sub = $('#profile-display-sub');
@@ -30651,6 +31409,11 @@ async function renderPersonProfile() {
   const moments = personMoments(id);
   const photos = photoListFromMoments(moments);
   const presence = presenceInfo(profile);
+  // Distintivo di ruolo (1.7.2): «Cofondatrice» sotto il nome
+  // anche sul profilo di Gaia visto dagli ALTRI iscritti; il
+  // profilo arriva da listProfiles e porta l'email, quindi il
+  // controllo in account.js lo riconosce. Altri profili: nulla.
+  const roleLabel = profileRoleLabel(profile);
   let stories = [];
   try { stories = (await storyService.listActiveStories()).filter(s => String(s.ownerId) === id); } catch { stories = []; }
   stories = [...stories, ...simulatedStories().filter(s => String(s.ownerId) === id)];
@@ -30661,6 +31424,7 @@ async function renderPersonProfile() {
     <div class="card profile-head-card">
       <button type="button" class="profile-avatar person-avatar" data-profile-photo aria-label="Apri la foto profilo di ${escapeHtml(profile.name || '')}">${avatarInnerHtml(profile)}</button>
       <h3>${escapeHtml(profile.name || 'Persona')}</h3>
+      ${roleLabel ? `<p class="profile-role">${escapeHtml(roleLabel)}</p>` : ''}
       <p class="muted">${escapeHtml([profile.occupation, profile.city, profile.country].filter(Boolean).join(' · '))}</p>
       ${presence.label ? `<p class="presence-label ${presence.online ? 'online' : ''}">${presence.online ? '🟢 ' : ''}${escapeHtml(presence.label)}</p>` : ''}
       ${profile.bio ? `<p>${escapeHtml(profile.bio)}</p>` : ''}
@@ -30869,11 +31633,14 @@ async function renderProfileGifts() {
   const received = await giftService.listGiftsReceived(me);
   // Guadagni del creator (1.4.8): saldo in euro dalle monete
   // ricevute in regalo, soglia di pagamento e stato ONESTO dei
-  // pagamenti — non attivi finché mancano verifica documento e
-  // chiavi Stripe di Ivan: nessuna data promessa, mai.
+  // pagamenti. Lo stato si legge dal SERVER (1.7.2, punto E:
+  // /payments/status, stessa interrogazione dello Shop): fino
+  // alla 1.7.1 il testo era scritto fisso «in attivazione» e
+  // restava tale anche dopo l'attivazione vera dell'account.
   const earningsBox = $('#profile-earnings');
   if (earningsBox) {
-    const summary = await giftService.earningsSummary(me);
+    const paymentsStatus = await paymentsServerStatus().catch(() => null);
+    const summary = await giftService.earningsSummary(me, paymentsStatus);
     const eur = value => `${value.toFixed(2).replace('.', ',')} €`;
     // Premio video visti (1.5.4): progresso ricalcolato dai dati
     // reali; a traguardo raggiunto (100 video con almeno 10
@@ -30896,7 +31663,9 @@ async function renderProfileGifts() {
       <p class="muted">${summary.thresholdReached
         ? `Hai raggiunto la soglia di pagamento di ${eur(summary.thresholdEur)}.`
         : `Il pagamento parte da ${eur(summary.thresholdEur)}: te ne mancano ${eur(summary.remainingEur)}.`}
-      Pagamenti in attivazione: per accendere i versamenti veri mancano ancora la verifica del documento e l’attivazione dei pagamenti dell’account. I tuoi guadagni restano registrati qui, moneta per moneta.</p>
+      ${summary.payoutActive
+        ? 'Pagamenti attivi: l’account di Mani nel Mondo è attivo e verificato e i versamenti sono accesi. I tuoi guadagni restano registrati qui, moneta per moneta.'
+        : 'Pagamenti in attivazione: per accendere i versamenti veri mancano ancora la verifica del documento e l’attivazione dei pagamenti dell’account. I tuoi guadagni restano registrati qui, moneta per moneta.'}</p>
       ${premioHtml}`;
   }
   box.innerHTML = totals.length
@@ -32094,17 +32863,22 @@ async function renderLive() {
         <div id="live-video-stage" class="live-video-stage"></div>
         <div id="live-stage-overlay" class="live-stage-overlay" aria-hidden="true"></div>
         <div id="live-hearts-layer" class="live-hearts-layer" aria-hidden="true"></div>
-      </div>
-      <div class="live-topbar">
-        <div class="live-topbar-main">
-          <p><span class="live-badge">${mine.streamMode === 'agora' ? t('live.badge') : t('live.badgeSim')}</span></p>
-          <h3>${escapeHtml(mine.title)}</h3>
-          <p class="live-host-meta">${escapeHtml(mine.hostName)} · ${escapeHtml(mine.occupation)} · ${escapeHtml(mine.country)} · ${t('live.startedAt', { time: new Date(mine.startedAt).toLocaleTimeString(uiLang === 'it' ? 'it-IT' : uiLang) })}</p>
+        <!-- Striscia alta e commenti recenti stanno DENTRO il
+             palco (1.7.3): il palco è la zona del video nella
+             colonna della schermata, così quando il pannello
+             comandi si apre sotto, questi elementi restano sul
+             video e non finiscono mai sopra la barra. -->
+        <div class="live-topbar">
+          <div class="live-topbar-main">
+            <p><span class="live-badge">${mine.streamMode === 'agora' ? t('live.badge') : t('live.badgeSim')}</span></p>
+            <h3>${escapeHtml(mine.title)}</h3>
+            <p class="live-host-meta">${escapeHtml(mine.hostName)} · ${escapeHtml(mine.occupation)} · ${escapeHtml(mine.country)} · ${t('live.startedAt', { time: new Date(mine.startedAt).toLocaleTimeString(uiLang === 'it' ? 'it-IT' : uiLang) })}</p>
+          </div>
+          <button type="button" id="live-close" class="live-close-btn" aria-label="Esci dalla diretta">✕</button>
         </div>
-        <button type="button" id="live-close" class="live-close-btn" aria-label="Esci dalla diretta">✕</button>
-      </div>
-      <div class="live-comments-overlay" id="live-comments-overlay" aria-hidden="true">
-        ${comments.slice(-3).map(c => `<p class="live-overlay-comment"><strong>${escapeHtml(c.authorName || 'Collega')}:</strong> ${escapeHtml(c.text)}</p>`).join('')}
+        <div class="live-comments-overlay" id="live-comments-overlay" aria-hidden="true">
+          ${comments.slice(-3).map(c => `<p class="live-overlay-comment"><strong>${escapeHtml(c.authorName || 'Collega')}:</strong> ${escapeHtml(c.text)}</p>`).join('')}
+        </div>
       </div>
       <div class="live-bar">
         <form class="comment-form" id="live-comment-form">
@@ -32127,12 +32901,13 @@ async function renderLive() {
         <span class="muted">Totale reazioni: <span id="live-reaction-total">${liveSocialState.counts.totale || 0}</span> — le vedono il conduttore e tutti gli spettatori: ogni tocco viaggia sul canale della diretta.</span>
       </div>
       <div class="live-filters" id="live-sheet-filters" role="group" aria-label="Filtri video della diretta">
-        <strong>Filtri video:</strong>
         ${isHost ? `
-        ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip" data-live-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
+        <div class="fx-bar" role="group" aria-label="Filtri e maschere: scorri in orizzontale e tocca l’effetto scelto">
+          ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip" data-live-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
+          <span class="fx-bar-sep" aria-hidden="true">Maschere</span>
+          ${FACE_EFFECTS.map(e => `<button type="button" class="chip" data-live-mask="${e.id}" ${isFaceTrackingSupported() || e.id === 'nessuno' ? '' : 'disabled'}>${e.icon} ${escapeHtml(e.name)}</button>`).join('')}
+        </div>
         <p class="muted" id="live-filter-note">${liveFilterState.mode === 'flusso' ? 'Filtro attivo DENTRO il video che gli spettatori ricevono.' : 'Il filtro scelto entra nel video che gli spettatori ricevono (traccia filtrata); se il servizio video non la sostiene, resta sull’anteprima e viene dichiarato.'}</p>
-        <strong>Maschere sul viso:</strong>
-        ${FACE_EFFECTS.map(e => `<button type="button" class="chip" data-live-mask="${e.id}" ${isFaceTrackingSupported() || e.id === 'nessuno' ? '' : 'disabled'}>${e.icon} ${escapeHtml(e.name)}</button>`).join('')}
         <p class="muted" id="live-mask-note">${isFaceTrackingSupported() ? 'La maschera si disegna sul tuo viso DENTRO il video che gli spettatori ricevono.' : 'Tracciamento del viso non disponibile su questo dispositivo: le maschere non si possono applicare, restano i filtri colore.'}</p>
         ` : `<p class="muted">Filtro del conduttore: <strong>${escapeHtml(liveVideoFilter(mine.videoFilterId || 'nessuno').name)}</strong>${mine.videoFilterMode === 'flusso' ? ' — è già dentro il video che stai guardando.' : ''}</p>`}
       </div>
@@ -32292,6 +33067,10 @@ async function renderLive() {
   const liveTapState = { queue: Promise.resolve(), pending: 0 };
   const stageWrap = panel.querySelector('.live-stage-wrap');
   stageWrap?.addEventListener('click', event => {
+    // La striscia alta sta dentro il palco (1.7.3): i suoi
+    // tocchi (chiusura ✕) NON sono tocchi sul video — niente
+    // cuore né reazione per un tocco sui comandi.
+    if (event.target?.closest?.('.live-topbar')) return;
     const layer = panel.querySelector('#live-hearts-layer');
     if (layer) {
       const rect = stageWrap.getBoundingClientRect();
@@ -32697,7 +33476,13 @@ function chatMediaHtml(m) {
   if (m.mediaType === 'foto') return `<img class="chat-media" src="${url}" alt="Foto inviata in questa conversazione" loading="lazy">`;
   // GIF animate (1.4.8): <img> semplice — il browser riproduce
   // l'animazione da solo; nessun player, nessuna conversione.
-  if (m.mediaType === 'gif') return `<img class="chat-media chat-gif" src="${url}" alt="GIF animata inviata in questa conversazione" loading="lazy">`;
+  // L'indirizzo è quello ANIMATO del fornitore (la catena di
+  // mapGiphyItem non contiene mai le versioni *_still). SENZA
+  // loading="lazy" (1.7.2, nota GIF di Gaia: «funzionano ma si
+  // bloccano»): su Safari/iOS un'immagine GIF caricata in modo
+  // pigro dentro la vista che scorre può restare ferma al primo
+  // fotogramma — la GIF in chat si carica subito e si muove.
+  if (m.mediaType === 'gif') return `<img class="chat-media chat-gif" src="${url}" alt="GIF animata inviata in questa conversazione">`;
   if (m.mediaType === 'video') return `<video class="chat-media" src="${url}" controls preload="metadata" playsinline></video>`;
   // Doppia sorgente (1.7.0): prima l'MP3 derivato (si sente
   // ovunque), poi il file ORIGINALE com'è stato caricato — se
@@ -32712,6 +33497,37 @@ function chatMediaHtml(m) {
       : `<audio class="chat-audio" controls preload="metadata"><source src="${url}"><source src="${original}"></audio>`;
   }
   return '';
+}
+
+// Aggiornamento IN LOCO delle spunte (1.7.2 — specifica
+// spunte di Gaia): quando cambiano SOLO le letture (readBy) o
+// gli ascolti (playedBy), le ✓ diventano ✓✓ nella bolla già a
+// schermo, senza ridisegnare il filo. Prima il giro di
+// controllo saltava TUTTO il giro se l'utente aveva il campo
+// di scrittura a fuoco con del testo dentro: le spunte
+// restavano a una finché non si riapriva la chat.
+function refreshThreadTicksInPlace(root, freshMessages, otherId) {
+  for (const m of freshMessages || []) {
+    const anchor = root.querySelector(`[data-msg-react="${String(m.id)}"]`);
+    const bubble = anchor?.closest('.chat-bubble');
+    if (!bubble) continue;
+    const receipt = messageReceiptFor(m, otherId);
+    const ticksEl = bubble.querySelector('.chat-ticks');
+    if (ticksEl) {
+      const want = receipt.read ? '✓✓' : '✓';
+      if (ticksEl.textContent !== want) ticksEl.textContent = want;
+      ticksEl.classList.toggle('read', receipt.read);
+    }
+    if (receipt.played && !bubble.querySelector('.chat-played')) {
+      const line = bubble.querySelector('.chat-meta-line');
+      if (line) {
+        const span = document.createElement('span');
+        span.className = 'chat-played';
+        span.textContent = '🎧 Ascoltato';
+        line.insertBefore(span, ticksEl || null);
+      }
+    }
+  }
 }
 
 async function renderConversationThread(root, me) {
@@ -32777,13 +33593,9 @@ async function renderConversationThread(root, me) {
         <p class="muted" data-chat-status hidden></p>
         <p class="error" data-chat-error role="alert" hidden></p>
         <div class="chat-composer">
-          <div class="chat-media-sheet" data-chat-media-sheet hidden>
-            <button type="button" data-chat-media-photo>📷 Foto o video dalla galleria</button>
-            <button type="button" data-chat-media-gif>🎞️ GIF animate</button>
-            <button type="button" data-chat-media-sticker>🌟 Sticker</button>
-          </div>
           <div class="chat-bar">
-            <button class="chat-bar-btn" type="button" data-chat-attach aria-label="Foto, video, GIF e sticker" title="Foto, video, GIF e sticker" aria-expanded="false">📷</button>
+            <button class="chat-bar-btn" type="button" data-chat-attach aria-label="Foto o video dalla galleria" title="Foto o video">📷</button>
+            <button class="chat-bar-btn" type="button" data-chat-gifsticker aria-label="GIF e sticker" title="GIF e sticker"><span class="chat-gifsticker-icon" aria-hidden="true">🎞️<span class="chat-gifsticker-star">🌟</span></span></button>
             <button class="chat-bar-btn" type="button" data-chat-emoji aria-expanded="false" aria-label="Emoticon" title="Emoticon">😊</button>
             <input class="chat-input" name="text" type="text" maxlength="1000" autocomplete="off" placeholder="Scrivi messaggio…" aria-label="Scrivi un messaggio a ${escapeHtml(otherName)}">
             <button class="chat-bar-btn chat-mic-btn" type="button" data-chat-record aria-label="Registra un vocale" title="Registra un vocale">🎤</button>
@@ -32840,39 +33652,39 @@ async function renderConversationThread(root, me) {
     renderConversationThread(root, me);
   };
   const fileInput = form.querySelector('[data-chat-file]');
-  // UN SOLO simbolo media (1.7.1, punti 10-12): il 📷 nella
-  // barra apre il foglio con le tre strade (Foto o video, GIF,
-  // Sticker); il vecchio pulsante «cinema» 🎞️ separato è
-  // tolto. Il microfono sta DENTRO la barra: con la casella
-  // vuota si vede lui, appena si scrive compare la freccetta
-  // di invio al suo posto — come WhatsApp. Nessuna barra
-  // separata sotto la scrittura.
-  const mediaSheet = form.querySelector('[data-chat-media-sheet]');
+  // BARRA UNICA MEDIA (1.7.2, punto C — direttiva di Gaia,
+  // approvata da Ivan): TUTTI i simboli media stanno DENTRO la
+  // riga di scrittura, nessuno sopra: 📷 foto/video (solo
+  // simbolo, apre subito la galleria), il simbolo unico
+  // GIF+sticker (apre il pannello con GIF animate, Sticker,
+  // «Crea GIF» e «Crea sticker»), 😊 emoji, 🎤 microfono che
+  // diventa ➤ appena c'è testo. Il foglio media separato della
+  // 1.7.1 (tre voci scritte a parole sopra la barra) è sparito:
+  // i pannelli di scelta si aprono al tocco come fogli, ma i
+  // simboli vivono solo nella barra.
   const attachBtn = form.querySelector('[data-chat-attach]');
-  attachBtn.addEventListener('click', () => {
-    showChatError('');
-    mediaSheet.hidden = !mediaSheet.hidden;
-    attachBtn.setAttribute('aria-expanded', String(!mediaSheet.hidden));
+  attachBtn.addEventListener('click', () => { showChatError(''); fileInput.accept = 'image/*,video/*'; fileInput.click(); });
+  const sendGifFromPicker = async item => {
+    const result = await chatService.sendMediaMessage(conv.id, me, { mediaUrl: item.url, mediaType: 'gif', text: '' }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+    if (!result.ok) { showChatError(result.errors.join(' ')); return; }
+    renderConversationThread(root, me);
+  };
+  const sendStickerFromPicker = async sticker => {
+    const payload = sticker.url
+      ? { mediaUrl: sticker.url, mediaType: 'sticker', text: '' }
+      : { mediaType: 'sticker', stickerEmoji: sticker.emoji, text: '' };
+    const result = await chatService.sendMediaMessage(conv.id, me, payload).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+    if (!result.ok) { showChatError(result.errors.join(' ')); return; }
+    renderConversationThread(root, me);
+  };
+  const openMediaPicker = initialTab => openEmojiPicker({
+    mode: 'insert',
+    initialTab,
+    input: form.querySelector('[name="text"]'),
+    onGifPick: sendGifFromPicker,
+    onStickerPick: sendStickerFromPicker
   });
-  const closeMediaSheet = () => { mediaSheet.hidden = true; attachBtn.setAttribute('aria-expanded', 'false'); };
-  form.querySelector('[data-chat-media-photo]').addEventListener('click', () => { closeMediaSheet(); fileInput.accept = 'image/*,video/*'; fileInput.click(); });
-  form.querySelector('[data-chat-media-gif]').addEventListener('click', () => {
-    closeMediaSheet();
-    openEmojiPicker({
-      mode: 'insert',
-      initialTab: 'gif',
-      input: form.querySelector('[name="text"]'),
-      onGifPick: async item => {
-        const result = await chatService.sendMediaMessage(conv.id, me, { mediaUrl: item.url, mediaType: 'gif', text: '' }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
-        if (!result.ok) { showChatError(result.errors.join(' ')); return; }
-        renderConversationThread(root, me);
-      }
-    });
-  });
-  form.querySelector('[data-chat-media-sticker]').addEventListener('click', () => {
-    closeMediaSheet();
-    openChatStickerPicker(root, me, conv, showChatError);
-  });
+  form.querySelector('[data-chat-gifsticker]').addEventListener('click', () => { showChatError(''); openMediaPicker('gif'); });
   // Microfono ⇄ freccetta (punto 10/11): si scambiano in base
   // al contenuto della casella, a ogni battuta e dopo gli
   // inserimenti da pannello emoji.
@@ -32912,23 +33724,7 @@ async function renderConversationThread(root, me) {
   // 'gif': nella bolla si vede animata, come le GIF di galleria).
   form.querySelector('[data-chat-emoji-all]')?.addEventListener('click', () => {
     emojiPanel.hidden = true;
-    openEmojiPicker({
-      mode: 'insert',
-      input: form.querySelector('[name="text"]'),
-      onGifPick: async item => {
-        const result = await chatService.sendMediaMessage(conv.id, me, { mediaUrl: item.url, mediaType: 'gif', text: '' }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
-        if (!result.ok) { showChatError(result.errors.join(' ')); return; }
-        renderConversationThread(root, me);
-      },
-      onStickerPick: async sticker => {
-        const payload = sticker.url
-          ? { mediaUrl: sticker.url, mediaType: 'sticker', text: '' }
-          : { mediaType: 'sticker', stickerEmoji: sticker.emoji, text: '' };
-        const result = await chatService.sendMediaMessage(conv.id, me, payload).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
-        if (!result.ok) { showChatError(result.errors.join(' ')); return; }
-        renderConversationThread(root, me);
-      }
-    });
+    openMediaPicker('emoji');
   });
   // Reazioni ai messaggi (1.5.5): il pulsante 😊 sulla bolla
   // apre il selettore in modalità reazione; i chip ri-toccano
@@ -33066,17 +33862,30 @@ async function renderConversationThread(root, me) {
     (list || []).map(m => [m.id, (m.readBy || []).length, (m.playedBy || []).length]),
     (reactions || []).map(r => [r.messageId, r.userId, r.kind])
   ]);
-  const initialSignature = threadSignature(messages, chatReactions);
+  let initialSignature = threadSignature(messages, chatReactions);
   messagesUi.timer = setInterval(async () => {
     if (currentView !== 'messages' || !messagesUi.openId) { stopMessagesPolling(); return; }
     if (chatAudio.recorder) return; // registrazione in corso: non ridisegnare
-    const input = root.querySelector('#chat-form [name="text"]');
-    if (input && document.activeElement === input && input.value) return; // non disturbare chi sta scrivendo
     const [fresh, freshReactions] = await Promise.all([
       chatService.listMessages(conv.id).catch(() => null),
       chatService.listMessageReactions(conv.id).catch(() => null)
     ]);
-    if (fresh && threadSignature(fresh, freshReactions || []) !== initialSignature) renderConversationThread(root, me);
+    if (!fresh) return;
+    const freshSignature = threadSignature(fresh, freshReactions || []);
+    if (freshSignature === initialSignature) return;
+    // Cambiano SOLO letture/ascolti (stessi messaggi, stesse
+    // reazioni)? Aggiorna le spunte IN LOCO — anche mentre
+    // l'utente sta scrivendo: niente ridisegno, niente salti.
+    const sameShape = JSON.stringify(fresh.map(m => m.id)) === JSON.stringify(messages.map(m => m.id))
+      && JSON.stringify((freshReactions || []).map(r => [r.messageId, r.userId, r.kind])) === JSON.stringify(chatReactions.map(r => [r.messageId, r.userId, r.kind]));
+    if (sameShape) {
+      refreshThreadTicksInPlace(root, fresh, otherId);
+      initialSignature = freshSignature;
+      return;
+    }
+    const input = root.querySelector('#chat-form [name="text"]');
+    if (input && document.activeElement === input && input.value) return; // non disturbare chi sta scrivendo
+    renderConversationThread(root, me);
   }, 5000);
 }
 
@@ -33098,6 +33907,11 @@ async function renderAssistant() {
     assistantUi.status = await assistantService.status().catch(() => ({ available: false }));
   }
   const available = Boolean(assistantUi.status?.available);
+  // Bozza preservata tra i ridisegni (1.7.2): la schermata si
+  // ridisegna a ogni scambio; il testo che l'utente sta
+  // scrivendo mentre arriva la risposta NON deve sparire.
+  const draft = root.querySelector('[data-assistant-form] [name="text"]')?.value || '';
+  const busy = assistantUi.sending;
   root.innerHTML = `
     <div class="card">
       <p class="muted">Ciao! Sono l’assistente di <strong>Mani nel Mondo</strong>. Posso spiegarti come si usa l’app, aiutarti a scrivere un post o una descrizione di lavoro e tradurre testi brevi. ${available ? '' : `<strong>${escapeHtml(ASSISTANT_UNAVAILABLE_TEXT)}</strong>: il servizio si sta accendendo, riprova più avanti.`}</p>
@@ -33107,8 +33921,8 @@ async function renderAssistant() {
           : '<p class="muted">Esempi: «Come pubblico un video?», «Aiutami a scrivere un post sul mio lavoro», «Traduci “cerco lavoro come saldatore” in francese».</p>'}
       </div>
       <form class="assistant-form" data-assistant-form>
-        <input name="text" type="text" maxlength="1000" autocomplete="off" placeholder="Scrivi all’assistente…" aria-label="Scrivi all’assistente" ${available ? '' : 'disabled'}>
-        <button class="chat-bar-btn chat-send-btn" type="submit" aria-label="Invia all’assistente" ${available ? '' : 'disabled'}>➤</button>
+        <input name="text" type="text" maxlength="1000" autocomplete="off" placeholder="${busy ? 'Attendi la risposta…' : 'Scrivi all’assistente…'}" aria-label="Scrivi all’assistente" value="${escapeHtml(draft)}" ${available && !busy ? '' : 'disabled'}>
+        <button class="chat-bar-btn chat-send-btn" type="submit" aria-label="Invia all’assistente" ${available && !busy ? '' : 'disabled'}>➤</button>
       </form>
       <p class="error" data-assistant-error role="alert" hidden></p>
     </div>`;
@@ -33126,20 +33940,38 @@ async function renderAssistant() {
     assistantUi.sending = true;
     if (errorEl) { errorEl.hidden = true; errorEl.textContent = ''; }
     assistantUi.messages.push({ role: 'user', text });
-    input.value = '';
+    if (input) input.value = '';
     renderAssistant();
-    const history = assistantUi.messages.slice(0, -1).map(m => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text }));
-    const result = await assistantService.ask({ userId: me?.id || '', message: text, history }).catch(() => ({ ok: false, available: false, errors: [] }));
-    assistantUi.sending = false;
+    // Cronologia: i turni PRIMA di questo messaggio, con i
+    // ruoli come sono (user/model); gli avvisi locali (ruolo
+    // «note») NON sono parole dell'assistente e il servizio li
+    // esclude e normalizza l'alternanza (src/assistant.js).
+    const history = assistantUi.messages.slice(0, -1).map(m => ({ role: m.role, text: m.text }));
+    let result;
+    try {
+      result = await assistantService.ask({ userId: me?.id || '', message: text, history });
+    } catch {
+      result = { ok: false, available: false, errors: [] };
+    } finally {
+      // Lo stato «occupato» si sblocca SEMPRE (1.7.2): un
+      // errore nel giro non deve lasciare la schermata morta.
+      assistantUi.sending = false;
+    }
     if (result.ok) {
       assistantUi.messages.push({ role: 'model', text: result.reply });
     } else if (result.available === false) {
-      // Il servizio si è spento dopo il controllo iniziale:
-      // degrado dichiarato, la schermata torna «in arrivo».
-      assistantUi.status = { available: false };
-      assistantUi.messages.push({ role: 'model', text: `${ASSISTANT_UNAVAILABLE_TEXT}: il servizio non risponde in questo momento, riprova più avanti.` });
+      // Degrado MOMENTANEO (1.7.2 — correzione del blocco dopo
+      // due messaggi): un singolo fallimento a monte NON
+      // spegne più l'assistente per sempre. Prima la schermata
+      // fissava «non disponibile» e disattivava il campo senza
+      // più ricontrollare: da lì il blocco definitivo di Gaia.
+      // Ora: avviso come NOTA (fuori dalla cronologia) e stato
+      // da riverificare al prossimo disegno — se il servizio
+      // risponde, si riparte subito.
+      assistantUi.status = null;
+      assistantUi.messages.push({ role: 'note', text: 'Il servizio non ha risposto a questo messaggio: controlla la connessione e riprova, la conversazione resta qui.' });
     } else if (result.errors?.length) {
-      assistantUi.messages.push({ role: 'model', text: result.errors[0] });
+      assistantUi.messages.push({ role: 'note', text: result.errors[0] });
     }
     renderAssistant();
   });
@@ -33541,7 +34373,10 @@ function attachCallGridHandlers(provider) {
   callUi.providerUnsubs.push(provider.on('user-published', ({ user, mediaType }) => {
     if (callUi.mode !== 'gruppo' || mediaType !== 'video' || !user) return;
     const cell = ensureGridCell(user.uid);
-    if (cell && user.videoTrack) { try { user.videoTrack.play(cell); } catch { /* cella non pronta */ } }
+    // Fit «contain» esplicito (1.7.3): senza opzioni il player
+    // usa il ritaglio predefinito e il volto si ingigantisce
+    // anche nelle celle della griglia di gruppo.
+    if (cell && user.videoTrack) { try { user.videoTrack.play(cell, { fit: 'contain' }); } catch { /* cella non pronta */ } }
   }));
   callUi.providerUnsubs.push(provider.on('user-left', ({ user }) => {
     if (callUi.mode !== 'gruppo' || !user) return;
@@ -33605,7 +34440,7 @@ function syncGridFromSession(call) {
   for (const user of session.remoteUsers || []) {
     if (!user) continue;
     const cell = ensureGridCell(user.uid);
-    if (cell && user.videoTrack) { try { user.videoTrack.play(cell); } catch { /* già in riproduzione */ } }
+    if (cell && user.videoTrack) { try { user.videoTrack.play(cell, { fit: 'contain' }); } catch { /* già in riproduzione */ } }
   }
   // Riaggancio audio (1.4.9): se la sottoscrizione audio di un
   // partecipante era fallita all'ingresso (l'evento Agora non si
@@ -33740,9 +34575,12 @@ function renderCallFilters() {
   if (!box) return;
   const trackingOk = isFaceTrackingSupported();
   box.innerHTML = `
-    ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip${callFilterState.id === f.id ? ' selected' : ''}" data-call-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
-    <span class="filters-label">Maschere sul viso ${trackingOk ? '' : '(tracciamento del viso non disponibile su questo dispositivo)'}</span>
-    ${FACE_EFFECTS.map(e => `<button type="button" class="chip${callMaskState.id === e.id ? ' selected' : ''}" data-call-mask="${e.id}" ${trackingOk || e.id === 'nessuno' ? '' : 'disabled'}>${e.icon} ${escapeHtml(e.name)}</button>`).join('')}`;
+    <div class="fx-bar" role="group" aria-label="Filtri e maschere: scorri in orizzontale e tocca l’effetto scelto">
+      ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip${callFilterState.id === f.id ? ' selected' : ''}" data-call-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
+      <span class="fx-bar-sep" aria-hidden="true">Maschere</span>
+      ${FACE_EFFECTS.map(e => `<button type="button" class="chip${callMaskState.id === e.id ? ' selected' : ''}" data-call-mask="${e.id}" ${trackingOk || e.id === 'nessuno' ? '' : 'disabled'}>${e.icon} ${escapeHtml(e.name)}</button>`).join('')}
+    </div>
+    ${trackingOk ? '' : '<p class="call-filters-note">Tracciamento del viso non disponibile su questo dispositivo: restano i filtri colore.</p>'}`;
   box.querySelectorAll('[data-call-filter]').forEach(btn => btn.addEventListener('click', () => applyCallFilter(btn.dataset.callFilter)));
   box.querySelectorAll('[data-call-mask]').forEach(btn => btn.addEventListener('click', () => applyCallMask(btn.dataset.callMask)));
 }

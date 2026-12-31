@@ -3,7 +3,7 @@ import { MOMENT_SEARCH_FIELDS, PROFILE_SEARCH_FIELDS, accountInviteVisible, addC
 import { MUSIC_TRACKS, attachMusicToVideo, musicCredits, musicTrackById, musicTracksByGroup } from './music.js';
 import { callPushData, initPushListeners, pushTokensOf, registerPushToken, sendPushViaServer } from './push.js';
 import { applyTheme, initialTheme, saveTheme } from './theme.js';
-import { ACCOUNT_STORAGE_KEY, createAccountService, validateRegistration } from './account.js';
+import { ACCOUNT_STORAGE_KEY, createAccountService, profileRoleLabel, validateRegistration } from './account.js';
 import { createDataStore } from './store.js';
 import { createSocialService, summarizeEmojiReactions, summarizeReactions, summarizeStoryLikes } from './social.js';
 import { ALL_EMOJIS, EMOJI_CATEGORIES, loadEmojiRecents, pushEmojiRecent, searchEmojis } from './emoji.js';
@@ -25,9 +25,11 @@ import { ARCADE_DANGERS, aimStop, aimTick, arcadeMoveBasket, arcadeSecondsLeft, 
 import { AI_SERVER_BASE, AI_VIDEO_KINDS, AI_VIDEO_LEVELS, aiLevelById, aiPrice, createAiVideoService } from './ai-video.js';
 import { chatOtherParticipant, chatTotalUnread, chatUnreadFor, createChatService, summarizeMessageReactions, messageDayTimeLabel, messageReceiptFor } from './chat.js';
 import { BASE_STICKER_PACK, createStickerService, computeStickerCrop } from './stickers.js';
+import { encodeGif, quantizeRgbaToIndices, PERSONAL_GIF_WIDTH, PERSONAL_GIF_FRAMES, PERSONAL_GIF_DELAY_CS } from './gif-crea.js';
 import {
   tilesForView, projectToScreen, panTileView, zoomTileView,
-  clampZoom, MAP_DEFAULT_ZOOM, MAP_LAYERS
+  clampZoom, MAP_DEFAULT_ZOOM, MAP_LAYERS,
+  createTileLoadWatch, retryTileUrl, SATELLITE_FALLBACK_NOTICE
 } from './mappa-tiles.js';
 import { createAssistantService, ASSISTANT_UNAVAILABLE_TEXT } from './assistant.js';
 import { createCalendarService, calendarMonthGrid, calendarDayKey, eventsOnDay, dueCalendarReminders, CALENDAR_EVENT_KINDS, calendarEventKind } from './calendario.js';
@@ -285,7 +287,7 @@ function updateBackendUi() {
     const writeText = !lastWriteOutcome
       ? 'nessuna scrittura ancora in questa sessione'
       : `${lastWriteOutcome.label}: ${lastWriteOutcome.ok ? 'riuscita ✓' : `FALLITA ✗ ${lastWriteOutcome.detail}`} (${lastWriteOutcome.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })})`;
-    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.1 (cache v37) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
+    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.3 (cache v39) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
   }
   const badge = document.querySelector('#mode-badge');
   if (badge) {
@@ -1245,6 +1247,20 @@ async function renderGifPickerGrid(term = '') {
   const noteEl = picker.querySelector('[data-gif-note]');
   const gridEl = picker.querySelector('[data-gif-grid]');
   if (!gridEl) return;
+  // Le MIE GIF personali (1.7.2, punto C): create da me con
+  // «Crea GIF», salvate accanto agli sticker personali. Si
+  // vedono e si mandano anche se il servizio GIF esterno non
+  // è collegato: sono file miei, non del fornitore. Il tocco
+  // usa lo stesso aggancio delle GIF del fornitore
+  // (data-gif-item + data-gif-url): parte come GIF animata.
+  const mineEl = picker.querySelector('[data-gif-mine]');
+  if (mineEl) {
+    const mine = await stickerService.listMyGifs(currentAccountId()).catch(() => []);
+    if (emojiPickerCtx == null) return;
+    mineEl.innerHTML = mine.length
+      ? mine.map(g => `<button type="button" class="gif-cell" data-gif-item="mia-${escapeHtml(g.id)}" data-gif-url="${escapeHtml(g.remoteUrl)}" data-gif-title="La mia GIF"><img src="${escapeHtml(g.remoteUrl)}" alt="Una mia GIF personale"></button>`).join('')
+      : '<p class="muted emoji-empty">Non hai ancora GIF tue: creane una da un video o una foto col pulsante qui sotto.</p>';
+  }
   if (!isGifConfigured(GIF_CONFIG)) {
     // Senza chiave: la scheda lo dice e NON parte nessuna
     // chiamata (il servizio stesso rifiuta senza chiave).
@@ -1413,6 +1429,8 @@ function initEmojiPicker() {
     }
     const stickerCreateBtn = event.target.closest('[data-sticker-create]');
     if (stickerCreateBtn) { openStickerEditor(); }
+    const gifCreateBtn = event.target.closest('[data-gif-create]');
+    if (gifCreateBtn) { closeEmojiPicker(); openGifEditor(); }
   });
   picker.querySelector('[data-picker-search]')?.addEventListener('input', () => renderEmojiPickerGrid());
   picker.querySelector('[data-gif-search]')?.addEventListener('input', event => {
@@ -1446,7 +1464,10 @@ function drawStickerCanvas() {
 
 function openStickerEditor() {
   const editor = document.querySelector('#sticker-editor');
-  if (!editor) return;
+  // Mai silenzio (1.7.2, punto A): se l'editor non c'è nel DOM
+  // (versione vecchia in cache, pagina parziale), l'app lo
+  // DICHIARA invece di non fare niente al tocco.
+  if (!editor) { toast('Editor degli sticker non disponibile in questa versione: ricarica l’app e riprova.'); return; }
   wireStickerEditor();
   editor.hidden = false;
 }
@@ -1460,13 +1481,17 @@ function wireStickerEditor() {
   if (stickerEditorState.wired) return;
   const editor = document.querySelector('#sticker-editor');
   if (!editor) return;
-  stickerEditorState.wired = true;
   const fileInput = editor.querySelector('[data-sticker-file]');
+  // Scelta foto (1.7.2, punto A): NESSUN click() programmatico —
+  // l'input sta dentro l'etichetta «Scegli una foto» e il tocco
+  // cade diretto su di lui (vedi index.html). Se l'input manca,
+  // si dichiara, non si tace.
+  if (!fileInput) { toast('Scelta della foto non disponibile in questa versione: ricarica l’app e riprova.'); return; }
+  stickerEditorState.wired = true;
   const cropBox = editor.querySelector('[data-sticker-crop-box]');
   const errorEl = editor.querySelector('[data-sticker-error]');
   const showError = message => { if (errorEl) { errorEl.textContent = message || ''; errorEl.hidden = !message; } };
   editor.querySelectorAll('[data-sticker-editor-close]').forEach(btn => btn.addEventListener('click', closeStickerEditor));
-  editor.querySelector('[data-sticker-pick]')?.addEventListener('click', () => fileInput?.click());
   fileInput?.addEventListener('change', () => {
     const file = fileInput.files && fileInput.files[0];
     fileInput.value = '';
@@ -1533,6 +1558,163 @@ function wireStickerEditor() {
     closeStickerEditor();
     toast('Sticker salvato: lo trovi tra «I tuoi sticker» nel selettore della chat.');
     if (emojiPickerCtx) renderStickerPickerGrid();
+  });
+}
+
+// ---------------------------------------------------------------
+// EDITOR «CREA GIF» (1.7.2, punto C): file scelto (video breve
+// o foto) → fotogrammi su canvas → file GIF89a vero costruito
+// da src/gif-crea.js → caricamento sullo spazio esterno →
+// documento kind:'gif' nella collezione «stickers» (stesso
+// servizio degli sticker personali). Da un video: fino a
+// PERSONAL_GIF_FRAMES fotogrammi campionati su tutta la durata
+// (max ~6 secondi) → GIF animata. Da una foto: un fotogramma →
+// GIF ferma, dichiarato nella schermata. Ogni errore è visibile
+// nella riga errore dell'editor: mai un tocco muto.
+// ---------------------------------------------------------------
+const gifEditorState = { file: null, kind: '', url: '', wired: false, busy: false };
+
+function openGifEditor() {
+  const editor = document.querySelector('#gif-editor');
+  if (!editor) { toast('Editor delle GIF non disponibile in questa versione: ricarica l’app e riprova.'); return; }
+  wireGifEditor();
+  editor.hidden = false;
+}
+
+function closeGifEditor() {
+  const editor = document.querySelector('#gif-editor');
+  if (editor) editor.hidden = true;
+  if (gifEditorState.url) { try { URL.revokeObjectURL(gifEditorState.url); } catch { /* già revocato */ } }
+  gifEditorState.file = null;
+  gifEditorState.kind = '';
+  gifEditorState.url = '';
+}
+
+function loadGifSourceImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('foto illeggibile'));
+    img.src = url;
+  });
+}
+
+function seekVideoTo(video, time) {
+  return new Promise((resolve, reject) => {
+    const onSeeked = () => { cleanup(); resolve(); };
+    const onError = () => { cleanup(); reject(new Error('video illeggibile')); };
+    const cleanup = () => { video.removeEventListener('seeked', onSeeked); video.removeEventListener('error', onError); };
+    video.addEventListener('seeked', onSeeked);
+    video.addEventListener('error', onError);
+    try { video.currentTime = time; } catch { cleanup(); reject(new Error('video illeggibile')); }
+  });
+}
+
+// Fotogrammi RGBA del file scelto, già alla larghezza della
+// GIF personale. Foto: 1 fotogramma. Video: campionamento
+// uniforme sulla durata (massimo ~6 secondi di video).
+async function captureGifFrames(state) {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('canvas non disponibile');
+  if (state.kind === 'image') {
+    const img = await loadGifSourceImage(state.url);
+    const scale = Math.min(1, PERSONAL_GIF_WIDTH / Math.max(1, img.naturalWidth || img.width));
+    canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+    canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { width: canvas.width, height: canvas.height, frames: [quantizeRgbaToIndices(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)], delayCs: PERSONAL_GIF_DELAY_CS };
+  }
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.src = state.url;
+  await new Promise((resolve, reject) => {
+    video.onloadedmetadata = () => resolve();
+    video.onerror = () => reject(new Error('video illeggibile'));
+  });
+  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+  if (!duration || !video.videoWidth || !video.videoHeight) throw new Error('video illeggibile');
+  const span = Math.min(duration, 6);
+  const scale = Math.min(1, PERSONAL_GIF_WIDTH / video.videoWidth);
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const frames = [];
+  for (let i = 0; i < PERSONAL_GIF_FRAMES; i++) {
+    const t = Math.min(duration - 0.05, (i + 0.5) * span / PERSONAL_GIF_FRAMES);
+    await seekVideoTo(video, Math.max(0, t));
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    frames.push(quantizeRgbaToIndices(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height));
+  }
+  const delayCs = Math.max(5, Math.round(span * 100 / PERSONAL_GIF_FRAMES));
+  return { width: canvas.width, height: canvas.height, frames, delayCs };
+}
+
+function wireGifEditor() {
+  if (gifEditorState.wired) return;
+  const editor = document.querySelector('#gif-editor');
+  if (!editor) return;
+  const fileInput = editor.querySelector('[data-gif-file]');
+  if (!fileInput) { toast('Scelta del file non disponibile in questa versione: ricarica l’app e riprova.'); return; }
+  gifEditorState.wired = true;
+  const previewBox = editor.querySelector('[data-gif-preview-box]');
+  const previewImg = editor.querySelector('[data-gif-preview-img]');
+  const previewVideo = editor.querySelector('[data-gif-preview-video]');
+  const previewNote = editor.querySelector('[data-gif-preview-note]');
+  const errorEl = editor.querySelector('[data-gif-error]');
+  const showError = message => { if (errorEl) { errorEl.textContent = message || ''; errorEl.hidden = !message; } };
+  editor.querySelectorAll('[data-gif-editor-close]').forEach(btn => btn.addEventListener('click', closeGifEditor));
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    const kind = String(file.type || '').startsWith('video/') ? 'video' : String(file.type || '').startsWith('image/') ? 'image' : '';
+    if (!kind) { showError('Questo file non va bene: scegli un video breve o una foto.'); return; }
+    showError('');
+    if (gifEditorState.url) { try { URL.revokeObjectURL(gifEditorState.url); } catch { /* già revocato */ } }
+    gifEditorState.file = file;
+    gifEditorState.kind = kind;
+    gifEditorState.url = URL.createObjectURL(file);
+    if (previewImg) { previewImg.hidden = kind !== 'image'; if (kind === 'image') previewImg.src = gifEditorState.url; }
+    if (previewVideo) { previewVideo.hidden = kind !== 'video'; if (kind === 'video') previewVideo.src = gifEditorState.url; else previewVideo.removeAttribute('src'); }
+    if (previewNote) previewNote.textContent = kind === 'video'
+      ? 'Da questo video nasce una GIF animata vera (fotogrammi campionati, massimo ~6 secondi).'
+      : 'Da questa foto nasce una GIF ferma (un solo fotogramma).';
+    if (previewBox) previewBox.hidden = false;
+  });
+  editor.querySelector('[data-gif-save]')?.addEventListener('click', async () => {
+    if (gifEditorState.busy) return;
+    const me = accountService.currentUser();
+    if (!me) { showError('Devi essere dentro il tuo account per salvare una GIF.'); return; }
+    if (!gifEditorState.file) { showError('Scegli prima un video o una foto.'); return; }
+    if (!mediaStorageAdapter || typeof mediaStorageAdapter.upload !== 'function') {
+      showError('Lo spazio per foto e video non è configurato: la GIF non si può salvare da qui.');
+      return;
+    }
+    gifEditorState.busy = true;
+    showError('');
+    try {
+      const captured = await captureGifFrames(gifEditorState);
+      const bytes = encodeGif(captured);
+      const file = new File([bytes], `gif-personale-${Date.now()}.gif`, { type: 'image/gif' });
+      const uploaded = await mediaStorageAdapter.upload(file, { folder: 'mani-nel-mondo/gif' }).catch(() => null);
+      if (!uploaded || !uploaded.ok) {
+        showError((uploaded && uploaded.errors && uploaded.errors.join(' ')) || 'Caricamento non riuscito: controlla la connessione e riprova.');
+        return;
+      }
+      const created = await stickerService.createPersonalGif(
+        { id: me.id, name: me.name || '' },
+        { remoteUrl: uploaded.remoteUrl, remoteId: uploaded.remoteId || '' }
+      ).catch(() => ({ ok: false, errors: ['Salvataggio non riuscito.'] }));
+      if (!created.ok) { showError((created.errors || []).join(' ')); return; }
+      closeGifEditor();
+      toast('GIF salvata: la trovi tra «Le tue GIF» nel pannello GIF e sticker della chat.');
+    } catch {
+      showError('Non sono riuscito a creare la GIF da questo file: prova con un video più breve o con un’altra foto.');
+    } finally {
+      gifEditorState.busy = false;
+    }
   });
 }
 
@@ -2592,19 +2774,83 @@ function tileMapLayer(view) {
   return MAP_LAYERS.find(l => l.id === view.layer) || MAP_LAYERS[0];
 }
 
-function paintTileMap(stageEl, view, markers, selectedKey) {
+// Stato del caricamento tile (1.7.2 — mappa nera su iPhone):
+// se il satellite è fallito una volta in questa sessione, le
+// mappe partono sulle Strade finché l'utente non ritocca
+// «Satellite» (i pulsanti di livello azzerano la bandierina:
+// è un nuovo tentativo voluto, non un giro a vuoto).
+let satelliteTilesFailed = false;
+let activeTileWatch = null;
+
+function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
   if (!stageEl) return;
+  if (view.layer === 'satellite' && satelliteTilesFailed) view.layer = 'strade';
   const w = stageEl.clientWidth || 360;
   const h = stageEl.clientHeight || 300;
   const tiles = tilesForView(view, w, h, view.layer);
+  const markersHtml = markers.map(m => {
+    if (typeof m.lng !== 'number' || typeof m.lat !== 'number') return '';
+    const p = projectToScreen(m.lng, m.lat, view, w, h);
+    // projectToScreen restituisce { left, top } (contratto
+    // provato in test/mappa-tiles.test.js). La 1.7.1 leggeva
+    // p.x/p.y — sempre undefined: il filtro fuori-schermo non
+    // scattava mai e i segnaposto uscivano con
+    // «left:undefinedpx», cioè NON ancorati alle coordinate.
+    // Corretto qui (1.7.2).
+    if (p.left < -40 || p.top < -40 || p.left > w + 40 || p.top > h + 40) return '';
+    return `<button type="button" class="map-pin${m.key === selectedKey ? ' selected' : ''}" data-marker-key="${escapeHtml(m.key)}" style="left:${p.left}px;top:${p.top}px" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">📍${m.count > 1 ? `<span class="map-pin-count">${m.count}</span>` : ''}</button>`;
+  }).join('');
+  // Concorrenza (1.7.2): se l'insieme di tile è identico
+  // all'ultimo disegno (ricerca, selezione, ridisegni senza
+  // spostamento), le immagini RESTANO quelle già caricate o in
+  // caricamento e si aggiornano solo i segnaposto: niente più
+  // raffica di richieste ripartite da zero a ogni ridisegno,
+  // che su Safari iOS si annullavano a vicenda (mappa nera).
+  const signature = `${view.layer}|${tiles.map(t => `${t.url}@${t.left},${t.top}`).join('|')}`;
+  if (stageEl.dataset.tileSignature === signature) {
+    stageEl.querySelectorAll('.map-pin').forEach(el => el.remove());
+    stageEl.insertAdjacentHTML('beforeend', markersHtml);
+    return;
+  }
+  stageEl.dataset.tileSignature = signature;
+  // NIENTE loading="lazy" sulle tile (1.7.2): su Safari iOS le
+  // immagini pigre posizionate nel palco restavano ferme e la
+  // mappa si vedeva nera — stesso difetto delle GIF in chat.
+  // Gli indirizzi sono https come la pagina: nessun blocco
+  // misto; ogni tile ha gestione errore con UN secondo
+  // tentativo, e l'osservatore dichiara il fallimento totale.
   stageEl.innerHTML = `
-    ${tiles.map(tile => `<img class="map-tile" src="${tile.url}" alt="" style="left:${tile.left}px;top:${tile.top}px" loading="lazy" draggable="false">`).join('')}
-    ${markers.map(m => {
-      if (typeof m.lng !== 'number' || typeof m.lat !== 'number') return '';
-      const p = projectToScreen(m.lng, m.lat, view, w, h);
-      if (p.x < -40 || p.y < -40 || p.x > w + 40 || p.y > h + 40) return '';
-      return `<button type="button" class="map-pin${m.key === selectedKey ? ' selected' : ''}" data-marker-key="${escapeHtml(m.key)}" style="left:${p.x}px;top:${p.y}px" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">📍${m.count > 1 ? `<span class="map-pin-count">${m.count}</span>` : ''}</button>`;
-    }).join('')}`;
+    ${tiles.map(tile => `<img class="map-tile" src="${tile.url}" alt="" style="left:${tile.left}px;top:${tile.top}px" decoding="async" draggable="false">`).join('')}
+    ${markersHtml}`;
+  if (activeTileWatch) activeTileWatch.cancel();
+  const layerAtPaint = view.layer;
+  const watch = createTileLoadWatch({
+    expected: tiles.length,
+    onSettled: ({ ok }) => {
+      if (activeTileWatch === watch) activeTileWatch = null;
+      if (ok || layerAtPaint !== 'satellite' || satelliteTilesFailed) return;
+      // RIPEGO DICHIARATO: satellite non caricato → Strade da
+      // sole + avviso visibile, mai più schermo nero in
+      // silenzio (prova reale di Gaia, iPhone, web 1.7.1).
+      satelliteTilesFailed = true;
+      if (typeof esploraTileView === 'object' && esploraTileView) esploraTileView.layer = 'strade';
+      if (typeof mappaTileView === 'object' && mappaTileView) mappaTileView.layer = 'strade';
+      if (typeof options.onSatelliteFallback === 'function') options.onSatelliteFallback();
+      else toast(SATELLITE_FALLBACK_NOTICE);
+    }
+  });
+  activeTileWatch = watch;
+  stageEl.querySelectorAll('img.map-tile').forEach(img => {
+    img.addEventListener('load', () => watch.tileLoaded());
+    img.addEventListener('error', () => {
+      if (!img.dataset.tileRetried) {
+        img.dataset.tileRetried = '1';
+        img.src = retryTileUrl(img.getAttribute('src') || '');
+      } else {
+        watch.tileFailed();
+      }
+    });
+  });
 }
 
 function wireTileMapGestures(stageEl, view, repaint) {
@@ -2682,6 +2928,7 @@ async function renderEsploraMappa() {
     </label>
     <div id="esplora-mappa-bar"></div>
     <div class="tile-map-stage mini" id="esplora-mappa-stage" role="img" aria-label="Mappa satellitare con i segnaposto dei lavoratori"></div>
+    <p class="map-fallback-note" data-map-fallback-note role="alert" hidden></p>
     <p class="muted novita-world-note" id="esplora-mappa-note"></p>
     <button type="button" class="map-expand-btn" data-mappa-open>⛶ Apri la mappa a schermo intero</button>
     <div id="esplora-mappa-detail"></div>
@@ -2703,9 +2950,15 @@ async function renderEsploraMappa() {
     if (esploraMappaSelectedKey && !markers.some(m => m.key === esploraMappaSelectedKey)) esploraMappaSelectedKey = null;
     if (barEl) {
       barEl.innerHTML = tileMapBarHtml(esploraTileView);
-      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { esploraTileView.layer = btn.dataset.mapLayer; draw(); }));
+      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { if (btn.dataset.mapLayer === 'satellite') satelliteTilesFailed = false; esploraTileView.layer = btn.dataset.mapLayer; draw(); }));
     }
-    paintTileMap(stageEl, esploraTileView, markers, esploraMappaSelectedKey);
+    paintTileMap(stageEl, esploraTileView, markers, esploraMappaSelectedKey, {
+      onSatelliteFallback: () => {
+        draw();
+        const note = root.querySelector('[data-map-fallback-note]');
+        if (note) { note.textContent = SATELLITE_FALLBACK_NOTICE; note.hidden = false; }
+      }
+    });
     stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
       pinEl.addEventListener('click', () => {
         esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, pinEl.dataset.markerKey);
@@ -2764,6 +3017,7 @@ async function renderMappaFull() {
     </div>
     <div id="mappa-full-bar"></div>
     <div class="tile-map-stage full" id="mappa-full-stage" role="img" aria-label="Mappa satellitare grande con i segnaposto dei lavoratori"></div>
+    <p class="map-fallback-note" data-map-fallback-note role="alert" hidden></p>
     <div class="tile-map-zoom">
       <button type="button" data-mappa-zoom="in" aria-label="Avvicina">+</button>
       <button type="button" data-mappa-zoom="out" aria-label="Allontana">−</button>
@@ -2786,9 +3040,15 @@ async function renderMappaFull() {
     if (esploraMappaSelectedKey && !markers.some(m => m.key === esploraMappaSelectedKey)) esploraMappaSelectedKey = null;
     if (barEl) {
       barEl.innerHTML = tileMapBarHtml(mappaTileView);
-      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { mappaTileView.layer = btn.dataset.mapLayer; draw(); }));
+      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { if (btn.dataset.mapLayer === 'satellite') satelliteTilesFailed = false; mappaTileView.layer = btn.dataset.mapLayer; draw(); }));
     }
-    paintTileMap(stageEl, mappaTileView, markers, esploraMappaSelectedKey);
+    paintTileMap(stageEl, mappaTileView, markers, esploraMappaSelectedKey, {
+      onSatelliteFallback: () => {
+        draw();
+        const note = root.querySelector('[data-map-fallback-note]');
+        if (note) { note.textContent = SATELLITE_FALLBACK_NOTICE; note.hidden = false; }
+      }
+    });
     stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
       pinEl.addEventListener('click', () => {
         esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, pinEl.dataset.markerKey);
@@ -2848,6 +3108,16 @@ async function renderProfileHeader() {
   const user = accountService.currentUser();
   const name = currentDisplayName();
   nameEl.textContent = name;
+  // Distintivo di ruolo (1.7.2, decisione di Ivan del 2026-12-31):
+  // «Cofondatrice» sotto il nome, SOLO sul profilo di Gaia Salemi
+  // (riconosciuta dall'email di registrazione, vedi account.js);
+  // per chiunque altro la riga resta nascosta.
+  const roleEl = $('#profile-display-role');
+  if (roleEl) {
+    const roleLabel = profileRoleLabel(user);
+    roleEl.textContent = roleLabel;
+    roleEl.hidden = !roleLabel;
+  }
   const avatar = $('#profile-avatar');
   if (avatar) paintAvatar(avatar, user || { name });
   const sub = $('#profile-display-sub');
@@ -3478,6 +3748,11 @@ async function renderPersonProfile() {
   const moments = personMoments(id);
   const photos = photoListFromMoments(moments);
   const presence = presenceInfo(profile);
+  // Distintivo di ruolo (1.7.2): «Cofondatrice» sotto il nome
+  // anche sul profilo di Gaia visto dagli ALTRI iscritti; il
+  // profilo arriva da listProfiles e porta l'email, quindi il
+  // controllo in account.js lo riconosce. Altri profili: nulla.
+  const roleLabel = profileRoleLabel(profile);
   let stories = [];
   try { stories = (await storyService.listActiveStories()).filter(s => String(s.ownerId) === id); } catch { stories = []; }
   stories = [...stories, ...simulatedStories().filter(s => String(s.ownerId) === id)];
@@ -3488,6 +3763,7 @@ async function renderPersonProfile() {
     <div class="card profile-head-card">
       <button type="button" class="profile-avatar person-avatar" data-profile-photo aria-label="Apri la foto profilo di ${escapeHtml(profile.name || '')}">${avatarInnerHtml(profile)}</button>
       <h3>${escapeHtml(profile.name || 'Persona')}</h3>
+      ${roleLabel ? `<p class="profile-role">${escapeHtml(roleLabel)}</p>` : ''}
       <p class="muted">${escapeHtml([profile.occupation, profile.city, profile.country].filter(Boolean).join(' · '))}</p>
       ${presence.label ? `<p class="presence-label ${presence.online ? 'online' : ''}">${presence.online ? '🟢 ' : ''}${escapeHtml(presence.label)}</p>` : ''}
       ${profile.bio ? `<p>${escapeHtml(profile.bio)}</p>` : ''}
@@ -3696,11 +3972,14 @@ async function renderProfileGifts() {
   const received = await giftService.listGiftsReceived(me);
   // Guadagni del creator (1.4.8): saldo in euro dalle monete
   // ricevute in regalo, soglia di pagamento e stato ONESTO dei
-  // pagamenti — non attivi finché mancano verifica documento e
-  // chiavi Stripe di Ivan: nessuna data promessa, mai.
+  // pagamenti. Lo stato si legge dal SERVER (1.7.2, punto E:
+  // /payments/status, stessa interrogazione dello Shop): fino
+  // alla 1.7.1 il testo era scritto fisso «in attivazione» e
+  // restava tale anche dopo l'attivazione vera dell'account.
   const earningsBox = $('#profile-earnings');
   if (earningsBox) {
-    const summary = await giftService.earningsSummary(me);
+    const paymentsStatus = await paymentsServerStatus().catch(() => null);
+    const summary = await giftService.earningsSummary(me, paymentsStatus);
     const eur = value => `${value.toFixed(2).replace('.', ',')} €`;
     // Premio video visti (1.5.4): progresso ricalcolato dai dati
     // reali; a traguardo raggiunto (100 video con almeno 10
@@ -3723,7 +4002,9 @@ async function renderProfileGifts() {
       <p class="muted">${summary.thresholdReached
         ? `Hai raggiunto la soglia di pagamento di ${eur(summary.thresholdEur)}.`
         : `Il pagamento parte da ${eur(summary.thresholdEur)}: te ne mancano ${eur(summary.remainingEur)}.`}
-      Pagamenti in attivazione: per accendere i versamenti veri mancano ancora la verifica del documento e l’attivazione dei pagamenti dell’account. I tuoi guadagni restano registrati qui, moneta per moneta.</p>
+      ${summary.payoutActive
+        ? 'Pagamenti attivi: l’account di Mani nel Mondo è attivo e verificato e i versamenti sono accesi. I tuoi guadagni restano registrati qui, moneta per moneta.'
+        : 'Pagamenti in attivazione: per accendere i versamenti veri mancano ancora la verifica del documento e l’attivazione dei pagamenti dell’account. I tuoi guadagni restano registrati qui, moneta per moneta.'}</p>
       ${premioHtml}`;
   }
   box.innerHTML = totals.length
@@ -4921,17 +5202,22 @@ async function renderLive() {
         <div id="live-video-stage" class="live-video-stage"></div>
         <div id="live-stage-overlay" class="live-stage-overlay" aria-hidden="true"></div>
         <div id="live-hearts-layer" class="live-hearts-layer" aria-hidden="true"></div>
-      </div>
-      <div class="live-topbar">
-        <div class="live-topbar-main">
-          <p><span class="live-badge">${mine.streamMode === 'agora' ? t('live.badge') : t('live.badgeSim')}</span></p>
-          <h3>${escapeHtml(mine.title)}</h3>
-          <p class="live-host-meta">${escapeHtml(mine.hostName)} · ${escapeHtml(mine.occupation)} · ${escapeHtml(mine.country)} · ${t('live.startedAt', { time: new Date(mine.startedAt).toLocaleTimeString(uiLang === 'it' ? 'it-IT' : uiLang) })}</p>
+        <!-- Striscia alta e commenti recenti stanno DENTRO il
+             palco (1.7.3): il palco è la zona del video nella
+             colonna della schermata, così quando il pannello
+             comandi si apre sotto, questi elementi restano sul
+             video e non finiscono mai sopra la barra. -->
+        <div class="live-topbar">
+          <div class="live-topbar-main">
+            <p><span class="live-badge">${mine.streamMode === 'agora' ? t('live.badge') : t('live.badgeSim')}</span></p>
+            <h3>${escapeHtml(mine.title)}</h3>
+            <p class="live-host-meta">${escapeHtml(mine.hostName)} · ${escapeHtml(mine.occupation)} · ${escapeHtml(mine.country)} · ${t('live.startedAt', { time: new Date(mine.startedAt).toLocaleTimeString(uiLang === 'it' ? 'it-IT' : uiLang) })}</p>
+          </div>
+          <button type="button" id="live-close" class="live-close-btn" aria-label="Esci dalla diretta">✕</button>
         </div>
-        <button type="button" id="live-close" class="live-close-btn" aria-label="Esci dalla diretta">✕</button>
-      </div>
-      <div class="live-comments-overlay" id="live-comments-overlay" aria-hidden="true">
-        ${comments.slice(-3).map(c => `<p class="live-overlay-comment"><strong>${escapeHtml(c.authorName || 'Collega')}:</strong> ${escapeHtml(c.text)}</p>`).join('')}
+        <div class="live-comments-overlay" id="live-comments-overlay" aria-hidden="true">
+          ${comments.slice(-3).map(c => `<p class="live-overlay-comment"><strong>${escapeHtml(c.authorName || 'Collega')}:</strong> ${escapeHtml(c.text)}</p>`).join('')}
+        </div>
       </div>
       <div class="live-bar">
         <form class="comment-form" id="live-comment-form">
@@ -4954,12 +5240,13 @@ async function renderLive() {
         <span class="muted">Totale reazioni: <span id="live-reaction-total">${liveSocialState.counts.totale || 0}</span> — le vedono il conduttore e tutti gli spettatori: ogni tocco viaggia sul canale della diretta.</span>
       </div>
       <div class="live-filters" id="live-sheet-filters" role="group" aria-label="Filtri video della diretta">
-        <strong>Filtri video:</strong>
         ${isHost ? `
-        ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip" data-live-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
+        <div class="fx-bar" role="group" aria-label="Filtri e maschere: scorri in orizzontale e tocca l’effetto scelto">
+          ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip" data-live-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
+          <span class="fx-bar-sep" aria-hidden="true">Maschere</span>
+          ${FACE_EFFECTS.map(e => `<button type="button" class="chip" data-live-mask="${e.id}" ${isFaceTrackingSupported() || e.id === 'nessuno' ? '' : 'disabled'}>${e.icon} ${escapeHtml(e.name)}</button>`).join('')}
+        </div>
         <p class="muted" id="live-filter-note">${liveFilterState.mode === 'flusso' ? 'Filtro attivo DENTRO il video che gli spettatori ricevono.' : 'Il filtro scelto entra nel video che gli spettatori ricevono (traccia filtrata); se il servizio video non la sostiene, resta sull’anteprima e viene dichiarato.'}</p>
-        <strong>Maschere sul viso:</strong>
-        ${FACE_EFFECTS.map(e => `<button type="button" class="chip" data-live-mask="${e.id}" ${isFaceTrackingSupported() || e.id === 'nessuno' ? '' : 'disabled'}>${e.icon} ${escapeHtml(e.name)}</button>`).join('')}
         <p class="muted" id="live-mask-note">${isFaceTrackingSupported() ? 'La maschera si disegna sul tuo viso DENTRO il video che gli spettatori ricevono.' : 'Tracciamento del viso non disponibile su questo dispositivo: le maschere non si possono applicare, restano i filtri colore.'}</p>
         ` : `<p class="muted">Filtro del conduttore: <strong>${escapeHtml(liveVideoFilter(mine.videoFilterId || 'nessuno').name)}</strong>${mine.videoFilterMode === 'flusso' ? ' — è già dentro il video che stai guardando.' : ''}</p>`}
       </div>
@@ -5119,6 +5406,10 @@ async function renderLive() {
   const liveTapState = { queue: Promise.resolve(), pending: 0 };
   const stageWrap = panel.querySelector('.live-stage-wrap');
   stageWrap?.addEventListener('click', event => {
+    // La striscia alta sta dentro il palco (1.7.3): i suoi
+    // tocchi (chiusura ✕) NON sono tocchi sul video — niente
+    // cuore né reazione per un tocco sui comandi.
+    if (event.target?.closest?.('.live-topbar')) return;
     const layer = panel.querySelector('#live-hearts-layer');
     if (layer) {
       const rect = stageWrap.getBoundingClientRect();
@@ -5524,7 +5815,13 @@ function chatMediaHtml(m) {
   if (m.mediaType === 'foto') return `<img class="chat-media" src="${url}" alt="Foto inviata in questa conversazione" loading="lazy">`;
   // GIF animate (1.4.8): <img> semplice — il browser riproduce
   // l'animazione da solo; nessun player, nessuna conversione.
-  if (m.mediaType === 'gif') return `<img class="chat-media chat-gif" src="${url}" alt="GIF animata inviata in questa conversazione" loading="lazy">`;
+  // L'indirizzo è quello ANIMATO del fornitore (la catena di
+  // mapGiphyItem non contiene mai le versioni *_still). SENZA
+  // loading="lazy" (1.7.2, nota GIF di Gaia: «funzionano ma si
+  // bloccano»): su Safari/iOS un'immagine GIF caricata in modo
+  // pigro dentro la vista che scorre può restare ferma al primo
+  // fotogramma — la GIF in chat si carica subito e si muove.
+  if (m.mediaType === 'gif') return `<img class="chat-media chat-gif" src="${url}" alt="GIF animata inviata in questa conversazione">`;
   if (m.mediaType === 'video') return `<video class="chat-media" src="${url}" controls preload="metadata" playsinline></video>`;
   // Doppia sorgente (1.7.0): prima l'MP3 derivato (si sente
   // ovunque), poi il file ORIGINALE com'è stato caricato — se
@@ -5539,6 +5836,37 @@ function chatMediaHtml(m) {
       : `<audio class="chat-audio" controls preload="metadata"><source src="${url}"><source src="${original}"></audio>`;
   }
   return '';
+}
+
+// Aggiornamento IN LOCO delle spunte (1.7.2 — specifica
+// spunte di Gaia): quando cambiano SOLO le letture (readBy) o
+// gli ascolti (playedBy), le ✓ diventano ✓✓ nella bolla già a
+// schermo, senza ridisegnare il filo. Prima il giro di
+// controllo saltava TUTTO il giro se l'utente aveva il campo
+// di scrittura a fuoco con del testo dentro: le spunte
+// restavano a una finché non si riapriva la chat.
+function refreshThreadTicksInPlace(root, freshMessages, otherId) {
+  for (const m of freshMessages || []) {
+    const anchor = root.querySelector(`[data-msg-react="${String(m.id)}"]`);
+    const bubble = anchor?.closest('.chat-bubble');
+    if (!bubble) continue;
+    const receipt = messageReceiptFor(m, otherId);
+    const ticksEl = bubble.querySelector('.chat-ticks');
+    if (ticksEl) {
+      const want = receipt.read ? '✓✓' : '✓';
+      if (ticksEl.textContent !== want) ticksEl.textContent = want;
+      ticksEl.classList.toggle('read', receipt.read);
+    }
+    if (receipt.played && !bubble.querySelector('.chat-played')) {
+      const line = bubble.querySelector('.chat-meta-line');
+      if (line) {
+        const span = document.createElement('span');
+        span.className = 'chat-played';
+        span.textContent = '🎧 Ascoltato';
+        line.insertBefore(span, ticksEl || null);
+      }
+    }
+  }
 }
 
 async function renderConversationThread(root, me) {
@@ -5604,13 +5932,9 @@ async function renderConversationThread(root, me) {
         <p class="muted" data-chat-status hidden></p>
         <p class="error" data-chat-error role="alert" hidden></p>
         <div class="chat-composer">
-          <div class="chat-media-sheet" data-chat-media-sheet hidden>
-            <button type="button" data-chat-media-photo>📷 Foto o video dalla galleria</button>
-            <button type="button" data-chat-media-gif>🎞️ GIF animate</button>
-            <button type="button" data-chat-media-sticker>🌟 Sticker</button>
-          </div>
           <div class="chat-bar">
-            <button class="chat-bar-btn" type="button" data-chat-attach aria-label="Foto, video, GIF e sticker" title="Foto, video, GIF e sticker" aria-expanded="false">📷</button>
+            <button class="chat-bar-btn" type="button" data-chat-attach aria-label="Foto o video dalla galleria" title="Foto o video">📷</button>
+            <button class="chat-bar-btn" type="button" data-chat-gifsticker aria-label="GIF e sticker" title="GIF e sticker"><span class="chat-gifsticker-icon" aria-hidden="true">🎞️<span class="chat-gifsticker-star">🌟</span></span></button>
             <button class="chat-bar-btn" type="button" data-chat-emoji aria-expanded="false" aria-label="Emoticon" title="Emoticon">😊</button>
             <input class="chat-input" name="text" type="text" maxlength="1000" autocomplete="off" placeholder="Scrivi messaggio…" aria-label="Scrivi un messaggio a ${escapeHtml(otherName)}">
             <button class="chat-bar-btn chat-mic-btn" type="button" data-chat-record aria-label="Registra un vocale" title="Registra un vocale">🎤</button>
@@ -5667,39 +5991,39 @@ async function renderConversationThread(root, me) {
     renderConversationThread(root, me);
   };
   const fileInput = form.querySelector('[data-chat-file]');
-  // UN SOLO simbolo media (1.7.1, punti 10-12): il 📷 nella
-  // barra apre il foglio con le tre strade (Foto o video, GIF,
-  // Sticker); il vecchio pulsante «cinema» 🎞️ separato è
-  // tolto. Il microfono sta DENTRO la barra: con la casella
-  // vuota si vede lui, appena si scrive compare la freccetta
-  // di invio al suo posto — come WhatsApp. Nessuna barra
-  // separata sotto la scrittura.
-  const mediaSheet = form.querySelector('[data-chat-media-sheet]');
+  // BARRA UNICA MEDIA (1.7.2, punto C — direttiva di Gaia,
+  // approvata da Ivan): TUTTI i simboli media stanno DENTRO la
+  // riga di scrittura, nessuno sopra: 📷 foto/video (solo
+  // simbolo, apre subito la galleria), il simbolo unico
+  // GIF+sticker (apre il pannello con GIF animate, Sticker,
+  // «Crea GIF» e «Crea sticker»), 😊 emoji, 🎤 microfono che
+  // diventa ➤ appena c'è testo. Il foglio media separato della
+  // 1.7.1 (tre voci scritte a parole sopra la barra) è sparito:
+  // i pannelli di scelta si aprono al tocco come fogli, ma i
+  // simboli vivono solo nella barra.
   const attachBtn = form.querySelector('[data-chat-attach]');
-  attachBtn.addEventListener('click', () => {
-    showChatError('');
-    mediaSheet.hidden = !mediaSheet.hidden;
-    attachBtn.setAttribute('aria-expanded', String(!mediaSheet.hidden));
+  attachBtn.addEventListener('click', () => { showChatError(''); fileInput.accept = 'image/*,video/*'; fileInput.click(); });
+  const sendGifFromPicker = async item => {
+    const result = await chatService.sendMediaMessage(conv.id, me, { mediaUrl: item.url, mediaType: 'gif', text: '' }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+    if (!result.ok) { showChatError(result.errors.join(' ')); return; }
+    renderConversationThread(root, me);
+  };
+  const sendStickerFromPicker = async sticker => {
+    const payload = sticker.url
+      ? { mediaUrl: sticker.url, mediaType: 'sticker', text: '' }
+      : { mediaType: 'sticker', stickerEmoji: sticker.emoji, text: '' };
+    const result = await chatService.sendMediaMessage(conv.id, me, payload).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+    if (!result.ok) { showChatError(result.errors.join(' ')); return; }
+    renderConversationThread(root, me);
+  };
+  const openMediaPicker = initialTab => openEmojiPicker({
+    mode: 'insert',
+    initialTab,
+    input: form.querySelector('[name="text"]'),
+    onGifPick: sendGifFromPicker,
+    onStickerPick: sendStickerFromPicker
   });
-  const closeMediaSheet = () => { mediaSheet.hidden = true; attachBtn.setAttribute('aria-expanded', 'false'); };
-  form.querySelector('[data-chat-media-photo]').addEventListener('click', () => { closeMediaSheet(); fileInput.accept = 'image/*,video/*'; fileInput.click(); });
-  form.querySelector('[data-chat-media-gif]').addEventListener('click', () => {
-    closeMediaSheet();
-    openEmojiPicker({
-      mode: 'insert',
-      initialTab: 'gif',
-      input: form.querySelector('[name="text"]'),
-      onGifPick: async item => {
-        const result = await chatService.sendMediaMessage(conv.id, me, { mediaUrl: item.url, mediaType: 'gif', text: '' }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
-        if (!result.ok) { showChatError(result.errors.join(' ')); return; }
-        renderConversationThread(root, me);
-      }
-    });
-  });
-  form.querySelector('[data-chat-media-sticker]').addEventListener('click', () => {
-    closeMediaSheet();
-    openChatStickerPicker(root, me, conv, showChatError);
-  });
+  form.querySelector('[data-chat-gifsticker]').addEventListener('click', () => { showChatError(''); openMediaPicker('gif'); });
   // Microfono ⇄ freccetta (punto 10/11): si scambiano in base
   // al contenuto della casella, a ogni battuta e dopo gli
   // inserimenti da pannello emoji.
@@ -5739,23 +6063,7 @@ async function renderConversationThread(root, me) {
   // 'gif': nella bolla si vede animata, come le GIF di galleria).
   form.querySelector('[data-chat-emoji-all]')?.addEventListener('click', () => {
     emojiPanel.hidden = true;
-    openEmojiPicker({
-      mode: 'insert',
-      input: form.querySelector('[name="text"]'),
-      onGifPick: async item => {
-        const result = await chatService.sendMediaMessage(conv.id, me, { mediaUrl: item.url, mediaType: 'gif', text: '' }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
-        if (!result.ok) { showChatError(result.errors.join(' ')); return; }
-        renderConversationThread(root, me);
-      },
-      onStickerPick: async sticker => {
-        const payload = sticker.url
-          ? { mediaUrl: sticker.url, mediaType: 'sticker', text: '' }
-          : { mediaType: 'sticker', stickerEmoji: sticker.emoji, text: '' };
-        const result = await chatService.sendMediaMessage(conv.id, me, payload).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
-        if (!result.ok) { showChatError(result.errors.join(' ')); return; }
-        renderConversationThread(root, me);
-      }
-    });
+    openMediaPicker('emoji');
   });
   // Reazioni ai messaggi (1.5.5): il pulsante 😊 sulla bolla
   // apre il selettore in modalità reazione; i chip ri-toccano
@@ -5893,17 +6201,30 @@ async function renderConversationThread(root, me) {
     (list || []).map(m => [m.id, (m.readBy || []).length, (m.playedBy || []).length]),
     (reactions || []).map(r => [r.messageId, r.userId, r.kind])
   ]);
-  const initialSignature = threadSignature(messages, chatReactions);
+  let initialSignature = threadSignature(messages, chatReactions);
   messagesUi.timer = setInterval(async () => {
     if (currentView !== 'messages' || !messagesUi.openId) { stopMessagesPolling(); return; }
     if (chatAudio.recorder) return; // registrazione in corso: non ridisegnare
-    const input = root.querySelector('#chat-form [name="text"]');
-    if (input && document.activeElement === input && input.value) return; // non disturbare chi sta scrivendo
     const [fresh, freshReactions] = await Promise.all([
       chatService.listMessages(conv.id).catch(() => null),
       chatService.listMessageReactions(conv.id).catch(() => null)
     ]);
-    if (fresh && threadSignature(fresh, freshReactions || []) !== initialSignature) renderConversationThread(root, me);
+    if (!fresh) return;
+    const freshSignature = threadSignature(fresh, freshReactions || []);
+    if (freshSignature === initialSignature) return;
+    // Cambiano SOLO letture/ascolti (stessi messaggi, stesse
+    // reazioni)? Aggiorna le spunte IN LOCO — anche mentre
+    // l'utente sta scrivendo: niente ridisegno, niente salti.
+    const sameShape = JSON.stringify(fresh.map(m => m.id)) === JSON.stringify(messages.map(m => m.id))
+      && JSON.stringify((freshReactions || []).map(r => [r.messageId, r.userId, r.kind])) === JSON.stringify(chatReactions.map(r => [r.messageId, r.userId, r.kind]));
+    if (sameShape) {
+      refreshThreadTicksInPlace(root, fresh, otherId);
+      initialSignature = freshSignature;
+      return;
+    }
+    const input = root.querySelector('#chat-form [name="text"]');
+    if (input && document.activeElement === input && input.value) return; // non disturbare chi sta scrivendo
+    renderConversationThread(root, me);
   }, 5000);
 }
 
@@ -5925,6 +6246,11 @@ async function renderAssistant() {
     assistantUi.status = await assistantService.status().catch(() => ({ available: false }));
   }
   const available = Boolean(assistantUi.status?.available);
+  // Bozza preservata tra i ridisegni (1.7.2): la schermata si
+  // ridisegna a ogni scambio; il testo che l'utente sta
+  // scrivendo mentre arriva la risposta NON deve sparire.
+  const draft = root.querySelector('[data-assistant-form] [name="text"]')?.value || '';
+  const busy = assistantUi.sending;
   root.innerHTML = `
     <div class="card">
       <p class="muted">Ciao! Sono l’assistente di <strong>Mani nel Mondo</strong>. Posso spiegarti come si usa l’app, aiutarti a scrivere un post o una descrizione di lavoro e tradurre testi brevi. ${available ? '' : `<strong>${escapeHtml(ASSISTANT_UNAVAILABLE_TEXT)}</strong>: il servizio si sta accendendo, riprova più avanti.`}</p>
@@ -5934,8 +6260,8 @@ async function renderAssistant() {
           : '<p class="muted">Esempi: «Come pubblico un video?», «Aiutami a scrivere un post sul mio lavoro», «Traduci “cerco lavoro come saldatore” in francese».</p>'}
       </div>
       <form class="assistant-form" data-assistant-form>
-        <input name="text" type="text" maxlength="1000" autocomplete="off" placeholder="Scrivi all’assistente…" aria-label="Scrivi all’assistente" ${available ? '' : 'disabled'}>
-        <button class="chat-bar-btn chat-send-btn" type="submit" aria-label="Invia all’assistente" ${available ? '' : 'disabled'}>➤</button>
+        <input name="text" type="text" maxlength="1000" autocomplete="off" placeholder="${busy ? 'Attendi la risposta…' : 'Scrivi all’assistente…'}" aria-label="Scrivi all’assistente" value="${escapeHtml(draft)}" ${available && !busy ? '' : 'disabled'}>
+        <button class="chat-bar-btn chat-send-btn" type="submit" aria-label="Invia all’assistente" ${available && !busy ? '' : 'disabled'}>➤</button>
       </form>
       <p class="error" data-assistant-error role="alert" hidden></p>
     </div>`;
@@ -5953,20 +6279,38 @@ async function renderAssistant() {
     assistantUi.sending = true;
     if (errorEl) { errorEl.hidden = true; errorEl.textContent = ''; }
     assistantUi.messages.push({ role: 'user', text });
-    input.value = '';
+    if (input) input.value = '';
     renderAssistant();
-    const history = assistantUi.messages.slice(0, -1).map(m => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text }));
-    const result = await assistantService.ask({ userId: me?.id || '', message: text, history }).catch(() => ({ ok: false, available: false, errors: [] }));
-    assistantUi.sending = false;
+    // Cronologia: i turni PRIMA di questo messaggio, con i
+    // ruoli come sono (user/model); gli avvisi locali (ruolo
+    // «note») NON sono parole dell'assistente e il servizio li
+    // esclude e normalizza l'alternanza (src/assistant.js).
+    const history = assistantUi.messages.slice(0, -1).map(m => ({ role: m.role, text: m.text }));
+    let result;
+    try {
+      result = await assistantService.ask({ userId: me?.id || '', message: text, history });
+    } catch {
+      result = { ok: false, available: false, errors: [] };
+    } finally {
+      // Lo stato «occupato» si sblocca SEMPRE (1.7.2): un
+      // errore nel giro non deve lasciare la schermata morta.
+      assistantUi.sending = false;
+    }
     if (result.ok) {
       assistantUi.messages.push({ role: 'model', text: result.reply });
     } else if (result.available === false) {
-      // Il servizio si è spento dopo il controllo iniziale:
-      // degrado dichiarato, la schermata torna «in arrivo».
-      assistantUi.status = { available: false };
-      assistantUi.messages.push({ role: 'model', text: `${ASSISTANT_UNAVAILABLE_TEXT}: il servizio non risponde in questo momento, riprova più avanti.` });
+      // Degrado MOMENTANEO (1.7.2 — correzione del blocco dopo
+      // due messaggi): un singolo fallimento a monte NON
+      // spegne più l'assistente per sempre. Prima la schermata
+      // fissava «non disponibile» e disattivava il campo senza
+      // più ricontrollare: da lì il blocco definitivo di Gaia.
+      // Ora: avviso come NOTA (fuori dalla cronologia) e stato
+      // da riverificare al prossimo disegno — se il servizio
+      // risponde, si riparte subito.
+      assistantUi.status = null;
+      assistantUi.messages.push({ role: 'note', text: 'Il servizio non ha risposto a questo messaggio: controlla la connessione e riprova, la conversazione resta qui.' });
     } else if (result.errors?.length) {
-      assistantUi.messages.push({ role: 'model', text: result.errors[0] });
+      assistantUi.messages.push({ role: 'note', text: result.errors[0] });
     }
     renderAssistant();
   });
@@ -6368,7 +6712,10 @@ function attachCallGridHandlers(provider) {
   callUi.providerUnsubs.push(provider.on('user-published', ({ user, mediaType }) => {
     if (callUi.mode !== 'gruppo' || mediaType !== 'video' || !user) return;
     const cell = ensureGridCell(user.uid);
-    if (cell && user.videoTrack) { try { user.videoTrack.play(cell); } catch { /* cella non pronta */ } }
+    // Fit «contain» esplicito (1.7.3): senza opzioni il player
+    // usa il ritaglio predefinito e il volto si ingigantisce
+    // anche nelle celle della griglia di gruppo.
+    if (cell && user.videoTrack) { try { user.videoTrack.play(cell, { fit: 'contain' }); } catch { /* cella non pronta */ } }
   }));
   callUi.providerUnsubs.push(provider.on('user-left', ({ user }) => {
     if (callUi.mode !== 'gruppo' || !user) return;
@@ -6432,7 +6779,7 @@ function syncGridFromSession(call) {
   for (const user of session.remoteUsers || []) {
     if (!user) continue;
     const cell = ensureGridCell(user.uid);
-    if (cell && user.videoTrack) { try { user.videoTrack.play(cell); } catch { /* già in riproduzione */ } }
+    if (cell && user.videoTrack) { try { user.videoTrack.play(cell, { fit: 'contain' }); } catch { /* già in riproduzione */ } }
   }
   // Riaggancio audio (1.4.9): se la sottoscrizione audio di un
   // partecipante era fallita all'ingresso (l'evento Agora non si
@@ -6567,9 +6914,12 @@ function renderCallFilters() {
   if (!box) return;
   const trackingOk = isFaceTrackingSupported();
   box.innerHTML = `
-    ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip${callFilterState.id === f.id ? ' selected' : ''}" data-call-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
-    <span class="filters-label">Maschere sul viso ${trackingOk ? '' : '(tracciamento del viso non disponibile su questo dispositivo)'}</span>
-    ${FACE_EFFECTS.map(e => `<button type="button" class="chip${callMaskState.id === e.id ? ' selected' : ''}" data-call-mask="${e.id}" ${trackingOk || e.id === 'nessuno' ? '' : 'disabled'}>${e.icon} ${escapeHtml(e.name)}</button>`).join('')}`;
+    <div class="fx-bar" role="group" aria-label="Filtri e maschere: scorri in orizzontale e tocca l’effetto scelto">
+      ${LIVE_VIDEO_FILTERS.map(f => `<button type="button" class="chip${callFilterState.id === f.id ? ' selected' : ''}" data-call-filter="${f.id}">${escapeHtml(f.name)}</button>`).join('')}
+      <span class="fx-bar-sep" aria-hidden="true">Maschere</span>
+      ${FACE_EFFECTS.map(e => `<button type="button" class="chip${callMaskState.id === e.id ? ' selected' : ''}" data-call-mask="${e.id}" ${trackingOk || e.id === 'nessuno' ? '' : 'disabled'}>${e.icon} ${escapeHtml(e.name)}</button>`).join('')}
+    </div>
+    ${trackingOk ? '' : '<p class="call-filters-note">Tracciamento del viso non disponibile su questo dispositivo: restano i filtri colore.</p>'}`;
   box.querySelectorAll('[data-call-filter]').forEach(btn => btn.addEventListener('click', () => applyCallFilter(btn.dataset.callFilter)));
   box.querySelectorAll('[data-call-mask]').forEach(btn => btn.addEventListener('click', () => applyCallMask(btn.dataset.callMask)));
 }

@@ -13,6 +13,11 @@
 //    documento «stickers» ne tiene l'indirizzo, così lo
 //    sticker resta riutilizzabile in ogni conversazione.
 //
+//  - GIF PERSONALI (1.7.2, punto C): create dall'utente da un
+//    video o una foto con il codificatore di src/gif-crea.js;
+//    stanno nella stessa collezione «stickers» col campo
+//    kind:'gif' e si elencano/inviano dal pannello GIF.
+//
 // La matematica del ritaglio è pura (computeStickerCrop): dato
 // il lato della foto, lo zoom e lo spostamento in frazioni,
 // restituisce il rettangolo sorgente quadrato da disegnare sul
@@ -91,17 +96,50 @@ function newStickerId() {
 export function createStickerService(store) {
   if (!store) throw new Error('createStickerService richiede un archivio dati.');
 
+  // Elenco grezzo dei documenti personali di un utente
+  // (sticker E gif personali stanno nella stessa collezione
+  // «stickers»: le GIF portano il campo kind:'gif').
+  async function listMineRaw(ownerId) {
+    // Query vincolata sul proprietario quando l'archivio la
+    // offre (regole Firestore dimostrabili); altrove elenco
+    // + filtro in memoria.
+    const all = typeof store.listWhereEqual === 'function'
+      ? await store.listWhereEqual('stickers', 'ownerId', String(ownerId || ''))
+      : (await store.list('stickers')).filter(s => String(s.ownerId || '') === String(ownerId || ''));
+    return all.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  }
+
   return {
-    // I miei sticker personali, dal più recente.
+    // I miei sticker personali, dal più recente (le GIF
+    // personali NON sono sticker e restano fuori).
     async listMyStickers(ownerId) {
-      // Query vincolata sul proprietario quando l'archivio la
-      // offre (regole Firestore dimostrabili); altrove elenco
-      // + filtro in memoria.
-      const all = typeof store.listWhereEqual === 'function'
-        ? await store.listWhereEqual('stickers', 'ownerId', String(ownerId || ''))
-        : (await store.list('stickers')).filter(s => String(s.ownerId || '') === String(ownerId || ''));
-      return all
-        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      return (await listMineRaw(ownerId)).filter(s => String(s.kind || 'sticker') !== 'gif');
+    },
+
+    // Le mie GIF personali (1.7.2, punto C), dalla più recente.
+    async listMyGifs(ownerId) {
+      return (await listMineRaw(ownerId)).filter(s => String(s.kind || '') === 'gif');
+    },
+
+    // Salva una GIF personale creata dall'utente (il file GIF
+    // vero è già stato costruito e caricato dalla schermata):
+    // stesso documento degli sticker, con kind:'gif' — le
+    // regole della collezione coprono già proprietario e
+    // indirizzo del file, nessuna regola nuova serve.
+    async createPersonalGif(owner, uploaded) {
+      const ownerId = String(owner?.id || '');
+      if (!ownerId) return { ok: false, errors: ['Devi aver fatto l’accesso per salvare una GIF.'] };
+      const record = {
+        id: newStickerId(),
+        ownerId,
+        ownerName: String(owner?.name || ''),
+        remoteUrl: String(uploaded?.remoteUrl || ''),
+        remoteId: uploaded?.remoteId ? String(uploaded.remoteId) : null,
+        kind: 'gif'
+      };
+      const errors = validateSticker(record);
+      if (errors.length) return { ok: false, errors };
+      return store.insert('stickers', record);
     },
 
     // Salva uno sticker personale: il file è già stato

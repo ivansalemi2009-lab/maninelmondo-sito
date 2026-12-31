@@ -398,12 +398,29 @@ export const COIN_WELCOME_BONUS = 100;
 // (collezione gifts: in cloud è Firestore, la stessa contabilità
 // dei regali) — nessuna seconda contabilità che possa divergere.
 // Soglia di pagamento: EARNINGS_PAYOUT_THRESHOLD_EUR euro.
-// IL PAGAMENTO VERO NON È ATTIVO: mancano la verifica del documento
-// e le chiavi Stripe di Ivan. In app lo stato è dichiarato
-// «in-attivazione», senza date promesse.
+// STATO DEI PAGAMENTI (correzione 1.7.2, punto E): lo stato NON
+// è più scritto fisso nel codice. Fino alla 1.7.1 il riepilogo
+// dichiarava SEMPRE «in-attivazione» (decisione del 2026-12-30,
+// quando la verifica Stripe era davvero incompleta): dopo
+// l'attivazione vera dell'account (2026-12-31) l'app continuava
+// a dire «in attivazione» perché nessuno le passava lo stato
+// del server. Ora lo stato si ricava dalla risposta di
+// /payments/status del server (earningsPayoutFromServerStatus):
+// available:true → «attivo»; qualsiasi altra cosa (o stato non
+// interrogato) → «in-attivazione», senza date promesse.
 // ---------------------------------------------------------------------
 export const EARNINGS_EUR_PER_COIN = 0.004;
 export const EARNINGS_PAYOUT_THRESHOLD_EUR = 25;
+
+// Stato dei versamenti ai creator dalla risposta del server
+// (/payments/status): è il SERVER a dire se i pagamenti sono
+// accesi (available) e in che modo (mode: 'live' quando veri).
+// Pura e provata dai test: { available:true, mode:'live' } →
+// attivo; tutto il resto → in attivazione.
+export function earningsPayoutFromServerStatus(serverStatus) {
+  const active = !!serverStatus && serverStatus.available === true;
+  return { payoutActive: active, payoutState: active ? 'attivo' : 'in-attivazione' };
+}
 
 // Euro per un totale di monete ricevute, arrotondati al centesimo
 // (1000 monete = 4,00 €; 10000 monete = 40,00 €). Aritmetica in
@@ -475,10 +492,11 @@ export function createGiftService(dataStore) {
 
     // Saldo «Guadagni» del creator (1.4.8): monete ricevute in
     // regalo (dirette e match, stesso registro gifts) convertite
-    // in euro a EARNINGS_EUR_PER_COIN. payoutActive resta false
-    // finché Ivan non completa verifica documento e chiavi Stripe:
-    // lo stato dichiarato è «in-attivazione», mai una data.
-    async earningsSummary(userId) {
+    // in euro a EARNINGS_EUR_PER_COIN. Lo stato dei pagamenti
+    // (1.7.2, punto E) viene dallo stato del server passato dal
+    // chiamante (la schermata interroga /payments/status): se
+    // non viene passato, resta il prudente «in-attivazione».
+    async earningsSummary(userId, serverStatus = null) {
       const received = await listGiftsReceived(userId);
       const coinsReceived = received.reduce((sum, g) => sum + (Number(g.coins) || 0), 0);
       const earningsEur = earningsEurForCoins(coinsReceived);
@@ -489,8 +507,7 @@ export function createGiftService(dataStore) {
         thresholdEur: EARNINGS_PAYOUT_THRESHOLD_EUR,
         remainingEur,
         thresholdReached: earningsEur >= EARNINGS_PAYOUT_THRESHOLD_EUR,
-        payoutActive: false,
-        payoutState: 'in-attivazione'
+        ...earningsPayoutFromServerStatus(serverStatus)
       };
     },
 
@@ -768,6 +785,29 @@ export function cameraKindFromLabel(label) {
   return '';
 }
 
+// Dimensioni del canvas della traccia filtrata (1.7.3): il
+// canvas deve avere le STESSE proporzioni della fotocamera
+// sorgente. La versione precedente lo fissava a 640×360
+// (orizzontale 16:9): con la fotocamera verticale del telefono
+// il fotogramma veniva stirato in orizzontale e il flusso
+// pubblicato cambiava proporzioni appena si accendeva un
+// filtro o una maschera — gli spettatori, col ritaglio a tutto
+// schermo, vedevano il volto gigante e deformato (prova reale
+// 31/12 di Gaia: «tutta faccia, si vede malissimo»). Ora il
+// canvas segue la sorgente (con un tetto sul lato lungo per
+// non pubblicare flussi enormi): applicare un effetto NON
+// cambia più inquadratura né scala, né in locale né in remoto.
+// Funzione pura, provata in test/release-173.test.js.
+export function filteredCanvasSize(videoWidth, videoHeight, maxEdge = 1280) {
+  const vw = Math.floor(Number(videoWidth) || 0);
+  const vh = Math.floor(Number(videoHeight) || 0);
+  if (vw <= 0 || vh <= 0) return { width: 640, height: 360 };
+  const cap = Math.max(2, Math.floor(Number(maxEdge) || 1280));
+  const scale = Math.min(1, cap / Math.max(vw, vh));
+  const even = n => Math.max(2, Math.round(n / 2) * 2);
+  return { width: even(vw * scale), height: even(vh * scale) };
+}
+
 // TRACCIA VIDEO FILTRATA (release 1.4.2): costruisce la traccia da
 // pubblicare nel canale Agora passandola per un canvas che
 // ridisegna la telecamera applicando il CSS `filter` scelto dal
@@ -805,10 +845,32 @@ async function createFilteredVideoTrack(sdk, css, options, facingMode = '', devi
       try { await video.play(); } catch { /* riproduzione sorgente rifiutata: il giro di disegno ritenta */ }
     }
     const canvas = env.createElement('canvas');
-    canvas.width = 640;
-    canvas.height = 360;
+    // Dimensioni dalla sorgente vera (1.7.3): mai più il
+    // 640×360 fisso che stirava la fotocamera verticale in
+    // orizzontale. Se le misure della sorgente non sono ancora
+    // note, si parte dal ripiego e il giro di disegno allinea il
+    // canvas appena la sorgente le dichiara (vedi sotto).
+    const sourceSize = () => {
+      let settings = {};
+      try { settings = stream?.getVideoTracks?.()[0]?.getSettings?.() || {}; } catch { settings = {}; }
+      return filteredCanvasSize(video.videoWidth || settings.width, video.videoHeight || settings.height);
+    };
+    const initialSize = sourceSize();
+    canvas.width = initialSize.width;
+    canvas.height = initialSize.height;
     const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
     if (!ctx || typeof canvas.captureStream !== 'function') throw new Error('canvas-non-supportato');
+    // Allineamento continuo (1.7.3): se la sorgente dichiara le
+    // sue misure DOPO l'avvio (metadati in ritardo) o cambia
+    // fotocamera, il canvas la segue — le proporzioni del flusso
+    // pubblicato restano quelle della fotocamera, sempre.
+    const alignCanvasToSource = () => {
+      const size = sourceSize();
+      if (size.width !== canvas.width || size.height !== canvas.height) {
+        canvas.width = size.width;
+        canvas.height = size.height;
+      }
+    };
     let currentCss = String(css || '');
     // Maschere sul viso (1.6.0): pittore opzionale disegnato
     // SOPRA il fotogramma (senza il filtro colore, così gli
@@ -823,6 +885,7 @@ async function createFilteredVideoTrack(sdk, css, options, facingMode = '', devi
           const retry = video.play();
           if (retry && typeof retry.catch === 'function') retry.catch(() => {});
         }
+        alignCanvasToSource();
         ctx.filter = currentCss;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         if (overlayPainter) {
@@ -853,6 +916,10 @@ async function createFilteredVideoTrack(sdk, css, options, facingMode = '', devi
       // davvero anche con la traccia filtrata attiva.
       deviceId() { try { return stream?.getVideoTracks?.()[0]?.getSettings?.().deviceId || ''; } catch { return ''; } },
       label() { try { return stream?.getVideoTracks?.()[0]?.label || ''; } catch { return ''; } },
+      // Misure correnti del canvas pubblicato (1.7.3): la
+      // schermata e i test verificano da qui che il flusso con
+      // l'effetto attivo abbia le proporzioni della fotocamera.
+      canvasSize() { return { width: canvas.width, height: canvas.height }; },
       // Cambio filtro a diretta in corso: basta aggiornare il CSS
       // usato dal giro di disegno, il flusso pubblicato cambia da
       // solo, senza ripubblicare la traccia.
@@ -968,7 +1035,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         try { oldTrack.close?.(); } catch { /* già chiusa */ }
       }
       if (videoElements.local) {
-        try { newTrack.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
+        try { newTrack.play(videoElements.local, { mirror: true }); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
       }
       return true;
     } catch { return false; }
@@ -1119,14 +1186,19 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         await user.audioTrack.play();
         state.playing = true;
       } else if (mediaType === 'video' && joined.remoteElement && user?.videoTrack) {
-        // A tutto schermo (1.5.3): fit «cover» esplicito e classe
-        // «has-remote-video» sul contenitore — il CSS mette il
-        // player in assoluto su tutto lo stage e nasconde il
-        // segnaposto «Video dell'altra persona…». Senza, il
-        // contenitore a griglia divideva l'altezza col segnaposto
-        // e il video si vedeva a metà con l'altra metà nera
-        // (prova reale 1.5.1 di Ivan).
-        user.videoTrack.play(joined.remoteElement, { fit: 'cover' });
+        // A tutto schermo: classe «has-remote-video» sul
+        // contenitore — il CSS mette il player in assoluto su
+        // tutto lo stage e nasconde il segnaposto «Video
+        // dell'altra persona…». Senza, il contenitore a griglia
+        // divideva l'altezza col segnaposto e il video si vedeva
+        // a metà con l'altra metà nera (prova reale 1.5.1).
+        // Fit «contain» (1.7.3, prova reale 31/12 di Gaia): col
+        // «cover» il video dell'altra persona veniva RITAGLIATO
+        // per riempire lo schermo — telefono verticale visto su
+        // tablet orizzontale = volto gigante che riempie tutto,
+        // «si vede malissimo». Ora il video si vede INTERO e
+        // proporzionato, con la tinta scura dello stage ai lati.
+        user.videoTrack.play(joined.remoteElement, { fit: 'contain' });
         try { joined.remoteElement.classList?.add?.('has-remote-video'); } catch { /* contenitore senza classi: il CSS di base resta */ }
         videoElements.remote = joined.remoteElement;
         applyVideoFilter(joined.remoteElement);
@@ -1263,7 +1335,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
           joined.filterMode = wantedCss ? 'anteprima' : null;
         }
         if (joinOptions.localElement && joined.localVideoTrack) {
-          try { joined.localVideoTrack.play(joinOptions.localElement); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
+          try { joined.localVideoTrack.play(joinOptions.localElement, { mirror: true }); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
         }
         await client.publish([joined.localAudioTrack, joined.localVideoTrack]);
       }
@@ -1569,7 +1641,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
             current.localVideoTrack = restored;
             current.filteredSource = restoredFiltered;
             if (restoredFiltered && facePainter) { try { restoredFiltered.setFaceOverlay(facePainter); } catch { /* canvas senza aggancio */ } }
-            if (videoElements.local) { try { restored.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ } }
+            if (videoElements.local) { try { restored.play(videoElements.local, { mirror: true }); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ } }
           }
         } catch { /* ripristino fallito: la sessione resta senza video locale, l'esito è comunque fallito */ }
         return { ok: false, facing: cameraFacing };
@@ -1589,7 +1661,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         if (facePainter) { try { newFiltered.setFaceOverlay(facePainter); } catch { /* canvas senza aggancio: video normale */ } }
       }
       if (videoElements.local) {
-        try { newTrack.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
+        try { newTrack.play(videoElements.local, { mirror: true }); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
       }
       const verdict = cameraSwitchVerdict(before, currentCameraInfo());
       if (verdict === 'uguale') return { ok: false, facing: cameraFacing };
@@ -1599,14 +1671,16 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
 
     // Mostra (o rimostra) l'anteprima della telecamera del
     // conduttore nell'elemento dato, col filtro corrente applicato.
-    // Fit «cover» esplicito (1.6.1): il palco della diretta è a
-    // tutto schermo e l'anteprima lo deve coprire bordo a bordo,
-    // senza bande e senza deformare — come già il video remoto
-    // dello spettatore (playRemoteTrack, fit «cover»).
+    // Fit «contain» e specchio (1.7.3): come il video remoto
+    // (playRemoteTrack) l'anteprima si vede INTERA, senza il
+    // ritaglio «cover» che ingigantiva il volto su schermi di
+    // proporzioni diverse; lo specchio è solo sulla VISTA di sé
+    // (come WhatsApp/Facebook), il flusso pubblicato resta
+    // dritto per gli spettatori.
     playLocalPreview(element) {
       if (!session?.localVideoTrack || !element) return false;
       try {
-        session.localVideoTrack.play(element, { fit: 'cover' });
+        session.localVideoTrack.play(element, { fit: 'contain', mirror: true });
         videoElements.local = element;
         applyVideoFilter(element);
         return true;
