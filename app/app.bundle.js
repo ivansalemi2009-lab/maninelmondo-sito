@@ -13728,16 +13728,36 @@ function loadAgoraSdk(doc = agoraDefaultDocument(), timeoutMs = 15000) {
   }).catch(() => null);
 }
 
-// Errori di accesso a telecamera/microfono (permesso negato dal
-// browser, oppure dispositivi non disponibili): vanno distinti dagli
+// Errori di accesso a telecamera/microfono: vanno distinti dagli
 // altri guasti di connessione, perché per l'utente il rimedio è
-// diverso (autorizzare i permessi nelle impostazioni del browser,
-// non «riprovare e basta»). Restituisce il motivo di ripiego
+// diverso per ciascun tipo (autorizzare i permessi nelle
+// impostazioni, chiudere l'altra app che usa il microfono,
+// aprire l'app in un ambiente sicuro…). Restituisce il motivo
 // specifico, oppure null se l'errore non riguarda i media — 1.2.6.
+//
+// AMPLIATA in 1.7.4 (prova reale del 2026-12-31: videochiamata
+// con Gaia morta con un generico «non disponibile»): la mappa
+// precedente conosceva solo «negati» e «non disponibili» e gli
+// errori più comuni sui telefoni veri cadevano fuori da
+// entrambe — NotReadableError/TrackStartError (dispositivo
+// OCCUPATO da un'altra app o da un'altra chiamata: è il caso
+// del microfono preso da un'altra chiamata sullo stesso
+// telefono) tornavano null e la schermata mostrava un motivo
+// tecnico sbagliato («connessione non riuscita»). Ora ogni
+// famiglia ha il suo motivo e il suo rimedio:
+//  - permessi negati (NotAllowedError, PERMISSION_DENIED);
+//  - dispositivo occupato (NotReadableError, TrackStartError,
+//    «could not start», «in use»);
+//  - contesto non sicuro (SecurityError: pagina non HTTPS o
+//    WebView che non espone i media in modo sicuro);
+//  - dispositivi assenti/non supportati (NotFoundError,
+//    DevicesNotFoundError, NotSupportedError, CAN_NOT_GET_MEDIA).
 function agoraMediaErrorReason(error) {
   const text = `${error?.name || ''} ${error?.code || ''} ${error?.message || ''}`;
-  if (/notallowed|permission|denied/i.test(text)) return 'permessi-camera-microfono-negati';
-  if (/notsupported|not supported|can_not_get_media|mediastream|getusermedia|notfound|no device/i.test(text)) return 'camera-microfono-non-disponibili';
+  if (/notallowed|permission|denied|not allowed/i.test(text)) return 'permessi-camera-microfono-negati';
+  if (/notreadable|trackstart|could not start|in use|busy|not readable|device.*occupied|occupat/i.test(text)) return 'dispositivo-media-occupato';
+  if (/securityerror|secure context|insecure|not secure/i.test(text)) return 'contesto-non-sicuro';
+  if (/notfound|devicesnotfound|notsupported|not supported|can_not_get_media|mediastream|getusermedia|no device|overconstrained/i.test(text)) return 'camera-microfono-non-disponibili';
   return null;
 }
 
@@ -13763,6 +13783,10 @@ function liveFallbackUserMessage(reason) {
   switch (reason) {
     case 'permessi-camera-microfono-negati':
       return 'Fotocamera o microfono non autorizzati: autorizzali nelle Impostazioni del telefono per Mani nel Mondo, poi riprova.';
+    case 'dispositivo-media-occupato':
+      return 'Fotocamera o microfono sono già usati da un’altra app o da un’altra chiamata su questo telefono: chiudila e riprova.';
+    case 'contesto-non-sicuro':
+      return 'Il video non è partito: fotocamera e microfono si possono usare solo dall’app installata o dal sito ufficiale con connessione sicura, non da dentro un’altra app.';
     case 'camera-microfono-non-disponibili':
       return 'Il video non è partito: questo dispositivo non dà accesso a fotocamera e microfono dall’app. Riprova.';
     case 'token-mancante':
@@ -13864,6 +13888,55 @@ function agoraMediaEnvironment(options) {
     setInterval: (fn, ms) => g.setInterval(fn, ms),
     clearInterval: id => g.clearInterval(id)
   };
+}
+
+// SONDA MEDIA DIRETTA (1.7.4): quando l'SDK non riesce a creare
+// NESSUNA delle due tracce, prima di dichiarare il fallimento si
+// chiede fotocamera+microfono DIRETTAMENTE alla piattaforma
+// (getUserMedia del browser/WebView), una volta sola. Serve a
+// tre cose, tutte viste mancare nella prova reale del
+// 2026-12-31 (videochiamata partita con «Camera/microfono non
+// disponibile» e nessuna via d'uscita):
+//  - su Android è questa richiesta diretta a far comparire il
+//    permesso di SISTEMA (il ponte Capacitor intercetta la
+//    richiesta della pagina e mostra il dialogo): se il
+//    permesso non era mai stato chiesto, la sonda lo chiede
+//    invece di lasciare un fallimento muto;
+//  - l'errore della piattaforma è la verità sul motivo
+//    (negato / occupato / assente / contesto non sicuro) e
+//    classifica il ripiego meglio di qualsiasi errore interno
+//    dell'SDK;
+//  - se la sonda RIESCE, i dispositivi ci sono e sono liberi:
+//    chi chiama ritenta la creazione delle tracce una volta.
+// Ritorna 'ok', un motivo di agoraMediaErrorReason, oppure null
+// se l'ambiente non offre getUserMedia (la sonda non si può
+// fare: decide l'errore dell'SDK). Le tracce della sonda si
+// chiudono subito: non resta nessuna fotocamera accesa.
+async function probeMediaDevices(options = {}) {
+  const env = agoraMediaEnvironment(options);
+  if (!env || typeof env.getUserMedia !== 'function') return null;
+  let stream = null;
+  try {
+    stream = await env.getUserMedia({ audio: true, video: true });
+    return 'ok';
+  } catch (error) {
+    const reason = agoraMediaErrorReason(error);
+    if (reason) return reason;
+    // Errore non classificato sulla richiesta doppia: si prova
+    // un dispositivo alla volta, il primo motivo chiaro vince.
+    for (const constraints of [{ audio: true, video: false }, { audio: false, video: true }]) {
+      try {
+        const single = await env.getUserMedia(constraints);
+        try { single?.getTracks?.().forEach(t => t.stop?.()); } catch { /* già chiuse */ }
+      } catch (singleError) {
+        const singleReason = agoraMediaErrorReason(singleError);
+        if (singleReason) return singleReason;
+      }
+    }
+    return 'camera-microfono-non-disponibili';
+  } finally {
+    try { stream?.getTracks?.().forEach(t => t.stop?.()); } catch { /* già chiuse */ }
+  }
 }
 
 // Verso di una fotocamera dalla sua etichetta (1.5.3): le
@@ -14348,7 +14421,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
     let joined = null;
     try {
       const client = sdk.createClient({ mode: 'live', codec: 'vp8' });
-      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, remoteUsers: new Map(), mediaState: new Map(), subscribeChains: new Map(), remoteElement: joinOptions.remoteElement || null };
+      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, mediaIssues: [], remoteUsers: new Map(), mediaState: new Map(), subscribeChains: new Map(), remoteElement: joinOptions.remoteElement || null };
       client.on('user-joined', user => {
         joined.remoteUsers.set(user?.uid, user);
         emit('user-joined', { user, channel });
@@ -14384,18 +14457,48 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
       joined.uid = await client.join(cfg.appId, channel, tokenResult.token, uid);
       if (role === 'host') {
         // Conduttore (o ospite che trasmette): pubblica microfono e
-        // telecamera nel canale. Se il browser nega i permessi (o
-        // non ha i dispositivi), il ripiego dichiara il motivo
-        // specifico: la schermata lo mostra all'utente, mai un
-        // fallimento muto — 1.2.6.
+        // telecamera nel canale.
+        //
+        // ACQUISIZIONE PER DISPOSITIVO (1.7.4 — prova reale del
+        // 2026-12-31: la videochiamata con Gaia moriva intera con
+        // «Camera/microfono non disponibile» anche quando UN
+        // dispositivo solo era guasto). Fino alla 1.7.3 la catena
+        // era tutto-o-niente: microfono e fotocamera si prendevano
+        // in sequenza e il primo errore buttava via TUTTA la
+        // sessione, anche col dispositivo sano già acquisito.
+        // Ora:
+        //  - ogni dispositivo si prende da solo, con UN secondo
+        //    tentativo (i guasti momentanei — dispositivo occupato
+        //    per un istante — non devono uccidere la chiamata);
+        //  - PERMESSO NEGATO su un dispositivo: stop dichiarato
+        //    col motivo permessi (1.2.6: il rimedio è nelle
+        //    Impostazioni del telefono; partire con metà chiamata
+        //    senza dirlo sarebbe peggio);
+        //  - altro guasto su UN dispositivo (occupato, assente):
+        //    la sessione parte con l'altro e il risultato dichiara
+        //    mediaIssues — la schermata dice quale dei due manca;
+        //  - ENTRAMBI i dispositivi guasti: sonda diretta alla
+        //    piattaforma (probeMediaDevices: fa comparire il
+        //    permesso di sistema se non era mai stato chiesto e
+        //    classifica il motivo vero); se la sonda riesce, si
+        //    ritenta l'SDK una volta; altrimenti ripiego
+        //    dichiarato col motivo specifico, mai un fallimento
+        //    muto né un codice tecnico.
+        const mediaIssues = [];
+        let audioError = null;
         try {
           joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
-        } catch (trackError) {
-          const reason = agoraMediaErrorReason(trackError);
+        } catch {
+          try { joined.localAudioTrack = await sdk.createMicrophoneAudioTrack(); }
+          catch (secondError) { audioError = secondError; }
+        }
+        const audioReason = audioError ? agoraMediaErrorReason(audioError) : null;
+        if (audioReason === 'permessi-camera-microfono-negati') {
           await closeTracks(joined);
           try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
-          return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+          return fallbackStart(diretta, audioReason);
         }
+        if (audioError) mediaIssues.push('audio');
         // Filtro sul flusso (1.4.2): se il conduttore ha scelto un
         // filtro, la traccia video nasce dal canvas filtrato e gli
         // spettatori ricevono il video già filtrato (filterMode
@@ -14409,33 +14512,63 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
         // canvas anche senza filtro colore: è il solo modo per
         // disegnare l'accessorio DENTRO il flusso pubblicato.
         if ((wantedCss || facePainter) && !joined.asGuest) filtered = await createFilteredVideoTrack(sdk, wantedCss, options);
+        let videoError = null;
+        // Acquisizione della fotocamera normale in UN punto solo
+        // (1.7.4): primo tentativo e ritentativo dopo la sonda
+        // passano dalla stessa funzione — e dall'helper HD
+        // unico (1.5.3).
+        const acquirePlainVideo = async () => {
+          // Traccia fotocamera in HD (1.5.3): con ripiego
+          // automatico senza encoderConfig se il dispositivo
+          // la rifiuta — la chiamata parte comunque.
+          const track = await createCameraTrackWithFallback(sdk);
+          joined.filterMode = wantedCss ? 'anteprima' : null;
+          return track;
+        };
         if (filtered) {
           if (facePainter) { try { filtered.setFaceOverlay(facePainter); } catch { /* aggancio fallito: video filtrato senza maschera */ } }
           joined.localVideoTrack = filtered.track;
           joined.filteredSource = filtered;
           joined.filterMode = 'flusso';
         } else {
-          try {
-            // Traccia fotocamera in HD (1.5.3): con ripiego
-            // automatico senza encoderConfig se il dispositivo
-            // la rifiuta — la chiamata parte comunque.
-            joined.localVideoTrack = await createCameraTrackWithFallback(sdk);
-          } catch (trackError) {
-            const reason = agoraMediaErrorReason(trackError);
-            try { joined.filteredSource?.stop?.(); } catch { /* non presente */ }
+          try { joined.localVideoTrack = await acquirePlainVideo(); }
+          catch (trackError) { videoError = trackError; }
+        }
+        const videoReason = videoError ? agoraMediaErrorReason(videoError) : null;
+        if (videoReason === 'permessi-camera-microfono-negati') {
+          try { joined.filteredSource?.stop?.(); } catch { /* non presente */ }
+          await closeTracks(joined);
+          try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
+          return fallbackStart(diretta, videoReason);
+        }
+        if (videoError) mediaIssues.push('video');
+        if (!joined.localAudioTrack && !joined.localVideoTrack) {
+          // Nessun dispositivo dall'SDK: sonda diretta e, se la
+          // piattaforma i media li concede, UN nuovo tentativo.
+          const probe = await probeMediaDevices(options).catch(() => null);
+          if (probe === 'ok') {
+            mediaIssues.length = 0;
+            try { joined.localAudioTrack = await sdk.createMicrophoneAudioTrack(); } catch { mediaIssues.push('audio'); }
+            if (!joined.localVideoTrack && !filtered) {
+              try { joined.localVideoTrack = await acquirePlainVideo(); }
+              catch { mediaIssues.push('video'); }
+            }
+          }
+          if (!joined.localAudioTrack && !joined.localVideoTrack) {
+            const reason = (probe && probe !== 'ok') ? probe : (videoReason || audioReason || 'connessione-agora-non-riuscita');
             await closeTracks(joined);
             try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
-            return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+            return fallbackStart(diretta, reason);
           }
-          joined.filterMode = wantedCss ? 'anteprima' : null;
         }
+        joined.mediaIssues = mediaIssues;
         if (joinOptions.localElement && joined.localVideoTrack) {
           try { joined.localVideoTrack.play(joinOptions.localElement, { mirror: true }); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
         }
-        await client.publish([joined.localAudioTrack, joined.localVideoTrack]);
+        await client.publish([joined.localAudioTrack, joined.localVideoTrack].filter(Boolean));
       }
       session = joined;
-      return { streamId: channel, playbackUrl: null, mode: 'agora', channel, uid: joined.uid, role: joined.asGuest ? 'ospite' : role, videoFilterMode: joined.filterMode };
+      return { streamId: channel, playbackUrl: null, mode: 'agora', channel, uid: joined.uid, role: joined.asGuest ? 'ospite' : role, videoFilterMode: joined.filterMode, mediaIssues: joined.mediaIssues || [] };
     } catch {
       if (joined) {
         await closeTracks(joined);
@@ -14456,7 +14589,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
 
     getSession() {
       if (!session) return null;
-      return { channel: session.channel, uid: session.uid, role: session.asGuest ? 'ospite' : session.role, videoFilterMode: session.filterMode, remoteUsers: [...session.remoteUsers.values()] };
+      return { channel: session.channel, uid: session.uid, role: session.asGuest ? 'ospite' : session.role, videoFilterMode: session.filterMode, mediaIssues: session.mediaIssues || [], remoteUsers: [...session.remoteUsers.values()] };
     },
 
     // Stato audio/video per partecipante remoto (1.4.9): per ogni
@@ -14959,7 +15092,7 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
       // streamMode e streamFallback viaggiano nel risultato: la
       // schermata deve poter dire all'utente se è davvero in onda
       // oppure se il video non è partito, e perché — 1.2.6.
-      return { ok: true, errors: [], item: live, notificationsSent: recipients.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
+      return { ok: true, errors: [], item: live, notificationsSent: recipients.length, streamMode: live.streamMode, streamFallback: stream.fallback || null, mediaIssues: stream.mediaIssues || [] };
     },
 
     async endLive(liveId) {
@@ -16434,7 +16567,29 @@ function createFirebaseAccountService(auth, db) {
           if (timer && typeof timer.unref === 'function') timer.unref();
         })
       ]);
-      return profile || fbPublicProfile(uid, null, authUser);
+      const loaded = profile || fbPublicProfile(uid, null, authUser);
+      // AUTO-RIPARAZIONE DELL'EMAIL (1.7.4 — prova reale del
+      // 2026-12-31: Gaia non risultava «Cofondatrice» sul
+      // telefono vero). Il riconoscimento della cofondatrice
+      // (src/account.js) legge l'email DAL DOCUMENTO PROFILO:
+      // un documento nato senza email (registrazione da
+      // telefono di una versione precedente, che scriveva
+      // email:'' in ensureProfile) non la contiene, e loadProfile
+      // non incrociava il dato Auth — il distintivo non poteva
+      // comparire per nessuno, né per Gaia stessa né per chi
+      // guarda il suo profilo. Se il documento non ha email ma
+      // l'account Auth ce l'ha, l'email vera è quella: la si usa
+      // subito E la si riscrive nel documento (merge), così il
+      // profilo si ripara da solo al primo accesso e gli ALTRI
+      // utenti — che leggono solo il documento — vedono il
+      // distintivo. Best-effort: un errore di scrittura non
+      // blocca mai l'accesso.
+      const authEmail = String(authUser?.email || '').trim().toLowerCase();
+      if (loaded && authEmail && !String(loaded.email || '').trim()) {
+        try { await profiles().doc(uid).set({ email: authEmail }, { merge: true }); } catch { /* riparazione rimandata al prossimo accesso */ }
+        return { ...loaded, email: authEmail };
+      }
+      return loaded;
     } catch {
       return fbPublicProfile(uid, null, authUser);
     } finally {
@@ -16502,6 +16657,13 @@ function createFirebaseAccountService(auth, db) {
       }
       if (patch.sellerActive !== undefined) clean.sellerActive = patch.sellerActive === true;
       if (patch.stripeOnboarded !== undefined) clean.stripeOnboarded = patch.stripeOnboarded === true;
+      // Auto-riparazione email anche al salvataggio (1.7.4,
+      // stessa radice di loadProfileSafe): se il documento non
+      // ha ancora l'email ma l'account Auth sì, la si scrive —
+      // i riconoscimenti basati sull'email (cofondatrice)
+      // leggono il documento, anche da altri telefoni.
+      const authEmail = String(user.email || '').trim().toLowerCase();
+      if (authEmail && !String(cachedProfile?.email || '').trim()) clean.email = authEmail;
       clean.updatedAt = new Date().toISOString();
       try {
         await profiles().doc(user.uid).set(clean, { merge: true });
@@ -27948,7 +28110,7 @@ function updateBackendUi() {
     const writeText = !lastWriteOutcome
       ? 'nessuna scrittura ancora in questa sessione'
       : `${lastWriteOutcome.label}: ${lastWriteOutcome.ok ? 'riuscita ✓' : `FALLITA ✗ ${lastWriteOutcome.detail}`} (${lastWriteOutcome.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })})`;
-    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.3 (cache v39) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
+    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.4 (cache v40) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
   }
   const badge = document.querySelector('#mode-badge');
   if (badge) {
@@ -28916,7 +29078,12 @@ async function renderGifPickerGrid(term = '') {
   // (data-gif-item + data-gif-url): parte come GIF animata.
   const mineEl = picker.querySelector('[data-gif-mine]');
   if (mineEl) {
-    const mine = await stickerService.listMyGifs(currentAccountId()).catch(() => []);
+    // Difensivo come per gli sticker (1.7.4): un servizio dei
+    // contenuti personali guasto non deve uccidere la scheda
+    // GIF del fornitore, che viene disegnata qui sotto.
+    const mine = typeof stickerService?.listMyGifs === 'function'
+      ? await stickerService.listMyGifs(currentAccountId()).catch(() => [])
+      : [];
     if (emojiPickerCtx == null) return;
     mineEl.innerHTML = mine.length
       ? mine.map(g => `<button type="button" class="gif-cell" data-gif-item="mia-${escapeHtml(g.id)}" data-gif-url="${escapeHtml(g.remoteUrl)}" data-gif-title="La mia GIF"><img src="${escapeHtml(g.remoteUrl)}" alt="Una mia GIF personale"></button>`).join('')
@@ -28974,7 +29141,14 @@ async function renderStickerPickerGrid() {
   }
   if (mineEl) {
     mineEl.innerHTML = '<p class="muted emoji-empty">Carico i tuoi sticker…</p>';
-    const mine = await stickerService.listMyStickers(currentAccountId()).catch(() => []);
+    // Il servizio dei contenuti personali si interroga in modo
+    // difensivo (1.7.4): se non fosse disponibile, la sezione
+    // personale resta vuota ma il pacchetto base qui sopra e il
+    // resto del pannello devono vivere — mai un'intera scheda
+    // morta per un pezzo solo guasto.
+    const mine = typeof stickerService?.listMyStickers === 'function'
+      ? await stickerService.listMyStickers(currentAccountId()).catch(() => [])
+      : [];
     if (emojiPickerCtx == null) return;
     mineEl.innerHTML = mine.length
       ? mine.map(s => `<button type="button" class="sticker-cell" data-sticker-mine-item="${escapeHtml(s.id)}" data-sticker-url="${escapeHtml(s.remoteUrl)}" aria-label="Il tuo sticker"><img src="${escapeHtml(s.remoteUrl)}" alt="Sticker personale"></button>`).join('')
@@ -28994,7 +29168,13 @@ function setEmojiPickerTab(tab) {
 
 function openEmojiPicker({ mode = 'insert', input = null, onPick = null, onGifPick = null, onStickerPick = null, initialTab = 'emoji' } = {}) {
   const picker = document.querySelector('#emoji-picker');
-  if (!picker) return;
+  // Mai un tocco morto (1.7.4 — prova reale del 2026-12-31:
+  // emoticon, GIF, sticker, «Crea GIF» e «Crea sticker» davano
+  // tutti l'impressione di non funzionare, senza nessun
+  // avviso): se il pannello non è nella pagina (guscio e codice
+  // di versioni diverse, caricamento incompleto), il pulsante
+  // non resta muto — si dice cosa è successo e cosa fare.
+  if (!picker) { toast('Il pannello di emoji, GIF e sticker non è caricato: ricarica l’app e riprova.'); return; }
   initEmojiPicker();
   emojiPickerCtx = { mode, input, onPick, onGifPick, onStickerPick };
   // La scheda GIF si vede solo dove una GIF si può usare;
@@ -30441,7 +30621,14 @@ function tileMapLayer(view) {
 // «Satellite» (i pulsanti di livello azzerano la bandierina:
 // è un nuovo tentativo voluto, non un giro a vuoto).
 let satelliteTilesFailed = false;
-let activeTileWatch = null;
+// Osservatori di caricamento PER PALCO (1.7.4): fino alla
+// 1.7.3 l'osservatore era UNO solo per tutta l'app — disegnare
+// la mappa di Esplora CANCELLAVA l'osservatore della mappa
+// grande (e viceversa): il palco rimasto senza osservatore non
+// ripiegava mai sulle Strade e restava scuro per sempre se le
+// sue tile fallivano (una delle strade verso la «mappa nera»
+// della prova reale del 2026-12-31). Ora ogni palco ha il suo.
+const stageTileWatches = new WeakMap();
 
 function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
   if (!stageEl) return;
@@ -30483,13 +30670,26 @@ function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
   stageEl.innerHTML = `
     ${tiles.map(tile => `<img class="map-tile" src="${tile.url}" alt="" style="left:${tile.left}px;top:${tile.top}px" decoding="async" draggable="false">`).join('')}
     ${markersHtml}`;
-  if (activeTileWatch) activeTileWatch.cancel();
+  stageTileWatches.get(stageEl)?.cancel();
   const layerAtPaint = view.layer;
   const watch = createTileLoadWatch({
     expected: tiles.length,
     onSettled: ({ ok }) => {
-      if (activeTileWatch === watch) activeTileWatch = null;
-      if (ok || layerAtPaint !== 'satellite' || satelliteTilesFailed) return;
+      if (stageTileWatches.get(stageEl) === watch) stageTileWatches.delete(stageEl);
+      if (ok) return;
+      if (layerAtPaint !== 'satellite' || satelliteTilesFailed) {
+        // FALLIMENTO TOTALE dichiarato (1.7.4): non è arrivato
+        // nemmeno il livello Strade — il palco è scuro (#0b1c2c)
+        // e senza questo blocco resterebbe uno schermo nero
+        // MUTO, indistinguibile da «l'app è rotta» (prova reale
+        // del 2026-12-31: «la mappa resta nera»). Il messaggio
+        // sta DENTRO il palco, dove l'occhio sta guardando.
+        if (stageEl.isConnected && !stageEl.querySelector('.map-tile-error')) {
+          stageEl.insertAdjacentHTML('beforeend', '<div class="map-tile-error" role="alert">La mappa non si è caricata: controlla la connessione Internet e riprova.</div>');
+        }
+        if (typeof options.onLayerFailed === 'function') options.onLayerFailed();
+        return;
+      }
       // RIPEGO DICHIARATO: satellite non caricato → Strade da
       // sole + avviso visibile, mai più schermo nero in
       // silenzio (prova reale di Gaia, iPhone, web 1.7.1).
@@ -30500,7 +30700,7 @@ function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
       else toast(SATELLITE_FALLBACK_NOTICE);
     }
   });
-  activeTileWatch = watch;
+  stageTileWatches.set(stageEl, watch);
   stageEl.querySelectorAll('img.map-tile').forEach(img => {
     img.addEventListener('load', () => watch.tileLoaded());
     img.addEventListener('error', () => {
@@ -30618,6 +30818,12 @@ async function renderEsploraMappa() {
         draw();
         const note = root.querySelector('[data-map-fallback-note]');
         if (note) { note.textContent = SATELLITE_FALLBACK_NOTICE; note.hidden = false; }
+      },
+      // Nemmeno le Strade sono arrivate (1.7.4): l'avviso sta
+      // anche SOTTO il palco, oltre che dentro (paintTileMap).
+      onLayerFailed: () => {
+        const note = root.querySelector('[data-map-fallback-note]');
+        if (note) { note.textContent = 'La mappa non si è caricata: controlla la connessione Internet e riprova.'; note.hidden = false; }
       }
     });
     stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
@@ -30708,6 +30914,10 @@ async function renderMappaFull() {
         draw();
         const note = root.querySelector('[data-map-fallback-note]');
         if (note) { note.textContent = SATELLITE_FALLBACK_NOTICE; note.hidden = false; }
+      },
+      onLayerFailed: () => {
+        const note = root.querySelector('[data-map-fallback-note]');
+        if (note) { note.textContent = 'La mappa non si è caricata: controlla la connessione Internet e riprova.'; note.hidden = false; }
       }
     });
     stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
@@ -33684,7 +33894,18 @@ async function renderConversationThread(root, me) {
     onGifPick: sendGifFromPicker,
     onStickerPick: sendStickerFromPicker
   });
-  form.querySelector('[data-chat-gifsticker]').addEventListener('click', () => { showChatError(''); openMediaPicker('gif'); });
+  // Apertura del pannello media con rete di sicurezza (1.7.4):
+  // qualsiasi errore nell'apertura diventa un avviso VISIBILE
+  // nella chat, mai un pulsante che sembra morto (prova reale
+  // del 2026-12-31: emoticon, GIF e sticker muti senza avvisi).
+  const openPanelSafely = tab => {
+    showChatError('');
+    try {
+      if (tab === 'gif') openMediaPicker('gif');
+      else openMediaPicker('emoji');
+    } catch { showChatError('Il pannello di emoji, GIF e sticker non si è aperto: ricarica l’app e riprova.'); }
+  };
+  form.querySelector('[data-chat-gifsticker]').addEventListener('click', () => openPanelSafely('gif'));
   // Microfono ⇄ freccetta (punto 10/11): si scambiano in base
   // al contenuto della casella, a ogni battuta e dopo gli
   // inserimenti da pannello emoji.
@@ -33724,7 +33945,7 @@ async function renderConversationThread(root, me) {
   // 'gif': nella bolla si vede animata, come le GIF di galleria).
   form.querySelector('[data-chat-emoji-all]')?.addEventListener('click', () => {
     emojiPanel.hidden = true;
-    openMediaPicker('emoji');
+    openPanelSafely('emoji');
   });
   // Reazioni ai messaggi (1.5.5): il pulsante 😊 sulla bolla
   // apre il selettore in modalità reazione; i chip ri-toccano
@@ -33784,7 +34005,21 @@ async function renderConversationThread(root, me) {
     }
     let stream = null;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { showChatError('Microfono non disponibile: controlla il permesso del microfono per l’app e riprova.'); return; }
+    catch (micError) {
+      // Motivo specifico (1.7.4 — prova reale del 2026-12-31: i
+      // vocali «non funzionavano» e l'unico avviso possibile era
+      // quello dei permessi, anche quando il microfono era
+      // OCCUPATO da un'altra chiamata/app o assente): la stessa
+      // classificazione delle chiamate distingue i casi e dice
+      // il rimedio giusto per ciascuno.
+      const reason = agoraMediaErrorReason(micError);
+      if (reason === 'permessi-camera-microfono-negati') showChatError('Microfono non autorizzato: autorizzalo nelle Impostazioni del telefono per Mani nel Mondo, poi riprova.');
+      else if (reason === 'dispositivo-media-occupato') showChatError('Microfono occupato da un’altra app o da un’altra chiamata su questo telefono: chiudila e riprova.');
+      else if (reason === 'contesto-non-sicuro') showChatError('Il microfono si può usare solo dall’app installata o dal sito ufficiale con connessione sicura, non da dentro un’altra app.');
+      else if (reason === 'camera-microfono-non-disponibili') showChatError('Nessun microfono disponibile su questo dispositivo per l’app: riprova oppure scrivi il messaggio.');
+      else showChatError('Microfono non disponibile: controlla il permesso del microfono per l’app e riprova.');
+      return;
+    }
     // Formato del vocale: PRIMA l'mp4 (AAC), che si riproduce su
     // ogni telefono e browser; il webm/opus resta il ripiego dove
     // l'mp4 non è registrabile (prova reale 1.4.6: vocale webm
@@ -34340,6 +34575,22 @@ async function joinCallMedia(call) {
     if (result && result.mode === 'agora') {
       if (isGroup) { refreshGroupStatus(call); syncGridFromSession(call); } else { setCallStatus('Siete in videochiamata: video e audio sono collegati.'); }
       setCallNote('');
+      // Sessione partita a metà (1.7.4): un dispositivo solo è
+      // guasto (occupato o assente) e la chiamata va avanti con
+      // l'altro — la schermata lo dice in chiaro, così chi è in
+      // chiamata sa perché non si vede o non si sente, invece di
+      // un silenzio senza spiegazioni.
+      const issues = Array.isArray(result.mediaIssues) ? result.mediaIssues : [];
+      if (issues.includes('video') && issues.includes('audio')) {
+        setCallStatus('Chiamata collegata senza il tuo audio e il tuo video.');
+        setCallNote('Fotocamera e microfono non sono partiti su questo telefono: gli altri ti vedono in elenco ma non ti sentono e non ti vedono. Chiudi le altre app che usano fotocamera o microfono e riprova.');
+      } else if (issues.includes('video')) {
+        setCallStatus('Siete in chiamata: il tuo microfono è collegato, la fotocamera no.');
+        setCallNote('La tua fotocamera non è partita (occupata da un’altra app o non disponibile): gli altri ti sentono ma non ti vedono. Chiudi le altre app che usano la fotocamera e riprova.');
+      } else if (issues.includes('audio')) {
+        setCallStatus('Siete in videochiamata: la tua fotocamera è collegata, il microfono no.');
+        setCallNote('Il tuo microfono non è partito (occupato da un’altra app o non disponibile): gli altri ti vedono ma non ti sentono. Chiudi le altre app che usano il microfono e riprova.');
+      }
     } else if (result?.fallback === 'permessi-camera-microfono-negati') {
       // Permessi negati (1.4.5): il rimedio è nelle Impostazioni del
       // telefono, non un «Motivo tecnico» da leggere a metà.
@@ -34356,6 +34607,16 @@ async function joinCallMedia(call) {
       // libreria Agora non arriva e il video non può partire.
       setCallStatus('Chiamata aperta, ma il video non è partito.');
       setCallNote('Il componente video non si è caricato: controlla la connessione Internet, chiudi la chiamata e riprova.');
+    } else if (result?.fallback === 'camera-microfono-non-disponibili' || result?.fallback === 'dispositivo-media-occupato' || result?.fallback === 'contesto-non-sicuro') {
+      // Motivi media specifici (1.7.4): dispositivi assenti,
+      // dispositivi occupati da un'altra app/chiamata, ambiente
+      // non sicuro. Fino alla 1.7.3 il primo di questi cadeva nel
+      // ramo generico e la schermata mostrava «Motivo tecnico:
+      // camera-microfono-non-disponibili» — un codice, non una
+      // spiegazione (prova reale del 2026-12-31). Ora ogni motivo
+      // ha la sua frase con il rimedio, da liveFallbackUserMessage.
+      setCallStatus('Chiamata aperta, ma il video non è partito.');
+      setCallNote(liveFallbackUserMessage(result.fallback));
     } else {
       setCallStatus('Chiamata aperta, ma il video non è partito in questo ambiente.');
       setCallNote(`Motivo tecnico: ${result?.fallback || 'video-non-disponibile'}. La chiamata risulta aperta: potete chiuderla con il pulsante qui sotto.`);
@@ -38817,7 +39078,18 @@ $('#live-form').addEventListener('submit', async event => {
     form.reset();
     renderLive();
     if (result.streamMode === 'agora') {
-      toast(`Diretta avviata: sei in onda.${replayNote}`);
+      // Diretta in onda ma a metà (1.7.4): un dispositivo non è
+      // partito (microfono occupato o fotocamera occupata) e la
+      // diretta va avanti con l'altro — detto subito, non
+      // scoperto dagli spettatori.
+      const liveIssues = Array.isArray(result.mediaIssues) ? result.mediaIssues : [];
+      if (liveIssues.includes('audio') && !liveIssues.includes('video')) {
+        toast(`Diretta avviata: sei in onda, ma il microfono non è partito (occupato da un’altra app): gli spettatori ti vedono e non ti sentono.${replayNote}`);
+      } else if (liveIssues.includes('video') && !liveIssues.includes('audio')) {
+        toast(`Diretta avviata: sei in onda, ma la fotocamera non è partita (occupata da un’altra app): gli spettatori ti sentono e non ti vedono.${replayNote}`);
+      } else {
+        toast(`Diretta avviata: sei in onda.${replayNote}`);
+      }
     } else if (result.streamFallback) {
       // Solo ambiente locale/demo: nel cloud l'avvio con ripiego
       // fallisce PRIMA (niente diretta simulata, 1.7.0) e il

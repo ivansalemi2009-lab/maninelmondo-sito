@@ -208,7 +208,29 @@ export function createFirebaseAccountService(auth, db) {
           if (timer && typeof timer.unref === 'function') timer.unref();
         })
       ]);
-      return profile || fbPublicProfile(uid, null, authUser);
+      const loaded = profile || fbPublicProfile(uid, null, authUser);
+      // AUTO-RIPARAZIONE DELL'EMAIL (1.7.4 — prova reale del
+      // 2026-12-31: Gaia non risultava «Cofondatrice» sul
+      // telefono vero). Il riconoscimento della cofondatrice
+      // (src/account.js) legge l'email DAL DOCUMENTO PROFILO:
+      // un documento nato senza email (registrazione da
+      // telefono di una versione precedente, che scriveva
+      // email:'' in ensureProfile) non la contiene, e loadProfile
+      // non incrociava il dato Auth — il distintivo non poteva
+      // comparire per nessuno, né per Gaia stessa né per chi
+      // guarda il suo profilo. Se il documento non ha email ma
+      // l'account Auth ce l'ha, l'email vera è quella: la si usa
+      // subito E la si riscrive nel documento (merge), così il
+      // profilo si ripara da solo al primo accesso e gli ALTRI
+      // utenti — che leggono solo il documento — vedono il
+      // distintivo. Best-effort: un errore di scrittura non
+      // blocca mai l'accesso.
+      const authEmail = String(authUser?.email || '').trim().toLowerCase();
+      if (loaded && authEmail && !String(loaded.email || '').trim()) {
+        try { await profiles().doc(uid).set({ email: authEmail }, { merge: true }); } catch { /* riparazione rimandata al prossimo accesso */ }
+        return { ...loaded, email: authEmail };
+      }
+      return loaded;
     } catch {
       return fbPublicProfile(uid, null, authUser);
     } finally {
@@ -276,6 +298,13 @@ export function createFirebaseAccountService(auth, db) {
       }
       if (patch.sellerActive !== undefined) clean.sellerActive = patch.sellerActive === true;
       if (patch.stripeOnboarded !== undefined) clean.stripeOnboarded = patch.stripeOnboarded === true;
+      // Auto-riparazione email anche al salvataggio (1.7.4,
+      // stessa radice di loadProfileSafe): se il documento non
+      // ha ancora l'email ma l'account Auth sì, la si scrive —
+      // i riconoscimenti basati sull'email (cofondatrice)
+      // leggono il documento, anche da altri telefoni.
+      const authEmail = String(user.email || '').trim().toLowerCase();
+      if (authEmail && !String(cachedProfile?.email || '').trim()) clean.email = authEmail;
       clean.updatedAt = new Date().toISOString();
       try {
         await profiles().doc(user.uid).set(clean, { merge: true });

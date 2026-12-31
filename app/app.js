@@ -16,7 +16,7 @@ import { canModerateGroup, createGroupService, groupRole, isGroupMember, searchG
 import { buildDuetFields, duetCreditLabel, duetsAllowedFor, isDuet, linkDuetVideos, pickDuetMimeType } from './duetti.js';
 import { FACE_EFFECTS, createFaceDetector, createFaceOverlayPainter, createFaceTracker, faceEffectById, isFaceTrackingSupported } from './effetti-viso.js';
 import { audioPlaybackUrl, chatMediaTypeForFile, createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, voiceFileNameForMime } from './media.js';
-import { COIN_PACKS, GIFT_CATALOG, LIVE_REACTION_KINDS, LIVE_VIDEO_FILTERS, createGiftService, createAgoraStreamingProvider, createLiveService, heartBurst, liveFallbackUserMessage, liveReactionCounts, liveReactionIcon, liveVideoFilter, mediaPermissionsDeniedMessage } from './live.js';
+import { COIN_PACKS, GIFT_CATALOG, LIVE_REACTION_KINDS, LIVE_VIDEO_FILTERS, agoraMediaErrorReason, createGiftService, createAgoraStreamingProvider, createLiveService, heartBurst, liveFallbackUserMessage, liveReactionCounts, liveReactionIcon, liveVideoFilter, mediaPermissionsDeniedMessage } from './live.js';
 import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
 import { contactsPickerAvailable, maskPhoneNumber, normalizePhoneNumber, prepareContactsForLookup } from './telefono.js';
 import { createBackendServices, probeBackendReachable } from './firebase.js';
@@ -287,7 +287,7 @@ function updateBackendUi() {
     const writeText = !lastWriteOutcome
       ? 'nessuna scrittura ancora in questa sessione'
       : `${lastWriteOutcome.label}: ${lastWriteOutcome.ok ? 'riuscita ✓' : `FALLITA ✗ ${lastWriteOutcome.detail}`} (${lastWriteOutcome.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })})`;
-    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.3 (cache v39) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
+    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.4 (cache v40) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
   }
   const badge = document.querySelector('#mode-badge');
   if (badge) {
@@ -1255,7 +1255,12 @@ async function renderGifPickerGrid(term = '') {
   // (data-gif-item + data-gif-url): parte come GIF animata.
   const mineEl = picker.querySelector('[data-gif-mine]');
   if (mineEl) {
-    const mine = await stickerService.listMyGifs(currentAccountId()).catch(() => []);
+    // Difensivo come per gli sticker (1.7.4): un servizio dei
+    // contenuti personali guasto non deve uccidere la scheda
+    // GIF del fornitore, che viene disegnata qui sotto.
+    const mine = typeof stickerService?.listMyGifs === 'function'
+      ? await stickerService.listMyGifs(currentAccountId()).catch(() => [])
+      : [];
     if (emojiPickerCtx == null) return;
     mineEl.innerHTML = mine.length
       ? mine.map(g => `<button type="button" class="gif-cell" data-gif-item="mia-${escapeHtml(g.id)}" data-gif-url="${escapeHtml(g.remoteUrl)}" data-gif-title="La mia GIF"><img src="${escapeHtml(g.remoteUrl)}" alt="Una mia GIF personale"></button>`).join('')
@@ -1313,7 +1318,14 @@ async function renderStickerPickerGrid() {
   }
   if (mineEl) {
     mineEl.innerHTML = '<p class="muted emoji-empty">Carico i tuoi sticker…</p>';
-    const mine = await stickerService.listMyStickers(currentAccountId()).catch(() => []);
+    // Il servizio dei contenuti personali si interroga in modo
+    // difensivo (1.7.4): se non fosse disponibile, la sezione
+    // personale resta vuota ma il pacchetto base qui sopra e il
+    // resto del pannello devono vivere — mai un'intera scheda
+    // morta per un pezzo solo guasto.
+    const mine = typeof stickerService?.listMyStickers === 'function'
+      ? await stickerService.listMyStickers(currentAccountId()).catch(() => [])
+      : [];
     if (emojiPickerCtx == null) return;
     mineEl.innerHTML = mine.length
       ? mine.map(s => `<button type="button" class="sticker-cell" data-sticker-mine-item="${escapeHtml(s.id)}" data-sticker-url="${escapeHtml(s.remoteUrl)}" aria-label="Il tuo sticker"><img src="${escapeHtml(s.remoteUrl)}" alt="Sticker personale"></button>`).join('')
@@ -1333,7 +1345,13 @@ function setEmojiPickerTab(tab) {
 
 function openEmojiPicker({ mode = 'insert', input = null, onPick = null, onGifPick = null, onStickerPick = null, initialTab = 'emoji' } = {}) {
   const picker = document.querySelector('#emoji-picker');
-  if (!picker) return;
+  // Mai un tocco morto (1.7.4 — prova reale del 2026-12-31:
+  // emoticon, GIF, sticker, «Crea GIF» e «Crea sticker» davano
+  // tutti l'impressione di non funzionare, senza nessun
+  // avviso): se il pannello non è nella pagina (guscio e codice
+  // di versioni diverse, caricamento incompleto), il pulsante
+  // non resta muto — si dice cosa è successo e cosa fare.
+  if (!picker) { toast('Il pannello di emoji, GIF e sticker non è caricato: ricarica l’app e riprova.'); return; }
   initEmojiPicker();
   emojiPickerCtx = { mode, input, onPick, onGifPick, onStickerPick };
   // La scheda GIF si vede solo dove una GIF si può usare;
@@ -2780,7 +2798,14 @@ function tileMapLayer(view) {
 // «Satellite» (i pulsanti di livello azzerano la bandierina:
 // è un nuovo tentativo voluto, non un giro a vuoto).
 let satelliteTilesFailed = false;
-let activeTileWatch = null;
+// Osservatori di caricamento PER PALCO (1.7.4): fino alla
+// 1.7.3 l'osservatore era UNO solo per tutta l'app — disegnare
+// la mappa di Esplora CANCELLAVA l'osservatore della mappa
+// grande (e viceversa): il palco rimasto senza osservatore non
+// ripiegava mai sulle Strade e restava scuro per sempre se le
+// sue tile fallivano (una delle strade verso la «mappa nera»
+// della prova reale del 2026-12-31). Ora ogni palco ha il suo.
+const stageTileWatches = new WeakMap();
 
 function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
   if (!stageEl) return;
@@ -2822,13 +2847,26 @@ function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
   stageEl.innerHTML = `
     ${tiles.map(tile => `<img class="map-tile" src="${tile.url}" alt="" style="left:${tile.left}px;top:${tile.top}px" decoding="async" draggable="false">`).join('')}
     ${markersHtml}`;
-  if (activeTileWatch) activeTileWatch.cancel();
+  stageTileWatches.get(stageEl)?.cancel();
   const layerAtPaint = view.layer;
   const watch = createTileLoadWatch({
     expected: tiles.length,
     onSettled: ({ ok }) => {
-      if (activeTileWatch === watch) activeTileWatch = null;
-      if (ok || layerAtPaint !== 'satellite' || satelliteTilesFailed) return;
+      if (stageTileWatches.get(stageEl) === watch) stageTileWatches.delete(stageEl);
+      if (ok) return;
+      if (layerAtPaint !== 'satellite' || satelliteTilesFailed) {
+        // FALLIMENTO TOTALE dichiarato (1.7.4): non è arrivato
+        // nemmeno il livello Strade — il palco è scuro (#0b1c2c)
+        // e senza questo blocco resterebbe uno schermo nero
+        // MUTO, indistinguibile da «l'app è rotta» (prova reale
+        // del 2026-12-31: «la mappa resta nera»). Il messaggio
+        // sta DENTRO il palco, dove l'occhio sta guardando.
+        if (stageEl.isConnected && !stageEl.querySelector('.map-tile-error')) {
+          stageEl.insertAdjacentHTML('beforeend', '<div class="map-tile-error" role="alert">La mappa non si è caricata: controlla la connessione Internet e riprova.</div>');
+        }
+        if (typeof options.onLayerFailed === 'function') options.onLayerFailed();
+        return;
+      }
       // RIPEGO DICHIARATO: satellite non caricato → Strade da
       // sole + avviso visibile, mai più schermo nero in
       // silenzio (prova reale di Gaia, iPhone, web 1.7.1).
@@ -2839,7 +2877,7 @@ function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
       else toast(SATELLITE_FALLBACK_NOTICE);
     }
   });
-  activeTileWatch = watch;
+  stageTileWatches.set(stageEl, watch);
   stageEl.querySelectorAll('img.map-tile').forEach(img => {
     img.addEventListener('load', () => watch.tileLoaded());
     img.addEventListener('error', () => {
@@ -2957,6 +2995,12 @@ async function renderEsploraMappa() {
         draw();
         const note = root.querySelector('[data-map-fallback-note]');
         if (note) { note.textContent = SATELLITE_FALLBACK_NOTICE; note.hidden = false; }
+      },
+      // Nemmeno le Strade sono arrivate (1.7.4): l'avviso sta
+      // anche SOTTO il palco, oltre che dentro (paintTileMap).
+      onLayerFailed: () => {
+        const note = root.querySelector('[data-map-fallback-note]');
+        if (note) { note.textContent = 'La mappa non si è caricata: controlla la connessione Internet e riprova.'; note.hidden = false; }
       }
     });
     stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
@@ -3047,6 +3091,10 @@ async function renderMappaFull() {
         draw();
         const note = root.querySelector('[data-map-fallback-note]');
         if (note) { note.textContent = SATELLITE_FALLBACK_NOTICE; note.hidden = false; }
+      },
+      onLayerFailed: () => {
+        const note = root.querySelector('[data-map-fallback-note]');
+        if (note) { note.textContent = 'La mappa non si è caricata: controlla la connessione Internet e riprova.'; note.hidden = false; }
       }
     });
     stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
@@ -6023,7 +6071,18 @@ async function renderConversationThread(root, me) {
     onGifPick: sendGifFromPicker,
     onStickerPick: sendStickerFromPicker
   });
-  form.querySelector('[data-chat-gifsticker]').addEventListener('click', () => { showChatError(''); openMediaPicker('gif'); });
+  // Apertura del pannello media con rete di sicurezza (1.7.4):
+  // qualsiasi errore nell'apertura diventa un avviso VISIBILE
+  // nella chat, mai un pulsante che sembra morto (prova reale
+  // del 2026-12-31: emoticon, GIF e sticker muti senza avvisi).
+  const openPanelSafely = tab => {
+    showChatError('');
+    try {
+      if (tab === 'gif') openMediaPicker('gif');
+      else openMediaPicker('emoji');
+    } catch { showChatError('Il pannello di emoji, GIF e sticker non si è aperto: ricarica l’app e riprova.'); }
+  };
+  form.querySelector('[data-chat-gifsticker]').addEventListener('click', () => openPanelSafely('gif'));
   // Microfono ⇄ freccetta (punto 10/11): si scambiano in base
   // al contenuto della casella, a ogni battuta e dopo gli
   // inserimenti da pannello emoji.
@@ -6063,7 +6122,7 @@ async function renderConversationThread(root, me) {
   // 'gif': nella bolla si vede animata, come le GIF di galleria).
   form.querySelector('[data-chat-emoji-all]')?.addEventListener('click', () => {
     emojiPanel.hidden = true;
-    openMediaPicker('emoji');
+    openPanelSafely('emoji');
   });
   // Reazioni ai messaggi (1.5.5): il pulsante 😊 sulla bolla
   // apre il selettore in modalità reazione; i chip ri-toccano
@@ -6123,7 +6182,21 @@ async function renderConversationThread(root, me) {
     }
     let stream = null;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { showChatError('Microfono non disponibile: controlla il permesso del microfono per l’app e riprova.'); return; }
+    catch (micError) {
+      // Motivo specifico (1.7.4 — prova reale del 2026-12-31: i
+      // vocali «non funzionavano» e l'unico avviso possibile era
+      // quello dei permessi, anche quando il microfono era
+      // OCCUPATO da un'altra chiamata/app o assente): la stessa
+      // classificazione delle chiamate distingue i casi e dice
+      // il rimedio giusto per ciascuno.
+      const reason = agoraMediaErrorReason(micError);
+      if (reason === 'permessi-camera-microfono-negati') showChatError('Microfono non autorizzato: autorizzalo nelle Impostazioni del telefono per Mani nel Mondo, poi riprova.');
+      else if (reason === 'dispositivo-media-occupato') showChatError('Microfono occupato da un’altra app o da un’altra chiamata su questo telefono: chiudila e riprova.');
+      else if (reason === 'contesto-non-sicuro') showChatError('Il microfono si può usare solo dall’app installata o dal sito ufficiale con connessione sicura, non da dentro un’altra app.');
+      else if (reason === 'camera-microfono-non-disponibili') showChatError('Nessun microfono disponibile su questo dispositivo per l’app: riprova oppure scrivi il messaggio.');
+      else showChatError('Microfono non disponibile: controlla il permesso del microfono per l’app e riprova.');
+      return;
+    }
     // Formato del vocale: PRIMA l'mp4 (AAC), che si riproduce su
     // ogni telefono e browser; il webm/opus resta il ripiego dove
     // l'mp4 non è registrabile (prova reale 1.4.6: vocale webm
@@ -6679,6 +6752,22 @@ async function joinCallMedia(call) {
     if (result && result.mode === 'agora') {
       if (isGroup) { refreshGroupStatus(call); syncGridFromSession(call); } else { setCallStatus('Siete in videochiamata: video e audio sono collegati.'); }
       setCallNote('');
+      // Sessione partita a metà (1.7.4): un dispositivo solo è
+      // guasto (occupato o assente) e la chiamata va avanti con
+      // l'altro — la schermata lo dice in chiaro, così chi è in
+      // chiamata sa perché non si vede o non si sente, invece di
+      // un silenzio senza spiegazioni.
+      const issues = Array.isArray(result.mediaIssues) ? result.mediaIssues : [];
+      if (issues.includes('video') && issues.includes('audio')) {
+        setCallStatus('Chiamata collegata senza il tuo audio e il tuo video.');
+        setCallNote('Fotocamera e microfono non sono partiti su questo telefono: gli altri ti vedono in elenco ma non ti sentono e non ti vedono. Chiudi le altre app che usano fotocamera o microfono e riprova.');
+      } else if (issues.includes('video')) {
+        setCallStatus('Siete in chiamata: il tuo microfono è collegato, la fotocamera no.');
+        setCallNote('La tua fotocamera non è partita (occupata da un’altra app o non disponibile): gli altri ti sentono ma non ti vedono. Chiudi le altre app che usano la fotocamera e riprova.');
+      } else if (issues.includes('audio')) {
+        setCallStatus('Siete in videochiamata: la tua fotocamera è collegata, il microfono no.');
+        setCallNote('Il tuo microfono non è partito (occupato da un’altra app o non disponibile): gli altri ti vedono ma non ti sentono. Chiudi le altre app che usano il microfono e riprova.');
+      }
     } else if (result?.fallback === 'permessi-camera-microfono-negati') {
       // Permessi negati (1.4.5): il rimedio è nelle Impostazioni del
       // telefono, non un «Motivo tecnico» da leggere a metà.
@@ -6695,6 +6784,16 @@ async function joinCallMedia(call) {
       // libreria Agora non arriva e il video non può partire.
       setCallStatus('Chiamata aperta, ma il video non è partito.');
       setCallNote('Il componente video non si è caricato: controlla la connessione Internet, chiudi la chiamata e riprova.');
+    } else if (result?.fallback === 'camera-microfono-non-disponibili' || result?.fallback === 'dispositivo-media-occupato' || result?.fallback === 'contesto-non-sicuro') {
+      // Motivi media specifici (1.7.4): dispositivi assenti,
+      // dispositivi occupati da un'altra app/chiamata, ambiente
+      // non sicuro. Fino alla 1.7.3 il primo di questi cadeva nel
+      // ramo generico e la schermata mostrava «Motivo tecnico:
+      // camera-microfono-non-disponibili» — un codice, non una
+      // spiegazione (prova reale del 2026-12-31). Ora ogni motivo
+      // ha la sua frase con il rimedio, da liveFallbackUserMessage.
+      setCallStatus('Chiamata aperta, ma il video non è partito.');
+      setCallNote(liveFallbackUserMessage(result.fallback));
     } else {
       setCallStatus('Chiamata aperta, ma il video non è partito in questo ambiente.');
       setCallNote(`Motivo tecnico: ${result?.fallback || 'video-non-disponibile'}. La chiamata risulta aperta: potete chiuderla con il pulsante qui sotto.`);
@@ -11156,7 +11255,18 @@ $('#live-form').addEventListener('submit', async event => {
     form.reset();
     renderLive();
     if (result.streamMode === 'agora') {
-      toast(`Diretta avviata: sei in onda.${replayNote}`);
+      // Diretta in onda ma a metà (1.7.4): un dispositivo non è
+      // partito (microfono occupato o fotocamera occupata) e la
+      // diretta va avanti con l'altro — detto subito, non
+      // scoperto dagli spettatori.
+      const liveIssues = Array.isArray(result.mediaIssues) ? result.mediaIssues : [];
+      if (liveIssues.includes('audio') && !liveIssues.includes('video')) {
+        toast(`Diretta avviata: sei in onda, ma il microfono non è partito (occupato da un’altra app): gli spettatori ti vedono e non ti sentono.${replayNote}`);
+      } else if (liveIssues.includes('video') && !liveIssues.includes('audio')) {
+        toast(`Diretta avviata: sei in onda, ma la fotocamera non è partita (occupata da un’altra app): gli spettatori ti sentono e non ti vedono.${replayNote}`);
+      } else {
+        toast(`Diretta avviata: sei in onda.${replayNote}`);
+      }
     } else if (result.streamFallback) {
       // Solo ambiente locale/demo: nel cloud l'avvio con ripiego
       // fallisce PRIMA (niente diretta simulata, 1.7.0) e il

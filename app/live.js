@@ -633,16 +633,36 @@ export function loadAgoraSdk(doc = agoraDefaultDocument(), timeoutMs = 15000) {
   }).catch(() => null);
 }
 
-// Errori di accesso a telecamera/microfono (permesso negato dal
-// browser, oppure dispositivi non disponibili): vanno distinti dagli
+// Errori di accesso a telecamera/microfono: vanno distinti dagli
 // altri guasti di connessione, perché per l'utente il rimedio è
-// diverso (autorizzare i permessi nelle impostazioni del browser,
-// non «riprovare e basta»). Restituisce il motivo di ripiego
+// diverso per ciascun tipo (autorizzare i permessi nelle
+// impostazioni, chiudere l'altra app che usa il microfono,
+// aprire l'app in un ambiente sicuro…). Restituisce il motivo
 // specifico, oppure null se l'errore non riguarda i media — 1.2.6.
+//
+// AMPLIATA in 1.7.4 (prova reale del 2026-12-31: videochiamata
+// con Gaia morta con un generico «non disponibile»): la mappa
+// precedente conosceva solo «negati» e «non disponibili» e gli
+// errori più comuni sui telefoni veri cadevano fuori da
+// entrambe — NotReadableError/TrackStartError (dispositivo
+// OCCUPATO da un'altra app o da un'altra chiamata: è il caso
+// del microfono preso da un'altra chiamata sullo stesso
+// telefono) tornavano null e la schermata mostrava un motivo
+// tecnico sbagliato («connessione non riuscita»). Ora ogni
+// famiglia ha il suo motivo e il suo rimedio:
+//  - permessi negati (NotAllowedError, PERMISSION_DENIED);
+//  - dispositivo occupato (NotReadableError, TrackStartError,
+//    «could not start», «in use»);
+//  - contesto non sicuro (SecurityError: pagina non HTTPS o
+//    WebView che non espone i media in modo sicuro);
+//  - dispositivi assenti/non supportati (NotFoundError,
+//    DevicesNotFoundError, NotSupportedError, CAN_NOT_GET_MEDIA).
 export function agoraMediaErrorReason(error) {
   const text = `${error?.name || ''} ${error?.code || ''} ${error?.message || ''}`;
-  if (/notallowed|permission|denied/i.test(text)) return 'permessi-camera-microfono-negati';
-  if (/notsupported|not supported|can_not_get_media|mediastream|getusermedia|notfound|no device/i.test(text)) return 'camera-microfono-non-disponibili';
+  if (/notallowed|permission|denied|not allowed/i.test(text)) return 'permessi-camera-microfono-negati';
+  if (/notreadable|trackstart|could not start|in use|busy|not readable|device.*occupied|occupat/i.test(text)) return 'dispositivo-media-occupato';
+  if (/securityerror|secure context|insecure|not secure/i.test(text)) return 'contesto-non-sicuro';
+  if (/notfound|devicesnotfound|notsupported|not supported|can_not_get_media|mediastream|getusermedia|no device|overconstrained/i.test(text)) return 'camera-microfono-non-disponibili';
   return null;
 }
 
@@ -668,6 +688,10 @@ export function liveFallbackUserMessage(reason) {
   switch (reason) {
     case 'permessi-camera-microfono-negati':
       return 'Fotocamera o microfono non autorizzati: autorizzali nelle Impostazioni del telefono per Mani nel Mondo, poi riprova.';
+    case 'dispositivo-media-occupato':
+      return 'Fotocamera o microfono sono già usati da un’altra app o da un’altra chiamata su questo telefono: chiudila e riprova.';
+    case 'contesto-non-sicuro':
+      return 'Il video non è partito: fotocamera e microfono si possono usare solo dall’app installata o dal sito ufficiale con connessione sicura, non da dentro un’altra app.';
     case 'camera-microfono-non-disponibili':
       return 'Il video non è partito: questo dispositivo non dà accesso a fotocamera e microfono dall’app. Riprova.';
     case 'token-mancante':
@@ -769,6 +793,55 @@ function agoraMediaEnvironment(options) {
     setInterval: (fn, ms) => g.setInterval(fn, ms),
     clearInterval: id => g.clearInterval(id)
   };
+}
+
+// SONDA MEDIA DIRETTA (1.7.4): quando l'SDK non riesce a creare
+// NESSUNA delle due tracce, prima di dichiarare il fallimento si
+// chiede fotocamera+microfono DIRETTAMENTE alla piattaforma
+// (getUserMedia del browser/WebView), una volta sola. Serve a
+// tre cose, tutte viste mancare nella prova reale del
+// 2026-12-31 (videochiamata partita con «Camera/microfono non
+// disponibile» e nessuna via d'uscita):
+//  - su Android è questa richiesta diretta a far comparire il
+//    permesso di SISTEMA (il ponte Capacitor intercetta la
+//    richiesta della pagina e mostra il dialogo): se il
+//    permesso non era mai stato chiesto, la sonda lo chiede
+//    invece di lasciare un fallimento muto;
+//  - l'errore della piattaforma è la verità sul motivo
+//    (negato / occupato / assente / contesto non sicuro) e
+//    classifica il ripiego meglio di qualsiasi errore interno
+//    dell'SDK;
+//  - se la sonda RIESCE, i dispositivi ci sono e sono liberi:
+//    chi chiama ritenta la creazione delle tracce una volta.
+// Ritorna 'ok', un motivo di agoraMediaErrorReason, oppure null
+// se l'ambiente non offre getUserMedia (la sonda non si può
+// fare: decide l'errore dell'SDK). Le tracce della sonda si
+// chiudono subito: non resta nessuna fotocamera accesa.
+export async function probeMediaDevices(options = {}) {
+  const env = agoraMediaEnvironment(options);
+  if (!env || typeof env.getUserMedia !== 'function') return null;
+  let stream = null;
+  try {
+    stream = await env.getUserMedia({ audio: true, video: true });
+    return 'ok';
+  } catch (error) {
+    const reason = agoraMediaErrorReason(error);
+    if (reason) return reason;
+    // Errore non classificato sulla richiesta doppia: si prova
+    // un dispositivo alla volta, il primo motivo chiaro vince.
+    for (const constraints of [{ audio: true, video: false }, { audio: false, video: true }]) {
+      try {
+        const single = await env.getUserMedia(constraints);
+        try { single?.getTracks?.().forEach(t => t.stop?.()); } catch { /* già chiuse */ }
+      } catch (singleError) {
+        const singleReason = agoraMediaErrorReason(singleError);
+        if (singleReason) return singleReason;
+      }
+    }
+    return 'camera-microfono-non-disponibili';
+  } finally {
+    try { stream?.getTracks?.().forEach(t => t.stop?.()); } catch { /* già chiuse */ }
+  }
 }
 
 // Verso di una fotocamera dalla sua etichetta (1.5.3): le
@@ -1253,7 +1326,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     let joined = null;
     try {
       const client = sdk.createClient({ mode: 'live', codec: 'vp8' });
-      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, remoteUsers: new Map(), mediaState: new Map(), subscribeChains: new Map(), remoteElement: joinOptions.remoteElement || null };
+      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, mediaIssues: [], remoteUsers: new Map(), mediaState: new Map(), subscribeChains: new Map(), remoteElement: joinOptions.remoteElement || null };
       client.on('user-joined', user => {
         joined.remoteUsers.set(user?.uid, user);
         emit('user-joined', { user, channel });
@@ -1289,18 +1362,48 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
       joined.uid = await client.join(cfg.appId, channel, tokenResult.token, uid);
       if (role === 'host') {
         // Conduttore (o ospite che trasmette): pubblica microfono e
-        // telecamera nel canale. Se il browser nega i permessi (o
-        // non ha i dispositivi), il ripiego dichiara il motivo
-        // specifico: la schermata lo mostra all'utente, mai un
-        // fallimento muto — 1.2.6.
+        // telecamera nel canale.
+        //
+        // ACQUISIZIONE PER DISPOSITIVO (1.7.4 — prova reale del
+        // 2026-12-31: la videochiamata con Gaia moriva intera con
+        // «Camera/microfono non disponibile» anche quando UN
+        // dispositivo solo era guasto). Fino alla 1.7.3 la catena
+        // era tutto-o-niente: microfono e fotocamera si prendevano
+        // in sequenza e il primo errore buttava via TUTTA la
+        // sessione, anche col dispositivo sano già acquisito.
+        // Ora:
+        //  - ogni dispositivo si prende da solo, con UN secondo
+        //    tentativo (i guasti momentanei — dispositivo occupato
+        //    per un istante — non devono uccidere la chiamata);
+        //  - PERMESSO NEGATO su un dispositivo: stop dichiarato
+        //    col motivo permessi (1.2.6: il rimedio è nelle
+        //    Impostazioni del telefono; partire con metà chiamata
+        //    senza dirlo sarebbe peggio);
+        //  - altro guasto su UN dispositivo (occupato, assente):
+        //    la sessione parte con l'altro e il risultato dichiara
+        //    mediaIssues — la schermata dice quale dei due manca;
+        //  - ENTRAMBI i dispositivi guasti: sonda diretta alla
+        //    piattaforma (probeMediaDevices: fa comparire il
+        //    permesso di sistema se non era mai stato chiesto e
+        //    classifica il motivo vero); se la sonda riesce, si
+        //    ritenta l'SDK una volta; altrimenti ripiego
+        //    dichiarato col motivo specifico, mai un fallimento
+        //    muto né un codice tecnico.
+        const mediaIssues = [];
+        let audioError = null;
         try {
           joined.localAudioTrack = await sdk.createMicrophoneAudioTrack();
-        } catch (trackError) {
-          const reason = agoraMediaErrorReason(trackError);
+        } catch {
+          try { joined.localAudioTrack = await sdk.createMicrophoneAudioTrack(); }
+          catch (secondError) { audioError = secondError; }
+        }
+        const audioReason = audioError ? agoraMediaErrorReason(audioError) : null;
+        if (audioReason === 'permessi-camera-microfono-negati') {
           await closeTracks(joined);
           try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
-          return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+          return fallbackStart(diretta, audioReason);
         }
+        if (audioError) mediaIssues.push('audio');
         // Filtro sul flusso (1.4.2): se il conduttore ha scelto un
         // filtro, la traccia video nasce dal canvas filtrato e gli
         // spettatori ricevono il video già filtrato (filterMode
@@ -1314,33 +1417,63 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         // canvas anche senza filtro colore: è il solo modo per
         // disegnare l'accessorio DENTRO il flusso pubblicato.
         if ((wantedCss || facePainter) && !joined.asGuest) filtered = await createFilteredVideoTrack(sdk, wantedCss, options);
+        let videoError = null;
+        // Acquisizione della fotocamera normale in UN punto solo
+        // (1.7.4): primo tentativo e ritentativo dopo la sonda
+        // passano dalla stessa funzione — e dall'helper HD
+        // unico (1.5.3).
+        const acquirePlainVideo = async () => {
+          // Traccia fotocamera in HD (1.5.3): con ripiego
+          // automatico senza encoderConfig se il dispositivo
+          // la rifiuta — la chiamata parte comunque.
+          const track = await createCameraTrackWithFallback(sdk);
+          joined.filterMode = wantedCss ? 'anteprima' : null;
+          return track;
+        };
         if (filtered) {
           if (facePainter) { try { filtered.setFaceOverlay(facePainter); } catch { /* aggancio fallito: video filtrato senza maschera */ } }
           joined.localVideoTrack = filtered.track;
           joined.filteredSource = filtered;
           joined.filterMode = 'flusso';
         } else {
-          try {
-            // Traccia fotocamera in HD (1.5.3): con ripiego
-            // automatico senza encoderConfig se il dispositivo
-            // la rifiuta — la chiamata parte comunque.
-            joined.localVideoTrack = await createCameraTrackWithFallback(sdk);
-          } catch (trackError) {
-            const reason = agoraMediaErrorReason(trackError);
-            try { joined.filteredSource?.stop?.(); } catch { /* non presente */ }
+          try { joined.localVideoTrack = await acquirePlainVideo(); }
+          catch (trackError) { videoError = trackError; }
+        }
+        const videoReason = videoError ? agoraMediaErrorReason(videoError) : null;
+        if (videoReason === 'permessi-camera-microfono-negati') {
+          try { joined.filteredSource?.stop?.(); } catch { /* non presente */ }
+          await closeTracks(joined);
+          try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
+          return fallbackStart(diretta, videoReason);
+        }
+        if (videoError) mediaIssues.push('video');
+        if (!joined.localAudioTrack && !joined.localVideoTrack) {
+          // Nessun dispositivo dall'SDK: sonda diretta e, se la
+          // piattaforma i media li concede, UN nuovo tentativo.
+          const probe = await probeMediaDevices(options).catch(() => null);
+          if (probe === 'ok') {
+            mediaIssues.length = 0;
+            try { joined.localAudioTrack = await sdk.createMicrophoneAudioTrack(); } catch { mediaIssues.push('audio'); }
+            if (!joined.localVideoTrack && !filtered) {
+              try { joined.localVideoTrack = await acquirePlainVideo(); }
+              catch { mediaIssues.push('video'); }
+            }
+          }
+          if (!joined.localAudioTrack && !joined.localVideoTrack) {
+            const reason = (probe && probe !== 'ok') ? probe : (videoReason || audioReason || 'connessione-agora-non-riuscita');
             await closeTracks(joined);
             try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
-            return fallbackStart(diretta, reason || 'connessione-agora-non-riuscita');
+            return fallbackStart(diretta, reason);
           }
-          joined.filterMode = wantedCss ? 'anteprima' : null;
         }
+        joined.mediaIssues = mediaIssues;
         if (joinOptions.localElement && joined.localVideoTrack) {
           try { joined.localVideoTrack.play(joinOptions.localElement, { mirror: true }); videoElements.local = joinOptions.localElement; applyVideoFilter(joinOptions.localElement); } catch { /* anteprima non disponibile */ }
         }
-        await client.publish([joined.localAudioTrack, joined.localVideoTrack]);
+        await client.publish([joined.localAudioTrack, joined.localVideoTrack].filter(Boolean));
       }
       session = joined;
-      return { streamId: channel, playbackUrl: null, mode: 'agora', channel, uid: joined.uid, role: joined.asGuest ? 'ospite' : role, videoFilterMode: joined.filterMode };
+      return { streamId: channel, playbackUrl: null, mode: 'agora', channel, uid: joined.uid, role: joined.asGuest ? 'ospite' : role, videoFilterMode: joined.filterMode, mediaIssues: joined.mediaIssues || [] };
     } catch {
       if (joined) {
         await closeTracks(joined);
@@ -1361,7 +1494,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
 
     getSession() {
       if (!session) return null;
-      return { channel: session.channel, uid: session.uid, role: session.asGuest ? 'ospite' : session.role, videoFilterMode: session.filterMode, remoteUsers: [...session.remoteUsers.values()] };
+      return { channel: session.channel, uid: session.uid, role: session.asGuest ? 'ospite' : session.role, videoFilterMode: session.filterMode, mediaIssues: session.mediaIssues || [], remoteUsers: [...session.remoteUsers.values()] };
     },
 
     // Stato audio/video per partecipante remoto (1.4.9): per ogni
@@ -1864,7 +1997,7 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       // streamMode e streamFallback viaggiano nel risultato: la
       // schermata deve poter dire all'utente se è davvero in onda
       // oppure se il video non è partito, e perché — 1.2.6.
-      return { ok: true, errors: [], item: live, notificationsSent: recipients.length, streamMode: live.streamMode, streamFallback: stream.fallback || null };
+      return { ok: true, errors: [], item: live, notificationsSent: recipients.length, streamMode: live.streamMode, streamFallback: stream.fallback || null, mediaIssues: stream.mediaIssues || [] };
     },
 
     async endLive(liveId) {
