@@ -1,5 +1,18 @@
 :root{color-scheme:light;--ink:#17212b;--muted:#5b6b7a;--blue:#123c69;--blue2:#1d6f8e;--sky:#e8f2fb;--orange:#f59e0b;--card:#fff;--line:#d8e2ec;--danger:#b42318}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f0f2f5;color:var(--ink);padding-bottom:82px}
+/* SCHERMO FERMO (release 1.7.1, punto 8 — richiesta di Ivan e
+   Gaia): l'app non è un sito. La pagina intera NON scorre e
+   NON rimbalza più: barra alta e barra bassa restano ferme,
+   scorre solo il contenuto centrale (main) dove serve — feed,
+   liste, chat. Trascinando con le dita fuori dalle zone di
+   contenuto lo schermo non si muove. Dirette e videochiamate
+   sono già schermi fissi a tutto schermo. */
+html{height:100%;overscroll-behavior:none}
+body{height:100dvh;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:none;padding-bottom:0}
+main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;width:100%;padding-bottom:96px}
+body.in-video main{overflow:hidden}
+body.in-video #view-video{height:100%}
+body.in-video #view-video .video-feed {height:100%;min-height:0}
 /* Distacco dalla barra di stato del telefono (1.7.0, prova
    reale 1.6.1): l'app disegna a tutto schermo (edge-to-edge) e
    barra alta, tasto Indietro e ricerca finivano SOTTO
@@ -30,7 +43,7 @@ button.primary{background:var(--blue);color:white;border-color:var(--blue);font-
 .catalog{display:grid;gap:10px;margin-top:14px}.catalog-item{background:white;border:1px solid var(--line);border-radius:16px;padding:13px}.catalog-item strong{display:block}.catalog-item span{color:var(--muted)}
 .form fieldset{border:1px solid var(--line);border-radius:16px}.check{display:flex!important;grid-template-columns:auto 1fr;align-items:start}.check input{width:auto;margin-top:3px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 video{width:100%;max-height:480px;border-radius:16px;background:black}.error{color:var(--danger);font-weight:700}.boot-diagnostics{margin:10px 4px 0;padding:8px 10px;border:1px dashed var(--danger);border-radius:10px;color:var(--danger);font-size:.82rem;line-height:1.45;word-break:break-word}.links{display:flex;gap:14px;flex-wrap:wrap;margin:18px 0}.links a{color:var(--blue);font-weight:700}
-.bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;align-items:end;padding:4px max(8px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -2px 14px rgba(18,60,105,.08)}
+.bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;align-items:end;padding:4px max(8px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -2px 14px rgba(18,60,105,.08)}
 .bottom-nav .nav-btn{position:relative;border:0;background:transparent;min-width:0;padding:3px 2px 1px;font-size:.75rem;font-weight:700;line-height:1.15;color:#7b8a99;display:grid;justify-items:center;gap:2px;border-radius:14px}
 .bottom-nav .nav-btn svg{width:26px;height:26px;fill:currentColor}
 .bottom-nav .nav-btn .nav-badge{position:absolute;top:0;right:calc(50% - 21px)}
@@ -1100,10 +1113,136 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 
 /* GIF in chat a dimensione piena (prova reale 1.6.1: erano
    minuscole): la GIF riempie la bolla fino a 320px, nitida. */
-.bubble .chat-gif{max-width:320px;width:100%}
+.chat-bubble .chat-gif{max-width:320px;width:100%}
 /* Pannello effetti della chiamata: nascosto finché non lo si
    apre dal tastino «✨ Effetti» (1.7.0). */
 .call-filters[hidden]{display:none}
 /* Riga visualizzazioni sotto l'autore della storia (1.7.0):
    chip sempre visibile + elenco spettatori per l'autore. */
 .story-views-row{position:absolute;top:calc(70px + env(safe-area-inset-top));left:12px;z-index:3}
+
+/* ================= RELEASE 1.7.1 ================= */
+/* Spazio per la barra bassa dentro la zona che scorre
+   (schermo fermo, punto 8): vince sulle regole precedenti. */
+main{padding-bottom:96px}
+/* --- Chat stile WhatsApp (punti 9-12) --- */
+/* Riga sotto ogni messaggio: giorno · orario e, per i propri
+   messaggi, le spunte (una = inviato, due = letto; blu quando
+   letto). Per i vocali propri: «🎧 Ascoltato» quando il
+   destinatario lo ha riprodotto (estensione punto 9). */
+.chat-meta{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:3px;font-size:.68rem;color:var(--muted);line-height:1}
+.chat-bubble:not(.mine) .chat-meta{justify-content:flex-start}
+.chat-ticks{font-weight:800;letter-spacing:-2px;color:#8a9ba8}
+.chat-ticks.read{color:#2f9be8}
+.chat-played{color:#2f9be8;font-weight:700}
+/* Barra di scrittura UNICA (punti 10-12): un solo simbolo per
+   i media (foglio con Foto e video / GIF / Sticker), emoji,
+   casella, e DENTRO la barra il microfono (casella vuota) o
+   la freccetta di invio (con testo). Niente più barra separata
+   sotto, niente simbolo «cinema». */
+.chat-composer{display:flex;flex-direction:column;gap:6px}
+.chat-bar{display:flex;align-items:center;gap:4px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 6px}
+.chat-bar-btn{flex:0 0 auto;width:42px;height:42px;border:0;border-radius:50%;background:transparent;font-size:1.3rem;display:grid;place-items:center;padding:0}
+.chat-bar-btn:active{background:var(--sky)}
+.chat-input{flex:1;min-width:0;border:0!important;background:transparent!important;padding:8px 4px!important;border-radius:0!important}
+.chat-input:focus{outline:none}
+.chat-send-btn{background:var(--blue);color:#fff}
+.chat-mic-btn{background:var(--blue);color:#fff}
+.chat-media-sheet{display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px}
+.chat-media-sheet button{display:flex;align-items:center;gap:10px;border:0;background:#f4f7fa;border-radius:12px;padding:12px;font-weight:650;text-align:left}
+/* Sticker in chat (punto 14): bolla trasparente, immagine
+   grande; le reazioni restano sotto come per ogni messaggio
+   (punto 16). */
+.chat-bubble.sticker-bubble{background:transparent;box-shadow:none;padding:4px}
+.chat-sticker-img{width:150px;height:150px;object-fit:contain;display:block}
+.chat-sticker-emoji{font-size:4.2rem;line-height:1.1;display:block;text-align:center;padding:2px 6px}
+.sticker-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:6px 0}
+.sticker-cell{border:1px solid var(--line);background:#fff;border-radius:14px;min-height:64px;display:grid;place-items:center;font-size:2rem;padding:4px}
+.sticker-cell img{width:56px;height:56px;object-fit:contain}
+.sticker-create-btn{width:100%;margin-top:8px}
+.sticker-editor{position:fixed;inset:0;z-index:80;background:rgba(10,18,28,.55);display:grid;place-items:end center;padding:0}
+.sticker-editor[hidden]{display:none}
+.sticker-editor-sheet{background:#fff;width:min(94vw,480px);max-height:88dvh;overflow-y:auto;border-radius:22px 22px 0 0;padding:16px}
+.sticker-crop-box{display:grid;gap:10px;margin-top:10px}
+.sticker-crop-box canvas{width:min(78vw,340px);height:auto;aspect-ratio:1;margin:0 auto;border-radius:18px;background:repeating-conic-gradient(#eef2f6 0% 25%,#dde5ec 0% 50%) 0 0/24px 24px;touch-action:none;cursor:grab}
+.sticker-zoom{display:flex;align-items:center;gap:10px;font-weight:650}
+.sticker-zoom input{flex:1}
+/* Cuore al tocco nelle storie (punto 2). */
+.story-tap-heart{position:absolute;z-index:6;font-size:3rem;pointer-events:none;transform:translate(-50%,-50%);animation:story-heart-rise 0.9s ease-out forwards;text-shadow:0 2px 10px rgba(0,0,0,.35)}
+@keyframes story-heart-rise{0%{opacity:0;scale:.4}18%{opacity:1;scale:1.15}100%{opacity:0;translate:0 -90px;scale:1}}
+/* --- Barre comandi solo simboli (punto 7) --- */
+.call-actions-bar{gap:14px}
+.call-icon-btn{width:56px;height:56px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:1.45rem;display:grid;place-items:center;padding:0;backdrop-filter:blur(4px)}
+.call-icon-btn.off{background:#e5484d;color:#fff}
+.call-end-btn{background:#e5484d;color:#fff;transform:rotate(135deg)}
+.call-more-bar{position:absolute;left:0;right:0;bottom:calc(86px + env(safe-area-inset-bottom));z-index:5;display:flex;gap:10px;justify-content:center;padding:0 14px}
+.call-more-bar[hidden]{display:none}
+.call-more-bar button{display:flex;align-items:center;gap:8px;border-radius:999px;padding:10px 16px;font-weight:700}
+.call-local{bottom:170px}
+.live-icon-btn{width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:1.2rem;display:grid;place-items:center;padding:0}
+.live-icon-btn.off{background:#e5484d}
+/* --- Mappa a tasselli veri, satellite (punto 15) --- */
+.tile-map-stage{position:relative;overflow:hidden;background:#0b1c2c;border-radius:18px;touch-action:none;user-select:none;-webkit-user-select:none}
+.tile-map-stage.full{height:min(62dvh,560px)}
+.tile-map-stage.mini{height:220px}
+.map-tile{position:absolute;width:256px;height:256px;max-width:none;border:0;pointer-events:none}
+.map-pin{position:absolute;transform:translate(-50%,-100%);background:transparent;border:0;font-size:1.5rem;line-height:1;padding:2px;cursor:pointer;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
+.map-pin .map-pin-count{position:absolute;top:-4px;right:-8px;background:#e5484d;color:#fff;border-radius:999px;font-size:.62rem;font-weight:800;padding:1px 5px}
+.tile-map-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.tile-map-attrib{font-size:.68rem;color:var(--muted)}
+.tile-map-zoom{margin-left:auto;display:flex;gap:6px}
+.tile-map-zoom button{width:40px;height:40px;border-radius:50%;font-size:1.15rem;padding:0}
+/* --- Assistente (punto 17) --- */
+.assistant-messages{display:flex;flex-direction:column;gap:8px;max-height:52dvh;overflow-y:auto;padding:6px 2px;overscroll-behavior:contain}
+.assistant-msg{max-width:85%;border-radius:16px;padding:10px 13px;background:#fff;box-shadow:0 1px 3px rgba(18,60,105,.08);white-space:pre-wrap;line-height:1.45}
+.assistant-msg.mine{align-self:flex-end;background:var(--blue);color:#fff}
+.assistant-msg.theirs{align-self:flex-start}
+.assistant-form{display:flex;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 6px;margin-top:8px}
+.assistant-form input{flex:1;min-width:0;border:0!important;background:transparent!important;padding:8px 4px!important}
+.assistant-form input:focus{outline:none}
+/* Anteprima condivisa in chat (punto 18). */
+.chat-shared-card{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:rgba(255,255,255,.65);border:1px solid var(--line);border-radius:14px;padding:8px;margin:0 0 4px}
+.chat-bubble.mine .chat-shared-card{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.35);color:#fff}
+.chat-shared-thumb{width:56px;height:56px;object-fit:cover;border-radius:10px;flex:0 0 auto}
+.chat-shared-icon{font-size:1.8rem;flex:0 0 auto}
+.chat-shared-text{display:flex;flex-direction:column;gap:1px;min-width:0}
+.chat-shared-text span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-shared-open{font-size:.72rem;font-weight:700;color:var(--blue2)}
+.chat-bubble.mine .chat-shared-open{color:#bfe3ff}
+/* Calendario (punto 19). */
+.cal-head{display:flex;align-items:center;gap:10px;margin:10px 0}
+.cal-head strong{flex:1;text-align:center;font-size:1.05rem;text-transform:capitalize}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal-dow{text-align:center;font-size:.72rem;font-weight:700;color:var(--muted);padding:4px 0}
+.cal-day{position:relative;border:1px solid var(--line);background:#fff;border-radius:12px;min-height:52px;padding:5px;font-size:.85rem;text-align:left}
+.cal-day.out{opacity:.35}
+.cal-day.today{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.cal-day.selected{background:var(--sky);border-color:var(--blue)}
+.cal-dots{position:absolute;left:5px;bottom:4px;display:flex;gap:3px}
+.cal-dots i{width:7px;height:7px;border-radius:50%;background:var(--orange);display:block}
+.cal-event{display:flex;gap:8px;align-items:flex-start;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:6px 0}
+.cal-event-main{flex:1;min-width:0}
+.cal-event-kind{font-size:.7rem;font-weight:800;color:var(--blue2);text-transform:uppercase;letter-spacing:.04em}
+/* Cuore al tocco sul palco della diretta (punto 2): nasce nel
+   punto toccato e sale da lì, non dal fondo. */
+.live-heart.tap{bottom:auto;animation-duration:1.5s}
+/* Selettore di condivisione (punto 18) ed evidenziazione del
+   contenuto aperto da una condivisione. */
+.share-person{display:flex;align-items:center;gap:10px;width:100%;border:0;background:#fff;border-bottom:1px solid var(--line);padding:10px 6px;text-align:left}
+.share-person-name{flex:1;font-weight:650}
+.share-send-label{background:var(--blue);color:#fff;border-radius:999px;padding:6px 14px;font-weight:700;font-size:.85rem}
+.shared-highlight{outline:3px solid var(--orange);outline-offset:2px}
+/* Spotify nel Profilo e nelle storie (punto 20). */
+.spotify-playlists{display:grid;gap:8px;margin:10px 0}
+.spotify-playlist,.spotify-track{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px 10px;text-align:left}
+.spotify-playlist img,.spotify-track img{width:44px;height:44px;border-radius:8px;object-fit:cover}
+.spotify-playlist-note{font-size:1.5rem}
+.spotify-playlist-text{flex:1;display:flex;flex-direction:column}
+.spotify-playlist-text small{color:var(--muted)}
+#story-spotify-tracks{display:grid;gap:8px;margin-top:8px}
+.story-spotify-card{position:absolute;left:10px;right:10px;bottom:64px;display:flex;align-items:center;gap:10px;background:rgba(10,14,24,.82);color:#fff;border-radius:12px;padding:8px 10px}
+.story-spotify-card img{width:40px;height:40px;border-radius:8px;object-fit:cover}
+.story-spotify-text{flex:1;display:flex;flex-direction:column;min-width:0}
+.story-spotify-text small{opacity:.8}
+.story-spotify-link{color:#7ee2a0;font-weight:700;text-decoration:none;white-space:nowrap}
+.story-spotify-note{font-size:1.4rem}

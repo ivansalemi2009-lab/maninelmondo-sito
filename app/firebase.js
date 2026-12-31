@@ -40,7 +40,7 @@
 
 import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
 import { createAccountService, validateLogin, validateProfileUpdate, validateRegistration } from './account.js';
-import { DATA_COLLECTIONS, createDataStore, isChatMessagesCollection, isKnownCollection, validateAiVideo, validateBadge, validateBeforeAfter, validateCall, validateChallenge, validateChatMessage, validateCoinEntry, validateColleagueSearch, validateConversation, validateFairEvent, validateFamilyStory, validateFollow, validateGameChallenge, validateGameResult, validateGift, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateStoryLike, validateVideoView, validateVideoPrize, validateChatReaction, validateMomentComment, validateMomentReaction, isMomentCommentsCollection, isMomentReactionsCollection, validateTrick, validateLiveProduct, validateLiveAuction, validateAuctionBid, isAuctionBidsCollection, validateOrder } from './store.js';
+import { DATA_COLLECTIONS, createDataStore, isChatMessagesCollection, isKnownCollection, validateAiVideo, validateBadge, validateBeforeAfter, validateCall, validateChallenge, validateChatMessage, validateCoinEntry, validateColleagueSearch, validateConversation, validateFairEvent, validateFamilyStory, validateFollow, validateGameChallenge, validateGameResult, validateGift, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateStoryLike, validateVideoView, validateVideoPrize, validateChatReaction, validateMomentComment, validateMomentReaction, isMomentCommentsCollection, isMomentReactionsCollection, validateTrick, validateLiveProduct, validateLiveAuction, validateAuctionBid, isAuctionBidsCollection, validateOrder, validateSticker, validateCalendarEvent, validateSpotifyLink } from './store.js';
 import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, isStoryExpired, storyExpiresAt, validateStoryMedia, validateVideoFile, validateVideoRecord, VIDEO_STATES } from './media.js';
 import { LIVE_VISIBILITIES, MATCH_DURATION_SECONDS, createAgoraStreamingProvider, createLiveService, createLocalStreamingProvider, isLiveStale, liveGuestInvite, liveReactionCounts, liveReactionKind, liveVideoFilter, liveVisibleTo, matchScoreFromEvents, matchWinnerId, sanitizeLiveIdList, sanitizeMatch, validateLive, liveTitleOrDefault, liveFallbackUserMessage } from './live.js';
 import { dedupeById, extractHashtags } from './core.js';
@@ -393,6 +393,9 @@ const FIRESTORE_VALIDATORS = {
   videoViews: validateVideoView,
   videoPrizes: validateVideoPrize,
   chatReactions: validateChatReaction,
+  stickers: validateSticker,
+  calendarEvents: validateCalendarEvent,
+  spotifyLinks: validateSpotifyLink,
   questions: validateQuestion,
   groups: validateGroup,
   shiftSwaps: validateShiftSwap,
@@ -500,6 +503,16 @@ export function createFirestoreDataStore(db) {
     async listWhereArrayContains(collection, field, value) {
       checkCollection(collection);
       const snap = await coll(collection).where(field, 'array-contains', value).get();
+      return snapToItems(snap);
+    },
+
+    // Elenco vincolato «campo uguale a valore» (1.7.1): forma
+    // dimostrabile per le regole «solo il proprietario»
+    // (calendarEvents, stickers): senza il vincolo where la
+    // lettura a elenco verrebbe negata dalle regole.
+    async listWhereEqual(collection, field, value) {
+      checkCollection(collection);
+      const snap = await coll(collection).where(field, '==', value).get();
       return snapToItems(snap);
     },
 
@@ -702,9 +715,29 @@ export function createCloudStoryService(store, options = {}) {
       // propria storia ci si aggiungeva da soli alle viste.
       if (viewer === String(story.ownerId || '')) return { ok: true, errors: [], item: story, viewCount: views.length };
       if (views.includes(viewer)) return { ok: true, errors: [], item: story, viewCount: views.length };
-      const updated = await store.update('stories', storyId, { views: [...views, viewer] });
+      let updated = await store.update('stories', storyId, { views: [...views, viewer] });
+      if (!updated.ok) {
+        // Secondo tentativo con rilettura (1.7.1, punto 1): la
+        // scrittura delle viste è un aggiornamento dell'intero
+        // documento fatto da un ALTRO utente; se il primo giro
+        // fallisce (documento cambiato nel frattempo, rete),
+        // si rilegge e si riprova una volta sola prima di
+        // dichiarare il fallimento — e alla fine si RILEGGE il
+        // documento: il conteggio restituito è quello davvero
+        // salvato sul server, non quello sperato.
+        const fresh = await store.getById('stories', storyId).catch(() => null);
+        const freshViews = Array.isArray(fresh?.views) ? fresh.views : [];
+        if (fresh && !freshViews.includes(viewer)) {
+          updated = await store.update('stories', storyId, { views: [...freshViews, viewer] });
+        }
+      }
       if (!updated.ok) return { ok: false, errors: updated.errors || ['Visualizzazione non registrata.'] };
-      return { ok: true, errors: [], item: updated.item, viewCount: views.length + 1 };
+      const saved = await store.getById('stories', storyId).catch(() => null);
+      const savedViews = Array.isArray(saved?.views) ? saved.views : null;
+      if (savedViews && !savedViews.includes(viewer)) {
+        return { ok: false, errors: ['Visualizzazione non registrata sul server.'] };
+      }
+      return { ok: true, errors: [], item: saved || updated.item, viewCount: savedViews ? savedViews.length : views.length + 1 };
     },
 
     storyViewCount(story) {
@@ -898,10 +931,23 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
     async endLive(liveId) {
       const live = await store.getById('lives', liveId);
       if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
-      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
-      await provider.stop(live);
+      // Chiusura garantita (1.7.1, punto 4): come nel servizio
+      // locale — il provider si ferma SEMPRE (anche a documento
+      // già concluso) e il documento si chiude comunque se lo
+      // stop lancia: mai una diretta «finita» con la fotocamera
+      // ancora accesa.
+      let stopError = null;
+      try { await provider.stop(live); } catch (error) { stopError = error; }
+      if (live.state !== 'in-diretta') {
+        return stopError
+          ? { ok: false, errors: ['Chiusura del video non riuscita: riprova.'] }
+          : { ok: false, errors: ['La diretta non è in corso.'], item: live, alreadyEnded: true };
+      }
       const updated = await store.update('lives', liveId, { state: 'conclusa', endedAt: new Date().toISOString() });
-      return { ok: true, errors: [], item: updated.item };
+      if (!updated.ok) return updated;
+      return stopError
+        ? { ok: false, errors: ['Diretta conclusa, ma la chiusura del video ha dato errore: controlla che la fotocamera sia spenta.'], item: updated.item }
+        : { ok: true, errors: [], item: updated.item };
     },
 
     async getLive(liveId) {

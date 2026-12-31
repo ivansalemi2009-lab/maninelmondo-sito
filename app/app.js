@@ -23,7 +23,15 @@ import { createBackendServices, probeBackendReachable } from './firebase.js';
 import { ATTREZZI_BANK, ATTREZZO_QUIZ_BANK, FASI_BANK, GAME_DEFS, NOVITA_FEATURES, NOVITA_GROUPS, QUIZ_LAMPO_BANK, QUIZ_MESTIERI_BANK, SICUREZZA_BANK, createChoiceGame, createMemoryGame, createNovitaService, createOrderGame, createTimedQuiz, createTrueFalseGame, fetchWeather, gameChallengeOutcome, gameDef, medalTier, novitaFeature } from './novita.js';
 import { ARCADE_DANGERS, aimStop, aimTick, arcadeMoveBasket, arcadeSecondsLeft, arcadeStep, balancePush, balanceSecondsLeft, balanceTick, conveyorTap, conveyorTick, countAnswer, countTick, createAimGame, createArcadeGame, createBalanceGame, createConveyorGame, createCountGame, createDodgeGame, createFlashGame, createGoNoGoGame, createHuntGame, createIntruderGame, createMatchGame, createMissingPhaseGame, createPairsGame, createPathGame, createPopGame, createReflexGame, createSafetyDashGame, createSequenceGame, createSortGame, createStackGame, createTimedMemoryGame, createWheelGame, createWordGame, dodgeStep, flashTap, flashTick, gngCurrent, gngTap, gngTick, huntSecondsLeft, huntTap, huntTick, intruderTap, intruderTick, matchAnswer, matchTick, missingPhaseAnswer, missingPhaseTick, pairsSelect, pairsTick, pathTap, pathTick, phasesSecondsLeft, phasesTap, phasesTick, popSecondsLeft, popTap, popTick, reflexTap, reflexTick, safetyDashAnswer, safetyDashTick, sequenceTap, sequenceToShow, sortChoose, sortSecondsLeft, sortTick, stackDrop, stackTick, timedMemoryClose, timedMemoryFlip, timedMemoryTick, wheelStop, wheelTick, wordAnswer, wordTick } from './arcade.js';
 import { AI_SERVER_BASE, AI_VIDEO_KINDS, AI_VIDEO_LEVELS, aiLevelById, aiPrice, createAiVideoService } from './ai-video.js';
-import { chatOtherParticipant, chatTotalUnread, chatUnreadFor, createChatService, summarizeMessageReactions } from './chat.js';
+import { chatOtherParticipant, chatTotalUnread, chatUnreadFor, createChatService, summarizeMessageReactions, messageDayTimeLabel, messageReceiptFor } from './chat.js';
+import { BASE_STICKER_PACK, createStickerService, computeStickerCrop } from './stickers.js';
+import {
+  tilesForView, projectToScreen, panTileView, zoomTileView,
+  clampZoom, MAP_DEFAULT_ZOOM, MAP_LAYERS
+} from './mappa-tiles.js';
+import { createAssistantService, ASSISTANT_UNAVAILABLE_TEXT } from './assistant.js';
+import { createCalendarService, calendarMonthGrid, calendarDayKey, eventsOnDay, dueCalendarReminders, CALENDAR_EVENT_KINDS, calendarEventKind } from './calendario.js';
+import { createSpotifyService, spotifyTrackToStoryMusic, isSpotifyStoryMusic, SPOTIFY_UNAVAILABLE_TEXT } from './spotify.js';
 import { CALL_RING_TIMEOUT_MS, callEndReasonText, callIsGroup, callOtherParty, createCallService, createChromeAutoHide, groupCallJoined, groupCallMembers, groupCallName, groupGridLayout } from './calls.js';
 import { AUCTION_DURATIONS_SEC, auctionCurrentPriceCents, auctionMinNextBidCents, auctionSummaryText, auctionTimeLeftMs, createShopService, formatEuroCents, isSellerProfile, shopTotalCents } from './shop.js';
 import { canSellerAcceptPayments, createPaymentsService, orderIsExpired, orderTotalCents } from './payments.js';
@@ -163,6 +171,15 @@ let viewCounterService = createViewCounterService(localDataStore, premioVideoSer
 let groupService = createGroupService(localDataStore);
 let aiVideoService = createAiVideoService(localDataStore);
 let chatService = createChatService(localDataStore);
+// Sticker personali (1.7.1, punto 14): servizio sullo stesso
+// archivio della chat; si risincronizza col backend attivo
+// insieme agli altri servizi quando il cloud si accende.
+let stickerService = createStickerService(localDataStore);
+let calendarService = createCalendarService(localDataStore);
+// Assistente in app (1.7.1, punto 17): parla solo col token
+// server del progetto; nessuna chiave qui dentro.
+const assistantService = createAssistantService();
+const spotifyService = createSpotifyService();
 let callService = createCallService(localDataStore);
 let shopService = null;
 let paymentsService = null;
@@ -268,7 +285,7 @@ function updateBackendUi() {
     const writeText = !lastWriteOutcome
       ? 'nessuna scrittura ancora in questa sessione'
       : `${lastWriteOutcome.label}: ${lastWriteOutcome.ok ? 'riuscita ✓' : `FALLITA ✗ ${lastWriteOutcome.detail}`} (${lastWriteOutcome.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })})`;
-    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.0 (cache v36) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
+    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.1 (cache v37) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
   }
   const badge = document.querySelector('#mode-badge');
   if (badge) {
@@ -446,6 +463,8 @@ async function bootBackend() {
     groupService = createGroupService(backend.dataStore);
     aiVideoService = createAiVideoService(backend.dataStore);
     chatService = createChatService(backend.dataStore);
+    stickerService = createStickerService(backend.dataStore);
+    calendarService = createCalendarService(backend.dataStore);
     callService = createCallService(backend.dataStore);
     shopService = createShopService(backend.dataStore, { accountService, chatService });
     paymentsService = createPaymentsService(backend.dataStore, { chatService });
@@ -1225,6 +1244,7 @@ async function renderGifPickerGrid(term = '') {
   if (!picker) return;
   const noteEl = picker.querySelector('[data-gif-note]');
   const gridEl = picker.querySelector('[data-gif-grid]');
+  if (!gridEl) return;
   if (!isGifConfigured(GIF_CONFIG)) {
     // Senza chiave: la scheda lo dice e NON parte nessuna
     // chiamata (il servizio stesso rifiuta senza chiave).
@@ -1247,9 +1267,42 @@ async function renderGifPickerGrid(term = '') {
     if (result.ok) gifTrendingCache = result;
   }
   if (emojiPickerCtx == null) return;
-  gridEl.innerHTML = result.ok && result.items.length
+  // Esiti distinti (1.7.1, punto 13): limite del provider,
+  // errore di rete/servizio e «nessun risultato» NON sono la
+  // stessa cosa — prima ogni fallimento diventava «Nessuna
+  // GIF trovata» e il guasto vero restava invisibile.
+  if (!result.ok) {
+    const message = result.rateLimited
+      ? (result.errors?.[0] || 'Troppe richieste GIF in questo momento: riprova tra poco.')
+      : (result.errors?.[0] || 'Le GIF non rispondono: controlla la connessione e riprova.');
+    gridEl.innerHTML = `<p class="muted emoji-empty">${escapeHtml(message)}</p>`;
+    return;
+  }
+  gridEl.innerHTML = result.items.length
     ? result.items.map(item => `<button type="button" class="gif-cell" data-gif-item="${escapeHtml(item.id)}" data-gif-url="${escapeHtml(item.url)}" data-gif-title="${escapeHtml(item.title)}"><img src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.title)}" loading="lazy"></button>`).join('')
-    : `<p class="muted emoji-empty">${escapeHtml(result.rateLimited ? (result.errors?.[0] || 'Troppe richieste GIF in questo momento: riprova tra poco.') : 'Nessuna GIF trovata.')}</p>`;
+    : '<p class="muted emoji-empty">Nessuna GIF trovata per questa ricerca.</p>';
+}
+
+// Scheda STICKER del selettore (1.7.1, punto 14): pacchetto
+// base (emoji grandi pronte) + sticker personali dell'utente
+// (creati dalle sue foto con l'editor). Il tocco consegna lo
+// sticker a onStickerPick del chiamante (in chat: invio).
+async function renderStickerPickerGrid() {
+  const picker = document.querySelector('#emoji-picker');
+  if (!picker) return;
+  const baseEl = picker.querySelector('[data-sticker-grid]');
+  const mineEl = picker.querySelector('[data-sticker-mine]');
+  if (baseEl) {
+    baseEl.innerHTML = BASE_STICKER_PACK.map(s => `<button type="button" class="sticker-cell" data-sticker-base="${escapeHtml(s.id)}" aria-label="Sticker ${escapeHtml(s.name)}">${s.emoji}</button>`).join('');
+  }
+  if (mineEl) {
+    mineEl.innerHTML = '<p class="muted emoji-empty">Carico i tuoi sticker…</p>';
+    const mine = await stickerService.listMyStickers(currentAccountId()).catch(() => []);
+    if (emojiPickerCtx == null) return;
+    mineEl.innerHTML = mine.length
+      ? mine.map(s => `<button type="button" class="sticker-cell" data-sticker-mine-item="${escapeHtml(s.id)}" data-sticker-url="${escapeHtml(s.remoteUrl)}" aria-label="Il tuo sticker"><img src="${escapeHtml(s.remoteUrl)}" alt="Sticker personale"></button>`).join('')
+      : '<p class="muted emoji-empty">Non hai ancora sticker tuoi: creane uno da una foto col pulsante qui sotto.</p>';
+  }
 }
 
 function setEmojiPickerTab(tab) {
@@ -1258,19 +1311,40 @@ function setEmojiPickerTab(tab) {
   picker.querySelectorAll('[data-picker-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.pickerTab === tab));
   picker.querySelectorAll('[data-picker-pane]').forEach(pane => { pane.hidden = pane.dataset.pickerPane !== tab; });
   if (tab === 'gif') renderGifPickerGrid(String(picker.querySelector('[data-gif-search]')?.value || '').trim());
+  else if (tab === 'sticker') renderStickerPickerGrid();
   else renderEmojiPickerGrid();
 }
 
-function openEmojiPicker({ mode = 'insert', input = null, onPick = null, onGifPick = null } = {}) {
+function openEmojiPicker({ mode = 'insert', input = null, onPick = null, onGifPick = null, onStickerPick = null, initialTab = 'emoji' } = {}) {
   const picker = document.querySelector('#emoji-picker');
   if (!picker) return;
   initEmojiPicker();
-  emojiPickerCtx = { mode, input, onPick, onGifPick };
-  // La scheda GIF si vede solo dove una GIF si può usare.
+  emojiPickerCtx = { mode, input, onPick, onGifPick, onStickerPick };
+  // La scheda GIF si vede solo dove una GIF si può usare;
+  // quella Sticker solo dove uno sticker si può inviare.
   const gifTab = picker.querySelector('[data-picker-tab="gif"]');
   if (gifTab) gifTab.hidden = !onGifPick;
+  const stickerTab = picker.querySelector('[data-picker-tab="sticker"]');
+  if (stickerTab) stickerTab.hidden = !onStickerPick;
   picker.hidden = false;
-  setEmojiPickerTab('emoji');
+  setEmojiPickerTab(initialTab === 'gif' && !onGifPick ? 'emoji' : initialTab === 'sticker' && !onStickerPick ? 'emoji' : initialTab);
+}
+
+// Apertura diretta sulla scheda Sticker dalla chat (1.7.1).
+function openChatStickerPicker(root, me, conv, showChatError) {
+  openEmojiPicker({
+    mode: 'insert',
+    initialTab: 'sticker',
+    input: root.querySelector('#chat-form [name="text"]'),
+    onStickerPick: async sticker => {
+      const payload = sticker.url
+        ? { mediaUrl: sticker.url, mediaType: 'sticker', text: '' }
+        : { mediaType: 'sticker', stickerEmoji: sticker.emoji, text: '' };
+      const result = await chatService.sendMediaMessage(conv.id, me, payload).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+      if (!result.ok) { showChatError(result.errors.join(' ')); return; }
+      renderConversationThread(root, me);
+    }
+  });
 }
 
 function closeEmojiPicker() {
@@ -1321,12 +1395,144 @@ function initEmojiPicker() {
       closeEmojiPicker();
       callback(item);
     }
+    const stickerBaseBtn = event.target.closest('[data-sticker-base]');
+    if (stickerBaseBtn && emojiPickerCtx?.onStickerPick) {
+      const callback = emojiPickerCtx.onStickerPick;
+      const packItem = BASE_STICKER_PACK.find(s => s.id === stickerBaseBtn.dataset.stickerBase);
+      closeEmojiPicker();
+      if (packItem) callback({ emoji: packItem.emoji });
+      return;
+    }
+    const stickerMineBtn = event.target.closest('[data-sticker-mine-item]');
+    if (stickerMineBtn && emojiPickerCtx?.onStickerPick) {
+      const callback = emojiPickerCtx.onStickerPick;
+      const url = stickerMineBtn.dataset.stickerUrl;
+      closeEmojiPicker();
+      if (url) callback({ url });
+      return;
+    }
+    const stickerCreateBtn = event.target.closest('[data-sticker-create]');
+    if (stickerCreateBtn) { openStickerEditor(); }
   });
   picker.querySelector('[data-picker-search]')?.addEventListener('input', () => renderEmojiPickerGrid());
   picker.querySelector('[data-gif-search]')?.addEventListener('input', event => {
     clearTimeout(gifSearchTimer);
     const term = String(event.target.value || '').trim();
     gifSearchTimer = setTimeout(() => renderGifPickerGrid(term), 350);
+  });
+}
+
+// ---------------------------------------------------------------
+// EDITOR STICKER DA FOTO (1.7.1, punto 14): foto scelta →
+// ritaglio quadrato 512×512 (zoom col cursore, spostamento
+// trascinando) → caricamento sullo spazio esterno → documento
+// nella collezione «stickers» del proprietario. Il ritaglio è
+// calcolato da computeStickerCrop (src/stickers.js): la stessa
+// matematica coperta dai test.
+// ---------------------------------------------------------------
+const stickerEditorState = { image: null, zoom: 1, panX: 0, panY: 0, wired: false, drag: null };
+
+function drawStickerCanvas() {
+  const editor = document.querySelector('#sticker-editor');
+  const canvas = editor?.querySelector('[data-sticker-canvas]');
+  const img = stickerEditorState.image;
+  if (!canvas || !img) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const crop = computeStickerCrop(img.naturalWidth || img.width, img.naturalHeight || img.height, stickerEditorState);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, crop.sx, crop.sy, crop.side, crop.side, 0, 0, canvas.width, canvas.height);
+}
+
+function openStickerEditor() {
+  const editor = document.querySelector('#sticker-editor');
+  if (!editor) return;
+  wireStickerEditor();
+  editor.hidden = false;
+}
+
+function closeStickerEditor() {
+  const editor = document.querySelector('#sticker-editor');
+  if (editor) editor.hidden = true;
+}
+
+function wireStickerEditor() {
+  if (stickerEditorState.wired) return;
+  const editor = document.querySelector('#sticker-editor');
+  if (!editor) return;
+  stickerEditorState.wired = true;
+  const fileInput = editor.querySelector('[data-sticker-file]');
+  const cropBox = editor.querySelector('[data-sticker-crop-box]');
+  const errorEl = editor.querySelector('[data-sticker-error]');
+  const showError = message => { if (errorEl) { errorEl.textContent = message || ''; errorEl.hidden = !message; } };
+  editor.querySelectorAll('[data-sticker-editor-close]').forEach(btn => btn.addEventListener('click', closeStickerEditor));
+  editor.querySelector('[data-sticker-pick]')?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    if (!String(file.type || '').startsWith('image/')) { showError('Scegli una foto: il file scelto non è un’immagine.'); return; }
+    showError('');
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      stickerEditorState.image = img;
+      stickerEditorState.zoom = 1;
+      stickerEditorState.panX = 0;
+      stickerEditorState.panY = 0;
+      const zoomInput = editor.querySelector('[data-sticker-zoom]');
+      if (zoomInput) zoomInput.value = '1';
+      if (cropBox) cropBox.hidden = false;
+      drawStickerCanvas();
+    };
+    img.onerror = () => showError('Foto non leggibile: provane un’altra.');
+    img.src = url;
+  });
+  editor.querySelector('[data-sticker-zoom]')?.addEventListener('input', event => {
+    stickerEditorState.zoom = Number(event.target.value) || 1;
+    drawStickerCanvas();
+  });
+  const canvas = editor.querySelector('[data-sticker-canvas]');
+  canvas?.addEventListener('pointerdown', event => {
+    stickerEditorState.drag = { x: event.clientX, y: event.clientY, panX: stickerEditorState.panX, panY: stickerEditorState.panY };
+    canvas.setPointerCapture?.(event.pointerId);
+  });
+  canvas?.addEventListener('pointermove', event => {
+    const drag = stickerEditorState.drag;
+    if (!drag || !canvas.clientWidth) return;
+    const scale = 2 / canvas.clientWidth;
+    stickerEditorState.panX = Math.max(-1, Math.min(1, drag.panX + (event.clientX - drag.x) * scale));
+    stickerEditorState.panY = Math.max(-1, Math.min(1, drag.panY + (event.clientY - drag.y) * scale));
+    drawStickerCanvas();
+  });
+  canvas?.addEventListener('pointerup', () => { stickerEditorState.drag = null; });
+  canvas?.addEventListener('pointercancel', () => { stickerEditorState.drag = null; });
+  editor.querySelector('[data-sticker-save]')?.addEventListener('click', async () => {
+    const me = accountService.currentUser();
+    if (!me) { showError('Devi essere dentro il tuo account per salvare uno sticker.'); return; }
+    if (!stickerEditorState.image) { showError('Scegli prima una foto.'); return; }
+    if (!mediaStorageAdapter || typeof mediaStorageAdapter.upload !== 'function') {
+      showError('Lo spazio per foto e video non è configurato: lo sticker non si può salvare da qui.');
+      return;
+    }
+    showError('');
+    drawStickerCanvas();
+    const blob = await new Promise(resolve => { try { canvas.toBlob(resolve, 'image/png'); } catch { resolve(null); } });
+    if (!blob) { showError('Non sono riuscito a preparare lo sticker: riprova con un’altra foto.'); return; }
+    const file = new File([blob], `sticker-${Date.now()}.png`, { type: 'image/png' });
+    const uploaded = await mediaStorageAdapter.upload(file, { folder: 'mani-nel-mondo/stickers' }).catch(() => null);
+    if (!uploaded || !uploaded.ok) {
+      showError((uploaded && uploaded.errors && uploaded.errors.join(' ')) || 'Caricamento non riuscito: controlla la connessione e riprova.');
+      return;
+    }
+    const created = await stickerService.createSticker(
+      { id: me.id, name: me.name || '' },
+      { remoteUrl: uploaded.remoteUrl, remoteId: uploaded.remoteId || '' }
+    ).catch(() => ({ ok: false, errors: ['Salvataggio non riuscito.'] }));
+    if (!created.ok) { showError((created.errors || []).join(' ')); return; }
+    closeStickerEditor();
+    toast('Sticker salvato: lo trovi tra «I tuoi sticker» nel selettore della chat.');
+    if (emojiPickerCtx) renderStickerPickerGrid();
   });
 }
 
@@ -1392,7 +1598,7 @@ function applyNavigationEntry(entry) {
   document.body.classList.toggle('in-video', currentView === 'video');
   // Schermate principali (le cinque schede): la barra alta non
   // mostra «Indietro», come nella bozza approvata (1.7.0).
-  document.body.classList.toggle('on-tab-view', ['feed', 'video', 'esplora', 'messages', 'profile'].includes(currentView));
+  document.body.classList.toggle('on-tab-view', ['feed', 'video', 'esplora', 'assistant', 'messages', 'profile'].includes(currentView));
   catalogMode = entry.catalogMode || 'people';
   if (entry.esploraTab) esploraTab = entry.esploraTab;
   document.querySelectorAll('.bottom-nav button').forEach(btn => btn.classList.toggle('selected', btn.dataset.view === currentView));
@@ -1404,6 +1610,9 @@ function applyNavigationEntry(entry) {
   if (currentView === 'esplora') { applyEsploraTab(); renderCatalog(); }
   if (currentView === 'video') renderVideoFeed();
   if (currentView === 'messages') renderMessages();
+  if (currentView === 'assistant') renderAssistant();
+  if (currentView === 'calendario') renderCalendario();
+  if (currentView === 'create') renderStorySpotifyMusic();
   if (currentView === 'contatti') renderContacts();
   if (currentView === 'mappa') renderMappaFull();
   if (currentView === 'person') renderPersonProfile();
@@ -1418,7 +1627,18 @@ function applyNavigationEntry(entry) {
   if (currentView !== 'live' && currentView !== 'video') stopLiveWatching();
   startPresenceLoops();
   updateBackButton();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  // Schermo fermo (1.7.1, punto 8): la finestra non scorre più;
+  // si riporta in cima la zona contenuti.
+  scrollContentTop();
+}
+
+// Riporta in cima la zona che scorre (main): con la struttura
+// fissa la finestra resta ferma, è il contenuto a muoversi.
+function scrollContentTop() {
+  const main = document.querySelector('main');
+  if (!main) return;
+  if (typeof main.scrollTo === 'function') main.scrollTo({ top: 0, behavior: 'smooth' });
+  else main.scrollTop = 0;
 }
 
 function navigateTo(entry, { replace = false } = {}) {
@@ -1644,7 +1864,7 @@ async function renderFeed() {
         <button type="button" class="${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}" aria-label="Fai i complimenti">👏 Complimenti</button>
         <button type="button" data-emoji-react="${escapeHtml(moment.id)}" aria-label="Reagisci con un'emoji a scelta">😊 Reagisci</button>
         <button type="button" data-comment-focus="${escapeHtml(moment.id)}">💬 Commenta</button>
-        <button type="button" data-share="${escapeHtml(moment.id)}">↗ Condividi</button>
+        <button type="button" data-share="${escapeHtml(moment.id)}" aria-label="Condividi nei Messaggi">➤ Condividi</button>
         ${moment.videoId && String(moment.ownerId || '') !== currentAccountId() && duetsAllowedFor(moment) ? `<button type="button" data-duet="${escapeHtml(moment.id)}">🎤 Duetto</button>` : ''}
       </div>
       ${emojiReactions.length ? `<div class="emoji-chips" aria-label="Reazioni emoji">${emojiReactions.map(r => `<button type="button" class="emoji-chip${r.mine ? ' mine' : ''}" data-emoji-react-kind="${escapeHtml(moment.id)}" data-kind="${escapeHtml(r.kind)}" title="${escapeHtml(r.names.join(', '))}">${r.kind} ${r.count}</button>`).join('')}</div>` : ''}
@@ -1716,12 +1936,10 @@ async function renderFeed() {
     if (form) { form.focus(); form.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   }));
   document.querySelectorAll('#feed [data-goto-profile]').forEach(btn => btn.addEventListener('click', () => navigateTo({ view: 'profile', catalogMode, modal: null })));
-  document.querySelectorAll('[data-share]').forEach(btn => btn.addEventListener('click', async () => {
-    const moment = allMoments().find(m => m.id === btn.dataset.share);
-    const text = moment ? `${moment.name} · ${moment.occupation}: ${moment.title || moment.story} — Mani nel Mondo` : 'Mani nel Mondo';
-    if (navigator.share) { try { await navigator.share({ title: 'Mani nel Mondo', text }); } catch { /* condivisione annullata */ } }
-    else if (navigator.clipboard) { await navigator.clipboard.writeText(text).catch(() => {}); toast('Testo del momento copiato: incollalo dove vuoi.'); }
-    else toast('Condivisione non disponibile su questo dispositivo.');
+  document.querySelectorAll('[data-share]').forEach(btn => btn.addEventListener('click', () => {
+    // Condivisione nei Messaggi (1.7.1, punto 18): si sceglie
+    // un amico e il post parte come messaggio con anteprima.
+    openSharePicker(allMoments().find(m => m.id === btn.dataset.share));
   }));
   document.querySelectorAll('[data-block]').forEach(btn => btn.addEventListener('click', () => { state = blockProfile(state, btn.dataset.block); saveState(); renderAll(); toast('Profilo demo bloccato su questo dispositivo.'); }));
   document.querySelectorAll('[data-report]').forEach(btn => btn.addEventListener('click', () => { reportTarget = btn.dataset.report; navigateTo({ view: currentView, catalogMode, modal: 'report' }); }));
@@ -2175,7 +2393,7 @@ async function renderVideoFeed() {
         <button type="button" data-video-comment="${escapeHtml(moment.id)}">💬<span>Commenti</span><strong>${comments.length}</strong></button>
         <button type="button" class="${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}">👏<span>Complimenti</span><strong>${complimenti}</strong></button>
         <button type="button" data-emoji-react="${escapeHtml(moment.id)}" aria-label="Reagisci con un'emoji a scelta">😊<span>Reagisci</span></button>
-        <button type="button" data-share="${escapeHtml(moment.id)}">↗<span>Condividi</span></button>
+        <button type="button" data-share="${escapeHtml(moment.id)}" aria-label="Condividi nei Messaggi">➤<span>Condividi</span></button>
         ${moment.videoId && String(moment.ownerId || '') !== currentAccountId() && duetsAllowedFor(moment) ? `<button type="button" data-duet="${escapeHtml(moment.id)}">🎤<span>Duetto</span></button>` : ''}
         ${track ? `<button type="button" class="disc" data-music-toggle="${escapeHtml(moment.id)}" aria-label="Musica del video: ${escapeHtml(track.title)}">🎵</button>` : ''}
       </div>
@@ -2213,12 +2431,10 @@ async function renderVideoFeed() {
   feed.querySelectorAll('[data-emoji-react-kind]').forEach(btn => btn.addEventListener('click', () => {
     handleMomentReaction(btn.dataset.emojiReactKind, btn.dataset.kind);
   }));
-  feed.querySelectorAll('[data-share]').forEach(btn => btn.addEventListener('click', async () => {
-    const moment = allMoments().find(m => m.id === btn.dataset.share);
-    const text = moment ? `${moment.name} · ${moment.occupation}: ${moment.title || moment.story} — Mani nel Mondo` : 'Mani nel Mondo';
-    if (navigator.share) { try { await navigator.share({ title: 'Mani nel Mondo', text }); } catch { /* condivisione annullata */ } }
-    else if (navigator.clipboard) { await navigator.clipboard.writeText(text).catch(() => {}); toast('Testo del momento copiato: incollalo dove vuoi.'); }
-    else toast('Condivisione non disponibile su questo dispositivo.');
+  feed.querySelectorAll('[data-share]').forEach(btn => btn.addEventListener('click', () => {
+    // Condivisione nei Messaggi (1.7.1, punto 18): anche dai
+    // video si sceglie un amico e il contenuto parte in chat.
+    openSharePicker(allMoments().find(m => m.id === btn.dataset.share));
   }));
   feed.querySelectorAll('[data-video-comment]').forEach(btn => btn.addEventListener('click', () => {
     navigateTo({ view: 'feed', catalogMode, modal: null });
@@ -2362,11 +2578,98 @@ async function renderEsploraGrid() {
   }));
 }
 
+// ---------------------------------------------------------------
+// MAPPA A TASSELLI VERI (1.7.1, punto 15 — revisione di Gaia):
+// niente più disegno schematico. Il palco è fatto di tasselli
+// cartografici veri (vista SATELLITE predefinita, con passaggio
+// alla mappa stradale) del fornitore senza chiave dichiarato in
+// src/mappa-tiles.js; i segnaposto dei lavoratori stanno SOPRA
+// i tasselli, ancorati alle coordinate geografiche: con zoom e
+// trascinamento restano al loro posto (proiezione di Mercatore,
+// stessa matematica coperta dai test in test/mappa-tiles).
+// ---------------------------------------------------------------
+function tileMapLayer(view) {
+  return MAP_LAYERS.find(l => l.id === view.layer) || MAP_LAYERS[0];
+}
+
+function paintTileMap(stageEl, view, markers, selectedKey) {
+  if (!stageEl) return;
+  const w = stageEl.clientWidth || 360;
+  const h = stageEl.clientHeight || 300;
+  const tiles = tilesForView(view, w, h, view.layer);
+  stageEl.innerHTML = `
+    ${tiles.map(tile => `<img class="map-tile" src="${tile.url}" alt="" style="left:${tile.left}px;top:${tile.top}px" loading="lazy" draggable="false">`).join('')}
+    ${markers.map(m => {
+      if (typeof m.lng !== 'number' || typeof m.lat !== 'number') return '';
+      const p = projectToScreen(m.lng, m.lat, view, w, h);
+      if (p.x < -40 || p.y < -40 || p.x > w + 40 || p.y > h + 40) return '';
+      return `<button type="button" class="map-pin${m.key === selectedKey ? ' selected' : ''}" data-marker-key="${escapeHtml(m.key)}" style="left:${p.x}px;top:${p.y}px" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">📍${m.count > 1 ? `<span class="map-pin-count">${m.count}</span>` : ''}</button>`;
+    }).join('')}`;
+}
+
+function wireTileMapGestures(stageEl, view, repaint) {
+  if (!stageEl || stageEl.dataset.tileWired) return;
+  stageEl.dataset.tileWired = '1';
+  const pointers = new Map();
+  let pinch = null;
+  stageEl.addEventListener('pointerdown', event => {
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: view.zoom };
+    }
+    stageEl.setPointerCapture?.(event.pointerId);
+  });
+  stageEl.addEventListener('pointermove', event => {
+    if (!pointers.has(event.pointerId)) return;
+    const prev = pointers.get(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (dist > 0 && pinch.dist > 0) {
+        const rect = stageEl.getBoundingClientRect();
+        const focus = { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top };
+        const target = clampZoom(pinch.zoom + Math.log2(dist / pinch.dist));
+        Object.assign(view, zoomTileView(view, target - view.zoom, focus, stageEl.clientWidth || 360, stageEl.clientHeight || 300));
+        repaint();
+      }
+      return;
+    }
+    if (pointers.size === 1) {
+      const dx = event.clientX - prev.x;
+      const dy = event.clientY - prev.y;
+      if (dx || dy) { Object.assign(view, panTileView(view, dx, dy)); repaint(); }
+    }
+  });
+  const endPointer = event => { pointers.delete(event.pointerId); if (pointers.size < 2) pinch = null; };
+  stageEl.addEventListener('pointerup', endPointer);
+  stageEl.addEventListener('pointercancel', endPointer);
+  stageEl.addEventListener('wheel', event => {
+    event.preventDefault();
+    const rect = stageEl.getBoundingClientRect();
+    const focus = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    Object.assign(view, zoomTileView(view, event.deltaY > 0 ? -0.6 : 0.6, focus, stageEl.clientWidth || 360, stageEl.clientHeight || 300));
+    repaint();
+  }, { passive: false });
+}
+
+function tileMapBarHtml(view) {
+  const layer = tileMapLayer(view);
+  return `<div class="tile-map-bar">
+    <div class="segmented" role="group" aria-label="Tipo di mappa">
+      ${MAP_LAYERS.map(l => `<button type="button" data-map-layer="${l.id}" class="${view.layer === l.id ? 'selected' : ''}">${l.id === 'satellite' ? '🛰️ Satellite' : '🗺️ Strade'}</button>`).join('')}
+    </div>
+    <span class="tile-map-attrib">Tasselli: ${escapeHtml(layer.attribution)}</span>
+  </div>`;
+}
+
 // Mappa dei Mestieri dentro Esplora: stessa mappa del mondo e
 // stessi segnaposto della funzione nel Menù (dati e regole in
 // src/data.js), con ricerca, dettaglio zona e «Scrivi» che apre
 // la chat vera.
 let esploraMappaSelectedKey = null;
+let esploraTileView = { lng: 10, lat: 28, zoom: MAP_DEFAULT_ZOOM, layer: 'satellite' };
 async function renderEsploraMappa() {
   const root = $('#esplora-mappa-root');
   if (!root) return;
@@ -2377,47 +2680,36 @@ async function renderEsploraMappa() {
     <label class="search">Cerca per mestiere, città o Paese
       <input id="esplora-mappa-search" type="search" placeholder="Esempio: saldatore, Siracusa, Francia">
     </label>
-    <div class="novita-world" id="esplora-mappa-map">
-      <svg class="novita-world-svg" viewBox="${WORLD_MAP_VIEWBOX}" role="img" aria-label="Mappa del mondo con i segnaposto dei lavoratori">
-        ${WORLD_MAP_LAND.map(land => `<path class="novita-world-land" data-land="${land.name}" d="${land.d}"></path>`).join('')}
-        <g id="esplora-mappa-markers"></g>
-      </svg>
-      <p class="muted novita-world-note" id="esplora-mappa-note"></p>
-    </div>
+    <div id="esplora-mappa-bar"></div>
+    <div class="tile-map-stage mini" id="esplora-mappa-stage" role="img" aria-label="Mappa satellitare con i segnaposto dei lavoratori"></div>
+    <p class="muted novita-world-note" id="esplora-mappa-note"></p>
     <button type="button" class="map-expand-btn" data-mappa-open>⛶ Apri la mappa a schermo intero</button>
     <div id="esplora-mappa-detail"></div>
     <div id="esplora-mappa-list"></div>`;
   const listEl = root.querySelector('#esplora-mappa-list');
   const detailEl = root.querySelector('#esplora-mappa-detail');
   const searchEl = root.querySelector('#esplora-mappa-search');
-  const markersEl = root.querySelector('#esplora-mappa-markers');
+  const stageEl = root.querySelector('#esplora-mappa-stage');
+  const barEl = root.querySelector('#esplora-mappa-bar');
   const noteEl = root.querySelector('#esplora-mappa-note');
   // La casella della mappa parte dalla query condivisa di
   // Esplora (1.4.3): ciò che è stato cercato nella barra in alto
   // o in Persone vale anche qui, con gli stessi campi.
   if (searchEl) searchEl.value = esploraQuery;
-  let focusKey = null;
   const personCard = p => `<div class="catalog-item with-avatar"><button class="list-avatar avatar-btn" type="button" data-person-open="${escapeHtml(p.id)}" aria-label="Apri il profilo di ${escapeHtml(p.name)}">${avatarInnerHtml(p)}</button><div class="list-avatar-text"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}${p.id && p.id !== currentAccountId() ? `<div class="actions"><button class="primary" type="button" data-person-open="${escapeHtml(p.id)}">👤 Vedi il profilo</button><button class="secondary" type="button" data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi a ${escapeHtml(p.name)}</button></div>` : ''}</div></div>`;
   const draw = () => {
     const found = searchItems(people, searchEl.value || '', PROFILE_SEARCH_FIELDS);
     const markers = worldMapMarkers(found);
     if (esploraMappaSelectedKey && !markers.some(m => m.key === esploraMappaSelectedKey)) esploraMappaSelectedKey = null;
-    markersEl.innerHTML = markers.map(m => `
-      <g class="novita-map-marker${m.key === esploraMappaSelectedKey ? ' novita-map-marker-selected' : ''}" data-marker-key="${m.key}" tabindex="0" role="button" aria-pressed="${m.key === esploraMappaSelectedKey ? 'true' : 'false'}" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">
-        <circle class="novita-map-marker-hit" cx="${m.x}" cy="${m.y}" r="22"></circle>
-        <circle class="novita-map-marker-dot" cx="${m.x}" cy="${m.y}" r="${m.count > 1 ? 13 : 10}"></circle>
-        <text x="${m.x}" y="${m.y + 4}" text-anchor="middle">${m.count}</text>
-        <title>${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}</title>
-      </g>`).join('');
-    markersEl.querySelectorAll('.novita-map-marker').forEach(markerEl => {
-      const toggle = () => {
-        esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, markerEl.dataset.markerKey);
-        focusKey = markerEl.dataset.markerKey;
+    if (barEl) {
+      barEl.innerHTML = tileMapBarHtml(esploraTileView);
+      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { esploraTileView.layer = btn.dataset.mapLayer; draw(); }));
+    }
+    paintTileMap(stageEl, esploraTileView, markers, esploraMappaSelectedKey);
+    stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
+      pinEl.addEventListener('click', () => {
+        esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, pinEl.dataset.markerKey);
         draw();
-      };
-      markerEl.addEventListener('click', toggle);
-      markerEl.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') { event.preventDefault(); toggle(); }
       });
     });
     noteEl.textContent = markers.length
@@ -2441,22 +2733,13 @@ async function renderEsploraMappa() {
     listEl.innerHTML = found.length
       ? found.map(personCard).join('')
       : '<p class="muted">Nessun lavoratore trovato: prova con un altro mestiere o un’altra zona.</p>';
-    if (focusKey) {
-      const toFocus = markersEl.querySelector(`[data-marker-key="${focusKey}"]`);
-      focusKey = null;
-      if (toFocus) toFocus.focus();
-    }
   };
   searchEl.addEventListener('input', () => { syncEsploraQuery(searchEl.value, searchEl); draw(); });
-  // Schermo intero (1.7.0): pulsante dedicato e tocco sullo
-  // sfondo della mappa (non sui segnaposto) aprono la schermata
-  // grande con zoom e spostamento — prima la mappa restava
-  // piccola e non si allargava in nessun modo.
+  wireTileMapGestures(stageEl, esploraTileView, draw);
+  // Schermo intero: il pulsante dedicato apre la schermata
+  // grande con zoom e spostamento (il tocco sullo sfondo ora
+  // serve a TRASCINARE la mappa vera, non più ad allargarla).
   root.querySelector('[data-mappa-open]')?.addEventListener('click', () => navigateTo({ view: 'mappa', modal: null }));
-  root.querySelector('#esplora-mappa-map svg')?.addEventListener('click', event => {
-    if (event.target.closest('.novita-map-marker')) return;
-    navigateTo({ view: 'mappa', modal: null });
-  });
   draw();
 }
 
@@ -2467,7 +2750,7 @@ async function renderEsploraMappa() {
 // toccano come nella mappa piccola (stessa selezione condivisa)
 // e sotto compaiono le persone della zona. «← Indietro» torna
 // alla mappa piccola di Esplora.
-let mappaFullView = { x: 0, y: 0, w: 1000 };
+let mappaTileView = { lng: 10, lat: 28, zoom: MAP_DEFAULT_ZOOM, layer: 'satellite' };
 async function renderMappaFull() {
   const root = $('#mappa-full-root');
   if (!root) return;
@@ -2479,49 +2762,36 @@ async function renderMappaFull() {
         <input id="mappa-full-search" type="search" placeholder="Esempio: saldatore, Siracusa, Francia">
       </label>
     </div>
-    <div class="mappa-full-stage">
-      <svg class="mappa-full-svg" id="mappa-full-svg" role="img" aria-label="Mappa del mondo grande con i segnaposto dei lavoratori">
-        ${WORLD_MAP_LAND.map(land => `<path class="novita-world-land" data-land="${land.name}" d="${land.d}"></path>`).join('')}
-        <g id="mappa-full-markers"></g>
-      </svg>
-      <div class="mappa-full-tools">
-        <button type="button" data-mappa-zoom="in" aria-label="Avvicina">+</button>
-        <button type="button" data-mappa-zoom="out" aria-label="Allontana">−</button>
-        <button type="button" data-mappa-zoom="reset" aria-label="Mostra tutto il mondo">🌍</button>
-      </div>
+    <div id="mappa-full-bar"></div>
+    <div class="tile-map-stage full" id="mappa-full-stage" role="img" aria-label="Mappa satellitare grande con i segnaposto dei lavoratori"></div>
+    <div class="tile-map-zoom">
+      <button type="button" data-mappa-zoom="in" aria-label="Avvicina">+</button>
+      <button type="button" data-mappa-zoom="out" aria-label="Allontana">−</button>
+      <button type="button" data-mappa-zoom="reset" aria-label="Mostra tutto il mondo">🌍</button>
     </div>
     <p class="muted" id="mappa-full-note"></p>
     <div class="mappa-full-detail" id="mappa-full-detail"></div>
     <div id="mappa-full-list"></div>`;
-  const svg = root.querySelector('#mappa-full-svg');
-  const markersEl = root.querySelector('#mappa-full-markers');
+  const stageEl = root.querySelector('#mappa-full-stage');
+  const barEl = root.querySelector('#mappa-full-bar');
   const detailEl = root.querySelector('#mappa-full-detail');
   const listEl = root.querySelector('#mappa-full-list');
   const noteEl = root.querySelector('#mappa-full-note');
   const searchEl = root.querySelector('#mappa-full-search');
   if (searchEl) searchEl.value = esploraQuery;
   const personCard = p => `<div class="catalog-item with-avatar"><button class="list-avatar avatar-btn" type="button" data-person-open="${escapeHtml(p.id)}" aria-label="Apri il profilo di ${escapeHtml(p.name)}">${avatarInnerHtml(p)}</button><div class="list-avatar-text"><strong>${escapeHtml(p.name)} · ${escapeHtml(p.occupation)}</strong><span>${escapeHtml([p.city, p.country].filter(Boolean).join(', '))}</span>${p.bio ? `<p>${escapeHtml(p.bio)}</p>` : ''}${p.id && p.id !== currentAccountId() ? `<div class="actions"><button class="primary" type="button" data-person-open="${escapeHtml(p.id)}">👤 Vedi il profilo</button><button class="secondary" type="button" data-chat-open="${escapeHtml(p.id)}" data-chat-name="${escapeHtml(p.name)}">✉️ Scrivi a ${escapeHtml(p.name)}</button></div>` : ''}</div></div>`;
-  const applyView = () => {
-    mappaFullView = clampMapView(mappaFullView);
-    svg.setAttribute('viewBox', `${mappaFullView.x} ${mappaFullView.y} ${mappaFullView.w} ${mappaFullView.h}`);
-  };
   const draw = () => {
     const found = searchItems(people, searchEl.value || '', PROFILE_SEARCH_FIELDS);
     const markers = worldMapMarkers(found);
     if (esploraMappaSelectedKey && !markers.some(m => m.key === esploraMappaSelectedKey)) esploraMappaSelectedKey = null;
-    // Segnaposto proporzionati al riquadro: zoomando restano
-    // leggibili e toccabili (raggio in unità mondo).
-    const r = Math.max(6, mappaFullView.w / 55);
-    markersEl.innerHTML = markers.map(m => `
-      <g class="novita-map-marker${m.key === esploraMappaSelectedKey ? ' novita-map-marker-selected' : ''}" data-marker-key="${m.key}" tabindex="0" role="button" aria-pressed="${m.key === esploraMappaSelectedKey ? 'true' : 'false'}" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}. Tocca per vedere chi c’è.">
-        <circle class="novita-map-marker-hit" cx="${m.x}" cy="${m.y}" r="${r * 2.1}"></circle>
-        <circle class="novita-map-marker-dot" cx="${m.x}" cy="${m.y}" r="${m.count > 1 ? r * 1.25 : r}"></circle>
-        <text x="${m.x}" y="${m.y + r * 0.38}" text-anchor="middle" font-size="${r * 1.05}">${m.count}</text>
-        <title>${escapeHtml(m.label)}: ${escapeHtml(m.names.join(', '))}</title>
-      </g>`).join('');
-    markersEl.querySelectorAll('.novita-map-marker').forEach(markerEl => {
-      markerEl.addEventListener('click', () => {
-        esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, markerEl.dataset.markerKey);
+    if (barEl) {
+      barEl.innerHTML = tileMapBarHtml(mappaTileView);
+      barEl.querySelectorAll('[data-map-layer]').forEach(btn => btn.addEventListener('click', () => { mappaTileView.layer = btn.dataset.mapLayer; draw(); }));
+    }
+    paintTileMap(stageEl, mappaTileView, markers, esploraMappaSelectedKey);
+    stageEl?.querySelectorAll('.map-pin').forEach(pinEl => {
+      pinEl.addEventListener('click', () => {
+        esploraMappaSelectedKey = toggleWorldMapSelection(esploraMappaSelectedKey, pinEl.dataset.markerKey);
         draw();
       });
     });
@@ -2546,64 +2816,18 @@ async function renderMappaFull() {
     listEl.innerHTML = found.length
       ? found.map(personCard).join('')
       : '<p class="muted">Nessun lavoratore trovato: prova con un altro mestiere o un’altra zona.</p>';
-    applyView();
   };
   root.querySelector('[data-mappa-back]')?.addEventListener('click', () => goBackInternal());
   searchEl.addEventListener('input', () => { syncEsploraQuery(searchEl.value, searchEl); draw(); });
   root.querySelectorAll('[data-mappa-zoom]').forEach(btn => btn.addEventListener('click', () => {
     const kind = btn.getAttribute('data-mappa-zoom');
-    if (kind === 'reset') mappaFullView = { x: 0, y: 0, w: 1000 };
-    else mappaFullView = zoomMapView(mappaFullView, kind === 'in' ? 0.55 : 1.8);
+    const w = stageEl.clientWidth || 360;
+    const h = stageEl.clientHeight || 300;
+    if (kind === 'reset') mappaTileView = { lng: 10, lat: 28, zoom: MAP_DEFAULT_ZOOM, layer: mappaTileView.layer };
+    else Object.assign(mappaTileView, zoomTileView(mappaTileView, kind === 'in' ? 1 : -1, { x: w / 2, y: h / 2 }, w, h));
     draw();
   }));
-  // Gesti sul palco: trascinamento a un dito (spostamento),
-  // pizzico a due dita (zoom attorno al centro del pizzico),
-  // rotella del mouse (zoom attorno al puntatore).
-  const pointers = new Map();
-  let pinchStart = null;
-  const toWorld = (clientX, clientY) => {
-    const rect = svg.getBoundingClientRect();
-    return {
-      x: mappaFullView.x + ((clientX - rect.left) / Math.max(1, rect.width)) * mappaFullView.w,
-      y: mappaFullView.y + ((clientY - rect.top) / Math.max(1, rect.height)) * mappaFullView.h
-    };
-  };
-  svg.addEventListener('pointerdown', event => {
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      pinchStart = { dist: Math.hypot(a.x - b.x, a.y - b.y), view: { ...mappaFullView }, mid: toWorld((a.x + b.x) / 2, (a.y + b.y) / 2) };
-    }
-    svg.setPointerCapture?.(event.pointerId);
-  });
-  svg.addEventListener('pointermove', event => {
-    if (!pointers.has(event.pointerId)) return;
-    const prev = pointers.get(event.pointerId);
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pinchStart && pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      if (dist > 0 && pinchStart.dist > 0) {
-        mappaFullView = zoomMapView(pinchStart.view, pinchStart.dist / dist, pinchStart.mid);
-        applyView();
-      }
-      return;
-    }
-    if (pointers.size === 1) {
-      const rect = svg.getBoundingClientRect();
-      const dx = ((prev.x - event.clientX) / Math.max(1, rect.width)) * mappaFullView.w;
-      const dy = ((prev.y - event.clientY) / Math.max(1, rect.height)) * mappaFullView.h;
-      if (dx || dy) { mappaFullView = panMapView(mappaFullView, dx, dy); applyView(); }
-    }
-  });
-  const endPointer = event => { pointers.delete(event.pointerId); if (pointers.size < 2) pinchStart = null; };
-  svg.addEventListener('pointerup', endPointer);
-  svg.addEventListener('pointercancel', endPointer);
-  svg.addEventListener('wheel', event => {
-    event.preventDefault();
-    mappaFullView = zoomMapView(mappaFullView, event.deltaY > 0 ? 1.2 : 0.84, toWorld(event.clientX, event.clientY));
-    applyView();
-  }, { passive: false });
+  wireTileMapGestures(stageEl, mappaTileView, draw);
   draw();
 }
 
@@ -2947,7 +3171,7 @@ $('#group-create-form')?.addEventListener('submit', async event => {
 // i due video restano separati e sincronizzati, nessun file
 // unico unito — dichiarato anche nell'interfaccia.
 // ------------------------------------------------------------------
-const duetUi = { originalId: null, stream: null, recorder: null, chunks: [], blobUrl: null, recordedBlob: null, mimeType: '', recording: false, maskId: 'nessuno', maskPainter: null, maskTimer: null, maskStream: null };
+const duetUi = { originalId: null, stream: null, recorder: null, chunks: [], blobUrl: null, recordedBlob: null, mimeType: '', recording: false, maskId: 'nessuno', maskPainter: null, maskTimer: null, maskStream: null, facing: 'user' };
 
 function openDuetStudio(momentId) {
   const original = allMoments().find(m => m.id === momentId);
@@ -3003,6 +3227,7 @@ async function renderDuetStudio() {
       <div class="duet-controls">
         <button type="button" class="primary" id="duet-record">● Registra</button>
         <button type="button" class="secondary" id="duet-stop" disabled>⏹ Ferma</button>
+        <button type="button" class="secondary" id="duet-flip">🔄 Gira fotocamera</button>
         <button type="button" class="secondary" id="duet-cancel">Annulla</button>
       </div>
       <div id="duet-review" hidden>
@@ -3022,7 +3247,7 @@ async function renderDuetStudio() {
   // Fotocamera + microfono per la parte del duetto.
   try {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('fotocamera non disponibile');
-    duetUi.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true });
+    duetUi.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: duetUi.facing }, audio: true });
     if (cameraEl) cameraEl.srcObject = duetUi.stream;
   } catch {
     if (errorEl) errorEl.textContent = 'Fotocamera o microfono non disponibili: controlla i permessi del browser e riprova.';
@@ -3032,6 +3257,33 @@ async function renderDuetStudio() {
   }
   const recordBtn = root.querySelector('#duet-record');
   const stopBtn = root.querySelector('#duet-stop');
+  // Giro fotocamera dello studio (1.7.1, estensione del punto
+  // 3: il giro deve funzionare anche qui, dove si REGISTRA un
+  // video). Stessa regola del provider Agora: prima si
+  // RILASCIA la fotocamera attuale (tracce fermate), poi si
+  // apre l'altra — mai due fotocamere insieme, che è ciò che
+  // bloccava il giro sui telefoni veri. Se l'altra non si apre,
+  // si torna a quella di prima e lo si dice. Durante la
+  // registrazione il giro è spento.
+  root.querySelector('#duet-flip')?.addEventListener('click', async () => {
+    if (duetUi.recording) { toast('Ferma la registrazione per girare la fotocamera.'); return; }
+    const target = duetUi.facing === 'user' ? 'environment' : 'user';
+    const oldStream = duetUi.stream;
+    if (oldStream) oldStream.getTracks().forEach(track => { try { track.stop(); } catch { /* già chiusa */ } });
+    duetUi.stream = null;
+    try {
+      duetUi.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: target }, audio: true });
+      duetUi.facing = target;
+      if (cameraEl) cameraEl.srcObject = duetUi.stream;
+      if (errorEl) errorEl.textContent = '';
+    } catch {
+      try {
+        duetUi.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: duetUi.facing }, audio: true });
+        if (cameraEl) cameraEl.srcObject = duetUi.stream;
+      } catch { duetUi.stream = null; }
+      if (errorEl) errorEl.textContent = 'Giro fotocamera non riuscito su questo dispositivo: si resta con la fotocamera di prima.';
+    }
+  });
   // Maschere (1.6.0): la scelta vale per la prossima
   // registrazione dello studio.
   root.querySelectorAll('[data-duet-mask]').forEach(chip => chip.addEventListener('click', () => {
@@ -3399,6 +3651,8 @@ function renderProfile() {
   for (const [key, value] of Object.entries(state.profile || {})) if (form.elements[key]) form.elements[key].value = value;
   $('#report-count').textContent = state.reports.length;
   $('#blocked-count').textContent = state.blockedIds.length;
+  // Scheda Spotify del Profilo (1.7.1, punto 20).
+  renderSpotifyCard();
 }
 
 // Premio video visti (1.5.4): registra la visualizzazione del
@@ -3693,6 +3947,28 @@ async function openStory(storyId, stories) {
       viewError = techErrorCode(error);
     }
     if (viewError) noteWriteOutcome('Visualizzazione storia', false, viewError);
+    // Conferma dal documento (1.7.1, punto 1): il conteggio
+    // mostrato è quello RILETTO dal server dopo la scrittura,
+    // non quello calcolato in memoria. Se la rilettura non
+    // contiene la mia vista (e non sono l'autore), la vista
+    // non è salvata: lo si dice nel visualizzatore invece di
+    // mostrare un numero sperato — era il sintomo «le
+    // visualizzazioni non si vedono» della prova reale 1.7.0.
+    if (!viewError && isCloudActive() && typeof storyService.listActiveStories === 'function') {
+      try {
+        const fresh = (await storyService.listActiveStories()).find(s => s.id === storyId);
+        if (fresh) {
+          const me = currentAccountId();
+          const freshViews = (Array.isArray(fresh.views) ? fresh.views : []).map(String);
+          if (String(fresh.ownerId || '') !== me && !freshViews.includes(me)) {
+            viewError = 'la visualizzazione non risulta salvata sul server';
+            noteWriteOutcome('Visualizzazione storia', false, viewError);
+          } else {
+            viewCount = storyService.storyViewCount(fresh);
+          }
+        }
+      } catch { /* conferma non riuscita: resta il conteggio restituito da viewStory */ }
+    }
   }
   if (seq !== storyOpenSeq) return;
   // Like alla storia (1.4.9): lettura dalla collezione condivisa
@@ -3786,8 +4062,28 @@ async function openStory(storyId, stories) {
   // salvataggio fallisce davvero, si toglie l'incremento
   // ottimistico e lo si dice.
   const storyLikeState = { total: likesSummary.total, myCount: likesSummary.myCount, queue: Promise.resolve(), pending: 0 };
-  viewer.querySelector('[data-story-like]')?.addEventListener('click', event => {
-    const btn = event.currentTarget;
+  // Un tocco = un like (1.7.1, punto 2): la stessa azione sta
+  // sul cuore in basso E sul tocco diretto sul contenuto della
+  // storia (foto: tocco singolo; video: doppio tocco, perché il
+  // tocco singolo resta dei comandi del video), come i tap-tap
+  // di TikTok. A ogni tocco parte anche un cuore visivo dal
+  // punto toccato.
+  const storyLikeBtn = viewer.querySelector('[data-story-like]');
+  const spawnStoryTapHeart = (clientX, clientY) => {
+    const mediaEl = viewer.querySelector('.story-media');
+    if (!mediaEl || typeof clientX !== 'number') return;
+    const rect = mediaEl.getBoundingClientRect();
+    const heart = document.createElement('span');
+    heart.className = 'story-tap-heart';
+    heart.textContent = '❤️';
+    heart.style.left = `${clientX - rect.left}px`;
+    heart.style.top = `${clientY - rect.top}px`;
+    mediaEl.appendChild(heart);
+    setTimeout(() => heart.remove(), 950);
+  };
+  const applyStoryLikeTap = (btn, clientX, clientY) => {
+    if (!btn) return;
+    spawnStoryTapHeart(clientX, clientY);
     if (!isCloudActive()) { toast('Senza cloud attivo il like alla storia non si può salvare per gli altri iscritti.'); return; }
     if (storyLikeState.myCount + storyLikeState.pending >= 100) { toast('Hai dato il massimo di like a questa storia.'); return; }
     storyLikeState.pending += 1;
@@ -3832,7 +4128,26 @@ async function openStory(storyId, stories) {
         toast('Like non salvato: controlla la connessione e riprova.');
       }
     });
-  });
+  };
+  storyLikeBtn?.addEventListener('click', event => applyStoryLikeTap(storyLikeBtn, event.clientX, event.clientY));
+  // Tocco sul contenuto (1.7.1, punto 2): foto → ogni tocco è
+  // un like col cuore che nasce sotto il dito; video → doppio
+  // tocco (il singolo resta play/pausa dei comandi nativi).
+  if (!story.simulated) {
+    const mediaEl = viewer.querySelector('.story-media');
+    if (mediaEl) {
+      if (story.mediaType === 'foto') {
+        mediaEl.addEventListener('click', event => applyStoryLikeTap(storyLikeBtn, event.clientX, event.clientY));
+      } else {
+        let lastTapAt = 0;
+        mediaEl.addEventListener('click', event => {
+          const nowTap = Date.now();
+          if (nowTap - lastTapAt < 320) { lastTapAt = 0; applyStoryLikeTap(storyLikeBtn, event.clientX, event.clientY); }
+          else lastTapAt = nowTap;
+        });
+      }
+    }
+  }
   viewer.querySelector('[data-story-delete]')?.addEventListener('click', async () => {
     // Cancellazione protetta (1.4.9): prima il risultato non si
     // guardava nemmeno; ora un fallimento si legge e la storia
@@ -3873,6 +4188,26 @@ async function openStory(storyId, stories) {
         audioEl.play?.()?.catch?.(() => { /* partenza automatica non concessa: la storia resta muta */ });
         storyMusicDetach = () => { try { audioEl.pause(); } catch { /* già in pausa */ } };
       }
+    }
+  }
+  // Musica SPOTIFY della storia (1.7.1, estensione del punto
+  // 20): il brano è un RIFERIMENTO Spotify — scheda con
+  // copertina, titolo, artista e link «Ascolta su Spotify»;
+  // suona solo l'anteprima ufficiale da 30 secondi, se Spotify
+  // la offre (niente download, niente ascolto completo fuori
+  // dalle regole Spotify: quello è nell'app Spotify, Premium).
+  if (!story.simulated && isSpotifyStoryMusic(story) && !story.musicTrackId) {
+    const card = document.createElement('div');
+    card.className = 'story-spotify-card';
+    card.innerHTML = `${story.musicCoverUrl ? `<img src="${escapeHtml(story.musicCoverUrl)}" alt="">` : '<span class="story-spotify-note">🎵</span>'}<span class="story-spotify-text"><strong>${escapeHtml(story.musicTitle || 'Brano Spotify')}</strong><small>${escapeHtml(story.musicArtist || '')}</small></span>${story.musicSpotifyUrl ? `<a class="story-spotify-link" href="${escapeHtml(story.musicSpotifyUrl)}" target="_blank" rel="noopener">Ascolta su Spotify</a>` : ''}`;
+    viewer.appendChild(card);
+    if (story.musicPreviewUrl) {
+      const audioEl = document.createElement('audio');
+      audioEl.hidden = true;
+      audioEl.src = story.musicPreviewUrl;
+      viewer.appendChild(audioEl);
+      audioEl.play?.()?.catch?.(() => { /* anteprima non partita: la scheda resta */ });
+      storyMusicDetach = () => { try { audioEl.pause(); } catch { /* già in pausa */ } };
     }
   }
   // Avanzamento automatico (1.5.1): prima una storia foto
@@ -4607,7 +4942,7 @@ async function renderLive() {
         <button type="button" class="live-bar-btn" data-live-sheet="live-sheet-gifts" aria-label="Regali e monete">🎁</button>
         <button type="button" class="live-bar-btn" data-live-sheet="live-sheet-filters" aria-label="Filtri e maschere">✨</button>
         <button type="button" class="live-bar-btn" data-live-sheet="live-sheet-social" aria-label="Ospiti, match, commenti e sottotitoli">👥</button>
-        ${isHost ? `<button class="live-bar-end" type="button" id="live-end">${t('live.end')}</button>` : ''}
+        ${isHost ? `<button class="live-bar-end live-icon-btn" type="button" id="live-end" aria-label="${t('live.end')}" title="${t('live.end')}">⏹</button>` : ''}
       </div>
       <div class="live-sheet" id="live-sheet" hidden>
       <div class="live-ui">
@@ -4773,6 +5108,37 @@ async function renderLive() {
               : `Maschera «${effect.name}» non attivabile su questo dispositivo.`;
     }
   }));
+  // Tocco sul video = cuore che sale (1.7.1, punto 2 — parole
+  // di Ivan: «cliccando più volte sullo schermo deve mettere
+  // sempre mi piace consecutivi, come i tap tap su TikTok»).
+  // Ogni tocco sul palco fa nascere un cuore NEL punto toccato
+  // e accoda un evento «cuore» condiviso: il conteggio sale per
+  // tutti. I salvataggi viaggiano in fila (mai paralleli) con
+  // un tetto di coda, così i tap-tap veloci non si perdono e
+  // non intasano la rete.
+  const liveTapState = { queue: Promise.resolve(), pending: 0 };
+  const stageWrap = panel.querySelector('.live-stage-wrap');
+  stageWrap?.addEventListener('click', event => {
+    const layer = panel.querySelector('#live-hearts-layer');
+    if (layer) {
+      const rect = stageWrap.getBoundingClientRect();
+      const heart = document.createElement('span');
+      heart.className = 'live-heart tap';
+      heart.textContent = '❤️';
+      heart.style.left = `${((event.clientX - rect.left) / Math.max(1, rect.width)) * 100}%`;
+      heart.style.top = `${((event.clientY - rect.top) / Math.max(1, rect.height)) * 100}%`;
+      heart.style.fontSize = '34px';
+      layer.appendChild(heart);
+      setTimeout(() => heart.remove(), 1600);
+    }
+    if (liveTapState.pending >= 30) return;
+    liveTapState.pending += 1;
+    liveTapState.queue = liveTapState.queue.then(async () => {
+      liveTapState.pending -= 1;
+      const result = await liveService.addLiveReaction(mine.id, { fromId: me, authorName: currentDisplayName(), kind: 'cuore' }).catch(() => null);
+      if (result && result.ok) refreshLiveSocial().catch(() => {});
+    });
+  });
   // Reazioni CONDIVISE (1.4.2): ogni tocco scrive un evento sul
   // canale dati della diretta; il contatore è la somma degli
   // eventi di tutti e si aggiorna per tutti (giro sociale).
@@ -5131,7 +5497,25 @@ function stopChatAudioTracks() {
 const CHAT_EMOJIS = ['😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤩', '😢', '😭', '😡', '👍', '👎', '👏', '🙏', '💪', '🔥', '⭐', '❤️', '💙', '💚', '🎉', '🎂', '🍕', '🍺', '☕', '⚽', '🚗', '🏠', '💼', '🔧', '🔨', '⚡', '✅', '❌', '❓', '💡', '📷', '🎵', '🌍', '🇮🇹', '👋', '🤝', '😴', '🤔', '😅', '🙂', '😉', '🥰'];
 
 function chatMediaHtml(m) {
-  if (!m || !m.mediaUrl) return '';
+  if (!m) return '';
+  // Sticker (1.7.1, punto 14): personali = immagine salvata;
+  // del pacchetto base = emoji grande. Nessun mediaUrl serve
+  // per quelli base.
+  if (m.mediaType === 'sticker') {
+    if (m.mediaUrl) return `<img class="chat-sticker-img" src="${escapeHtml(m.mediaUrl)}" alt="Sticker inviato in questa conversazione" loading="lazy">`;
+    if (m.stickerEmoji) return `<span class="chat-sticker-emoji" aria-label="Sticker">${escapeHtml(m.stickerEmoji)}</span>`;
+    return '';
+  }
+  // Condivisione (1.7.1, punto 18): anteprima del post o del
+  // video condiviso; il tocco lo apre nell'app (post nella
+  // Home, video nel flusso Video).
+  if (m.mediaType === 'condivisione') {
+    const kind = m.sharedKind === 'video' ? 'video' : 'post';
+    const icon = kind === 'video' ? '🎬' : '🖼️';
+    const title = m.sharedTitle || (kind === 'video' ? 'Video condiviso' : 'Post condiviso');
+    return `<button type="button" class="chat-shared-card" data-shared-open="${escapeHtml(m.sharedId || '')}" data-shared-kind="${kind}">${m.mediaUrl ? `<img class="chat-shared-thumb" src="${escapeHtml(m.mediaUrl)}" alt="" loading="lazy">` : `<span class="chat-shared-icon" aria-hidden="true">${icon}</span>`}<span class="chat-shared-text"><strong>${kind === 'video' ? 'Video' : 'Post'} condiviso</strong><span>${escapeHtml(title)}</span><span class="chat-shared-open">Tocca per aprire</span></span></button>`;
+  }
+  if (!m.mediaUrl) return '';
   // Vocali: si riproducono dalla versione MP3 dello stesso file
   // (audioPlaybackUrl): il .webm registrato dal telefono, su
   // alcune WebView, si vedeva ma non si sentiva (prova reale
@@ -5194,19 +5578,20 @@ async function renderConversationThread(root, me) {
       <div class="chat-messages" data-chat-messages>
         ${messages.length ? messages.map(m => {
           const msgReactions = summarizeMessageReactions(chatReactions, m.id, me.id);
-          return `<div class="chat-bubble${String(m.senderId) === String(me.id) ? ' mine' : ''}">${chatMediaHtml(m)}${m.text ? `<p>${escapeHtml(m.text)}</p>` : ''}${String(m.senderId) === String(me.id) ? '' : `<span>${escapeHtml(m.senderName || '')}</span>`}<div class="chat-bubble-actions"><button type="button" class="chat-react-btn" data-msg-react="${escapeHtml(m.id)}" aria-label="Reagisci a questo messaggio con un'emoji">😊</button>${msgReactions.map(r => `<button type="button" class="emoji-chip${r.mine ? ' mine' : ''}" data-msg-react-kind="${escapeHtml(m.id)}" data-kind="${escapeHtml(r.kind)}">${r.kind} ${r.count}</button>`).join('')}</div></div>`;
+          const mineMsg = String(m.senderId) === String(me.id);
+          // Riga sotto OGNI messaggio (1.7.1, punti 9 e 16):
+          // giorno · orario; per i miei messaggi le spunte
+          // (✓ inviato, ✓✓ letto in blu) e, per i vocali,
+          // «🎧 Ascoltato» quando l'altro lo ha riprodotto.
+          const receipt = mineMsg ? messageReceiptFor(m, otherId) : { read: false, played: false };
+          const metaHtml = `<div class="chat-meta"><span>${escapeHtml(messageDayTimeLabel(m.createdAt))}</span>${mineMsg ? `<span class="chat-ticks${receipt.read ? ' read' : ''}" aria-label="${receipt.read ? 'Letto' : 'Inviato'}">${receipt.read ? '✓✓' : '✓'}</span>${m.mediaType === 'audio' && receipt.played ? '<span class="chat-played">🎧 Ascoltato</span>' : ''}` : ''}</div>`;
+          return `<div class="chat-bubble${mineMsg ? ' mine' : ''}${m.mediaType === 'sticker' ? ' sticker-bubble' : ''}">${chatMediaHtml(m)}${m.text ? `<p>${escapeHtml(m.text)}</p>` : ''}${mineMsg ? '' : `<span>${escapeHtml(m.senderName || '')}</span>`}${metaHtml}<div class="chat-bubble-actions"><button type="button" class="chat-react-btn" data-msg-react="${escapeHtml(m.id)}" aria-label="Reagisci a questo messaggio con un'emoji">😊</button>${msgReactions.map(r => `<button type="button" class="emoji-chip${r.mine ? ' mine' : ''}" data-msg-react-kind="${escapeHtml(m.id)}" data-kind="${escapeHtml(r.kind)}">${r.kind} ${r.count}</button>`).join('')}</div></div>`;
         }).join('') : '<p class="muted">Nessun messaggio ancora: scrivi tu il primo messaggio qui sotto.</p>'}
       </div>
       <form id="chat-form" class="form chat-form">
-        <div class="chat-tools">
-          <button class="secondary thread-icon-btn" type="button" data-chat-attach aria-label="Allega foto o video" title="Allega foto o video">📷</button>
-          <button class="secondary thread-icon-btn" type="button" data-chat-gif aria-label="Invia una GIF dalla galleria" title="GIF">🎞️</button>
-          <button class="secondary thread-icon-btn" type="button" data-chat-emoji aria-expanded="false" aria-label="Emoticon" title="Emoticon">😊</button>
-          <button class="secondary thread-icon-btn" type="button" data-chat-record aria-label="Registra un vocale" title="Registra un vocale">🎤</button>
-        </div>
         <div class="emoji-panel" data-chat-emoji-panel hidden>
           ${CHAT_EMOJIS.map(e => `<button type="button" class="emoji-btn" data-emoji="${e}" aria-label="Inserisci l'emoticon ${e}">${e}</button>`).join('')}
-          <button type="button" class="emoji-all-btn" data-chat-emoji-all>😊 Tutte le emoji e le GIF 🎞️</button>
+          <button type="button" class="emoji-all-btn" data-chat-emoji-all>😊 Tutte le emoji, le GIF e gli sticker</button>
         </div>
         <input type="file" accept="image/*,video/*" data-chat-file hidden>
         <div class="chat-recording" data-chat-recording hidden>
@@ -5218,9 +5603,19 @@ async function renderConversationThread(root, me) {
         </div>
         <p class="muted" data-chat-status hidden></p>
         <p class="error" data-chat-error role="alert" hidden></p>
-        <div class="chat-composer-bar">
-          <input name="text" type="text" maxlength="1000" autocomplete="off" placeholder="Scrivi un messaggio a ${escapeHtml(otherName)}…" aria-label="Scrivi un messaggio a ${escapeHtml(otherName)}">
-          <button class="primary chat-send-btn" type="submit" aria-label="Invia il messaggio" title="Invia il messaggio">➤</button>
+        <div class="chat-composer">
+          <div class="chat-media-sheet" data-chat-media-sheet hidden>
+            <button type="button" data-chat-media-photo>📷 Foto o video dalla galleria</button>
+            <button type="button" data-chat-media-gif>🎞️ GIF animate</button>
+            <button type="button" data-chat-media-sticker>🌟 Sticker</button>
+          </div>
+          <div class="chat-bar">
+            <button class="chat-bar-btn" type="button" data-chat-attach aria-label="Foto, video, GIF e sticker" title="Foto, video, GIF e sticker" aria-expanded="false">📷</button>
+            <button class="chat-bar-btn" type="button" data-chat-emoji aria-expanded="false" aria-label="Emoticon" title="Emoticon">😊</button>
+            <input class="chat-input" name="text" type="text" maxlength="1000" autocomplete="off" placeholder="Scrivi messaggio…" aria-label="Scrivi un messaggio a ${escapeHtml(otherName)}">
+            <button class="chat-bar-btn chat-mic-btn" type="button" data-chat-record aria-label="Registra un vocale" title="Registra un vocale">🎤</button>
+            <button class="chat-bar-btn chat-send-btn" type="submit" data-chat-send aria-label="Invia il messaggio" title="Invia il messaggio" hidden>➤</button>
+          </div>
         </div>
       </form>
     </div>`;
@@ -5272,12 +5667,52 @@ async function renderConversationThread(root, me) {
     renderConversationThread(root, me);
   };
   const fileInput = form.querySelector('[data-chat-file]');
-  form.querySelector('[data-chat-attach]').addEventListener('click', () => { showChatError(''); fileInput.accept = 'image/*,video/*'; fileInput.click(); });
-  // GIF (release 1.4.8): il pulsante apre lo stesso selettore
-  // file ma filtrato sulle GIF della galleria; il file viaggia
-  // sullo stesso percorso Cloudinary delle foto e in chat si
-  // vede animato (tipo 'gif', rendering <img>).
-  form.querySelector('[data-chat-gif]').addEventListener('click', () => { showChatError(''); fileInput.accept = 'image/gif,.gif'; fileInput.click(); });
+  // UN SOLO simbolo media (1.7.1, punti 10-12): il 📷 nella
+  // barra apre il foglio con le tre strade (Foto o video, GIF,
+  // Sticker); il vecchio pulsante «cinema» 🎞️ separato è
+  // tolto. Il microfono sta DENTRO la barra: con la casella
+  // vuota si vede lui, appena si scrive compare la freccetta
+  // di invio al suo posto — come WhatsApp. Nessuna barra
+  // separata sotto la scrittura.
+  const mediaSheet = form.querySelector('[data-chat-media-sheet]');
+  const attachBtn = form.querySelector('[data-chat-attach]');
+  attachBtn.addEventListener('click', () => {
+    showChatError('');
+    mediaSheet.hidden = !mediaSheet.hidden;
+    attachBtn.setAttribute('aria-expanded', String(!mediaSheet.hidden));
+  });
+  const closeMediaSheet = () => { mediaSheet.hidden = true; attachBtn.setAttribute('aria-expanded', 'false'); };
+  form.querySelector('[data-chat-media-photo]').addEventListener('click', () => { closeMediaSheet(); fileInput.accept = 'image/*,video/*'; fileInput.click(); });
+  form.querySelector('[data-chat-media-gif]').addEventListener('click', () => {
+    closeMediaSheet();
+    openEmojiPicker({
+      mode: 'insert',
+      initialTab: 'gif',
+      input: form.querySelector('[name="text"]'),
+      onGifPick: async item => {
+        const result = await chatService.sendMediaMessage(conv.id, me, { mediaUrl: item.url, mediaType: 'gif', text: '' }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+        if (!result.ok) { showChatError(result.errors.join(' ')); return; }
+        renderConversationThread(root, me);
+      }
+    });
+  });
+  form.querySelector('[data-chat-media-sticker]').addEventListener('click', () => {
+    closeMediaSheet();
+    openChatStickerPicker(root, me, conv, showChatError);
+  });
+  // Microfono ⇄ freccetta (punto 10/11): si scambiano in base
+  // al contenuto della casella, a ogni battuta e dopo gli
+  // inserimenti da pannello emoji.
+  const textInput = form.querySelector('[name="text"]');
+  const micBtn = form.querySelector('[data-chat-record]');
+  const sendBtn = form.querySelector('[data-chat-send]');
+  const syncComposerButtons = () => {
+    const hasText = Boolean(textInput.value.trim());
+    sendBtn.hidden = !hasText;
+    micBtn.hidden = hasText;
+  };
+  textInput.addEventListener('input', syncComposerButtons);
+  syncComposerButtons();
   // Emoticon (release 1.4.8): pannello interno con le emoticon
   // più usate; il tocco inserisce l'emoji nel testo, alla
   // posizione del cursore. Le emoji da tastiera del telefono
@@ -5295,6 +5730,7 @@ async function renderConversationThread(root, me) {
     input.value = next.text;
     input.focus();
     try { input.setSelectionRange(next.caret, next.caret); } catch { /* campo non focalizzabile ora */ }
+    syncComposerButtons();
   }));
   // Selettore COMPLETO (1.5.5): dal pannello rapido si apre il
   // selettore grande con tutte le categorie, la ricerca, i
@@ -5308,6 +5744,14 @@ async function renderConversationThread(root, me) {
       input: form.querySelector('[name="text"]'),
       onGifPick: async item => {
         const result = await chatService.sendMediaMessage(conv.id, me, { mediaUrl: item.url, mediaType: 'gif', text: '' }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+        if (!result.ok) { showChatError(result.errors.join(' ')); return; }
+        renderConversationThread(root, me);
+      },
+      onStickerPick: async sticker => {
+        const payload = sticker.url
+          ? { mediaUrl: sticker.url, mediaType: 'sticker', text: '' }
+          : { mediaType: 'sticker', stickerEmoji: sticker.emoji, text: '' };
+        const result = await chatService.sendMediaMessage(conv.id, me, payload).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
         if (!result.ok) { showChatError(result.errors.join(' ')); return; }
         renderConversationThread(root, me);
       }
@@ -5327,6 +5771,27 @@ async function renderConversationThread(root, me) {
   }));
   root.querySelectorAll('[data-msg-react-kind]').forEach(btn => btn.addEventListener('click', () => {
     reactToMessage(btn.dataset.msgReactKind, btn.dataset.kind);
+  }));
+  // Conferma di ASCOLTO dei vocali (1.7.1, estensione del
+  // punto 9): quando ASCOLTO un vocale ricevuto, il mittente
+  // deve vedere «🎧 Ascoltato». Il primo play su ogni vocale
+  // segna playedBy (e readBy) sul messaggio; il mio filo si
+  // aggiorna da solo, quello del mittente al suo prossimo
+  // aggiornamento. Una volta per messaggio per sessione.
+  root.querySelectorAll('.chat-bubble:not(.mine) audio').forEach(audioEl => {
+    const bubble = audioEl.closest('.chat-bubble');
+    const reactBtn = bubble?.querySelector('[data-msg-react]');
+    const messageId = reactBtn?.dataset.msgReact;
+    if (!messageId) return;
+    audioEl.addEventListener('play', () => {
+      chatService.markMessagePlayed(conv.id, messageId, me.id).catch(() => {});
+    }, { once: true });
+  });
+  // Apertura di un contenuto condiviso (1.7.1, punto 18): il
+  // post si apre nella Home (scheda del post), il video nel
+  // flusso Video alla sua posizione.
+  root.querySelectorAll('[data-shared-open]').forEach(card => card.addEventListener('click', () => {
+    openSharedContent(card.dataset.sharedKind, card.dataset.sharedOpen);
   }));
   fileInput.addEventListener('change', () => {
     const file = fileInput.files && fileInput.files[0];
@@ -5419,14 +5884,228 @@ async function renderConversationThread(root, me) {
   const scroller = root.querySelector('[data-chat-messages]');
   if (scroller) scroller.scrollTop = scroller.scrollHeight;
   stopMessagesPolling();
+  // Firma dello stato visibile del filo (1.7.1, punti 9 e 16):
+  // non solo il NUMERO di messaggi — anche reazioni, spunte di
+  // lettura e conferme di ascolto cambiano ciò che si vede.
+  // Prima il giro guardava solo il conteggio: le reazioni e le
+  // spunte dell'altro arrivavano solo riaprendo la chat.
+  const threadSignature = (list, reactions) => JSON.stringify([
+    (list || []).map(m => [m.id, (m.readBy || []).length, (m.playedBy || []).length]),
+    (reactions || []).map(r => [r.messageId, r.userId, r.kind])
+  ]);
+  const initialSignature = threadSignature(messages, chatReactions);
   messagesUi.timer = setInterval(async () => {
     if (currentView !== 'messages' || !messagesUi.openId) { stopMessagesPolling(); return; }
     if (chatAudio.recorder) return; // registrazione in corso: non ridisegnare
     const input = root.querySelector('#chat-form [name="text"]');
     if (input && document.activeElement === input && input.value) return; // non disturbare chi sta scrivendo
-    const fresh = await chatService.listMessages(conv.id).catch(() => null);
-    if (fresh && fresh.length !== messages.length) renderConversationThread(root, me);
+    const [fresh, freshReactions] = await Promise.all([
+      chatService.listMessages(conv.id).catch(() => null),
+      chatService.listMessageReactions(conv.id).catch(() => null)
+    ]);
+    if (fresh && threadSignature(fresh, freshReactions || []) !== initialSignature) renderConversationThread(root, me);
   }, 5000);
+}
+
+// ---------------------------------------------------------------
+// ASSISTENTE (1.7.1, punto 17): voce propria nella barra di
+// navigazione in basso (posizione decisa da Ivan). Chat di
+// aiuto: come si usa l'app, una mano a scrivere post e
+// descrizioni, traduzioni brevi. Le risposte arrivano dal
+// token server del progetto (src/assistant.js): nessuna chiave
+// qui. Se il servizio non è attivo, la schermata mostra
+// «Assistente in arrivo» e l'invio è spento — mai errori.
+// ---------------------------------------------------------------
+const assistantUi = { messages: [], status: null, sending: false };
+
+async function renderAssistant() {
+  const root = $('#assistant-root');
+  if (!root) return;
+  if (assistantUi.status === null) {
+    assistantUi.status = await assistantService.status().catch(() => ({ available: false }));
+  }
+  const available = Boolean(assistantUi.status?.available);
+  root.innerHTML = `
+    <div class="card">
+      <p class="muted">Ciao! Sono l’assistente di <strong>Mani nel Mondo</strong>. Posso spiegarti come si usa l’app, aiutarti a scrivere un post o una descrizione di lavoro e tradurre testi brevi. ${available ? '' : `<strong>${escapeHtml(ASSISTANT_UNAVAILABLE_TEXT)}</strong>: il servizio si sta accendendo, riprova più avanti.`}</p>
+      <div class="assistant-messages" data-assistant-messages>
+        ${assistantUi.messages.length
+          ? assistantUi.messages.map(m => `<div class="assistant-msg ${m.role === 'user' ? 'mine' : 'theirs'}">${escapeHtml(m.text)}</div>`).join('')
+          : '<p class="muted">Esempi: «Come pubblico un video?», «Aiutami a scrivere un post sul mio lavoro», «Traduci “cerco lavoro come saldatore” in francese».</p>'}
+      </div>
+      <form class="assistant-form" data-assistant-form>
+        <input name="text" type="text" maxlength="1000" autocomplete="off" placeholder="Scrivi all’assistente…" aria-label="Scrivi all’assistente" ${available ? '' : 'disabled'}>
+        <button class="chat-bar-btn chat-send-btn" type="submit" aria-label="Invia all’assistente" ${available ? '' : 'disabled'}>➤</button>
+      </form>
+      <p class="error" data-assistant-error role="alert" hidden></p>
+    </div>`;
+  const form = root.querySelector('[data-assistant-form]');
+  const errorEl = root.querySelector('[data-assistant-error]');
+  const listEl = root.querySelector('[data-assistant-messages]');
+  if (listEl) listEl.scrollTop = listEl.scrollHeight;
+  form?.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (assistantUi.sending) return;
+    const input = form.querySelector('[name="text"]');
+    const text = String(input?.value || '').trim();
+    if (!text) return;
+    const me = accountService.currentUser();
+    assistantUi.sending = true;
+    if (errorEl) { errorEl.hidden = true; errorEl.textContent = ''; }
+    assistantUi.messages.push({ role: 'user', text });
+    input.value = '';
+    renderAssistant();
+    const history = assistantUi.messages.slice(0, -1).map(m => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text }));
+    const result = await assistantService.ask({ userId: me?.id || '', message: text, history }).catch(() => ({ ok: false, available: false, errors: [] }));
+    assistantUi.sending = false;
+    if (result.ok) {
+      assistantUi.messages.push({ role: 'model', text: result.reply });
+    } else if (result.available === false) {
+      // Il servizio si è spento dopo il controllo iniziale:
+      // degrado dichiarato, la schermata torna «in arrivo».
+      assistantUi.status = { available: false };
+      assistantUi.messages.push({ role: 'model', text: `${ASSISTANT_UNAVAILABLE_TEXT}: il servizio non risponde in questo momento, riprova più avanti.` });
+    } else if (result.errors?.length) {
+      assistantUi.messages.push({ role: 'model', text: result.errors[0] });
+    }
+    renderAssistant();
+  });
+}
+
+// ---------------------------------------------------------------
+// CONDIVISIONE NEI MESSAGGI (1.7.1, punto 18 — stile
+// Instagram): il «Condividi» di ogni post e di ogni video apre
+// l'elenco degli amici (conversazioni + iscritti); la scelta
+// invia il contenuto come MESSAGGIO con anteprima nella
+// conversazione con quella persona. L'anteprima in chat si
+// tocca e apre il contenuto nell'app (openSharedContent). La
+// condivisione fuori dall'app (foglio del telefono) resta come
+// ultima voce del selettore.
+// ---------------------------------------------------------------
+let sharePickerCtx = null;
+let sharePickerWired = false;
+
+function wireSharePicker() {
+  if (sharePickerWired) return;
+  const sheet = $('#share-picker');
+  if (!sheet) return;
+  sharePickerWired = true;
+  sheet.querySelector('[data-share-close]')?.addEventListener('click', closeSharePicker);
+  sheet.addEventListener('click', event => { if (event.target === sheet) closeSharePicker(); });
+  sheet.querySelector('[data-share-external]')?.addEventListener('click', async () => {
+    const moment = sharePickerCtx?.moment;
+    const text = moment ? `${moment.name} · ${moment.occupation}: ${moment.title || moment.story} — Mani nel Mondo` : 'Mani nel Mondo';
+    closeSharePicker();
+    if (navigator.share) { try { await navigator.share({ title: 'Mani nel Mondo', text }); } catch { /* condivisione annullata */ } }
+    else if (navigator.clipboard) { await navigator.clipboard.writeText(text).catch(() => {}); toast('Testo del momento copiato: incollalo dove vuoi.'); }
+    else toast('Condivisione non disponibile su questo dispositivo.');
+  });
+  sheet.querySelector('[data-share-list]')?.addEventListener('click', event => {
+    const btn = event.target.closest('[data-share-to]');
+    if (btn) sendShareTo(btn.dataset.shareTo, btn.dataset.shareName || 'Persona');
+  });
+}
+
+function closeSharePicker() {
+  const sheet = $('#share-picker');
+  if (sheet) sheet.hidden = true;
+  sharePickerCtx = null;
+}
+
+async function openSharePicker(moment) {
+  if (!moment) return;
+  const me = accountService.currentUser();
+  if (!me) { toast('Devi essere dentro il tuo account per condividere nei messaggi.'); return; }
+  sharePickerCtx = { moment };
+  wireSharePicker();
+  const sheet = $('#share-picker');
+  if (!sheet) return;
+  sheet.hidden = false;
+  const listEl = sheet.querySelector('[data-share-list]');
+  if (listEl) listEl.innerHTML = '<p class="muted">Carico gli amici…</p>';
+  const peopleById = new Map();
+  const conversations = await chatService.listConversationsFor(me.id).catch(() => []);
+  for (const conv of conversations || []) {
+    const otherId = chatOtherParticipant(conv, me.id);
+    if (otherId) peopleById.set(String(otherId), { id: otherId, name: (conv.names && conv.names[otherId]) || 'Persona' });
+  }
+  const profiles = await accountService.listProfiles().catch(() => []);
+  for (const p of profiles || []) {
+    if (String(p.id) !== String(me.id) && !peopleById.has(String(p.id))) {
+      peopleById.set(String(p.id), { id: p.id, name: p.name || 'Persona' });
+    }
+  }
+  if (!listEl) return;
+  const people = [...peopleById.values()];
+  listEl.innerHTML = people.length
+    ? people.map(p => `<button type="button" class="share-person" data-share-to="${escapeHtml(p.id)}" data-share-name="${escapeHtml(p.name)}"><span class="list-avatar">${avatarInnerHtml({ name: p.name })}</span><span class="share-person-name">${escapeHtml(p.name)}</span><span class="share-send-label">Invia</span></button>`).join('')
+    : '<p class="muted">Non hai ancora amici da raggiungere: esplora le persone e inizia una conversazione.</p>';
+}
+
+async function sendShareTo(personId, personName) {
+  const ctx = sharePickerCtx;
+  const me = accountService.currentUser();
+  if (!ctx || !me) return;
+  const opened = await chatService.openConversation(me, { id: personId, name: personName }).catch(() => null);
+  if (!opened?.ok) { toast('Non sono riuscito ad aprire la conversazione: controlla la connessione e riprova.'); return; }
+  const m = ctx.moment;
+  const result = await chatService.sendSharedMessage(opened.item.id, me, {
+    sharedKind: m.videoId ? 'video' : 'post',
+    sharedId: m.id,
+    sharedTitle: m.title || m.story || '',
+    sharedThumb: m.photoUrl || ''
+  }).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+  if (!result.ok) { toast(result.errors.join(' ')); return; }
+  closeSharePicker();
+  toast(`Inviato a ${personName} nei Messaggi.`);
+}
+
+// Apertura di un contenuto condiviso dalla chat (punto 18):
+// il video si apre nel flusso Video alla sua slide; il post
+// nella Home alla sua scheda (evidenziata un momento).
+function openSharedContent(kind, sharedId) {
+  const id = String(sharedId || '');
+  if (!id) { toast('Contenuto condiviso non più disponibile.'); return; }
+  const findAndShow = (selector) => {
+    let tries = 0;
+    const attempt = () => {
+      const el = document.querySelector(selector);
+      if (el) {
+        const card = el.closest('article') || el;
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('shared-highlight');
+        setTimeout(() => card.classList.remove('shared-highlight'), 2400);
+        return;
+      }
+      tries += 1;
+      if (tries < 8) setTimeout(attempt, 350);
+      else toast('Contenuto condiviso non trovato: potrebbe essere stato eliminato.');
+    };
+    setTimeout(attempt, 120);
+  };
+  if (kind === 'video') {
+    navigateTo({ view: 'video', catalogMode, modal: null });
+    // Il video si cerca tra le slide per il suo identificativo
+    // (l'attributo data-premio-moment è quello delle visioni).
+    let tries = 0;
+    const attemptVideo = () => {
+      const el = [...document.querySelectorAll('[data-premio-moment]')].find(node => node.dataset.premioMoment === id);
+      if (el) {
+        const card = el.closest('article') || el;
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('shared-highlight');
+        setTimeout(() => card.classList.remove('shared-highlight'), 2400);
+        return;
+      }
+      tries += 1;
+      if (tries < 8) setTimeout(attemptVideo, 350);
+      else toast('Contenuto condiviso non trovato: potrebbe essere stato eliminato.');
+    };
+    setTimeout(attemptVideo, 120);
+  } else {
+    navigateTo({ view: 'feed', catalogMode, modal: null });
+    findAndShow(`#feed [data-react="${CSS.escape(id)}"]`);
+  }
 }
 
 async function openChatWithPerson(person) {
@@ -5496,10 +6175,18 @@ function openCallScreen(call, role) {
   const screen = $('#call-screen');
   if (screen) screen.hidden = false;
   callChrome.start();
+  // Barra solo simboli (1.7.1, punto 7): icone senza scritte,
+  // stato spento segnalato dal fondo rosso (classe .off) e
+  // dall'etichetta parlata (aria-label) per chi usa il
+  // lettore di schermo.
   const muteBtn = $('#call-mute');
-  if (muteBtn) muteBtn.textContent = '🔇 Spegni il microfono';
+  if (muteBtn) { muteBtn.textContent = '🎤'; muteBtn.classList.remove('off'); muteBtn.setAttribute('aria-label', 'Spegni il microfono'); }
   const camBtn = $('#call-camera');
-  if (camBtn) camBtn.textContent = '📷 Spegni la camera';
+  if (camBtn) { camBtn.textContent = '📷'; camBtn.classList.remove('off'); camBtn.setAttribute('aria-label', 'Spegni la camera'); }
+  const moreBar = $('#call-more-bar');
+  if (moreBar) moreBar.hidden = true;
+  const moreBtn = $('#call-more');
+  if (moreBtn) moreBtn.setAttribute('aria-expanded', 'false');
   callFilterState.id = 'nessuno';
   renderCallFilters();
   // Effetti chiusi a ogni chiamata (1.7.0): si vedono solo le
@@ -5535,7 +6222,9 @@ function applyCallScreenMode(call) {
   const addBtn = $('#call-add');
   if (addBtn) addBtn.hidden = false;
   const endBtn = $('#call-end');
-  if (endBtn) endBtn.textContent = isGroup ? '🚪 Esci dalla videochiamata di gruppo' : '📞 Chiudi la chiamata';
+  // Cornetta unica (1.7.1, punto 7): l'icona resta 📞; il
+  // significato completo sta nell'etichetta del pulsante.
+  if (endBtn) endBtn.setAttribute('aria-label', isGroup ? 'Esci dalla videochiamata di gruppo' : 'Chiudi la chiamata');
   const title = $('#call-title');
   if (title) {
     if (isGroup) {
@@ -5829,14 +6518,22 @@ async function toggleCallMute() {
   callUi.muted = !callUi.muted;
   if (callUi.provider) await callUi.provider.setLocalAudioEnabled(!callUi.muted);
   const btn = $('#call-mute');
-  if (btn) btn.textContent = callUi.muted ? '🔊 Riattiva il microfono' : '🔇 Spegni il microfono';
+  if (btn) {
+    btn.textContent = callUi.muted ? '🔇' : '🎤';
+    btn.classList.toggle('off', callUi.muted);
+    btn.setAttribute('aria-label', callUi.muted ? 'Riattiva il microfono' : 'Spegni il microfono');
+  }
 }
 
 async function toggleCallCamera() {
   callUi.cameraOff = !callUi.cameraOff;
   if (callUi.provider) await callUi.provider.setLocalVideoEnabled(!callUi.cameraOff);
   const btn = $('#call-camera');
-  if (btn) btn.textContent = callUi.cameraOff ? '📷 Accendi la camera' : '📷 Spegni la camera';
+  if (btn) {
+    btn.textContent = '📷';
+    btn.classList.toggle('off', callUi.cameraOff);
+    btn.setAttribute('aria-label', callUi.cameraOff ? 'Accendi la camera' : 'Spegni la camera');
+  }
 }
 
 // Giro della fotocamera in chiamata (1.5.1): anteriore ↔
@@ -5923,6 +6620,12 @@ let badgeTimer = null;
 function startPresenceLoops() {
   if (presenceTimer || !isAuthenticated()) return;
   presenceTimer = setInterval(checkIncomingCalls, 4000);
+  // Promemoria del Calendario (1.7.1, punto 19): controllo
+  // in-app ogni ~30 secondi, solo con l'app aperta.
+  if (!calendarReminderTimer) {
+    calendarReminderTimer = setInterval(checkCalendarReminders, 30000);
+    checkCalendarReminders();
+  }
   checkIncomingCalls();
   // Badge non letti (notifiche e messaggi): il giro da 4
   // secondi rileggeva l'INTERA collezione notifications a ogni
@@ -6100,6 +6803,16 @@ $('#call-end')?.addEventListener('click', endCallFromScreen);
 $('#call-mute')?.addEventListener('click', toggleCallMute);
 $('#call-camera')?.addEventListener('click', toggleCallCamera);
 $('#call-switch-camera')?.addEventListener('click', switchCallCamera);
+// Riga comandi in più (1.7.1, punto 7): il pulsante ⋯ nella
+// barra apre/chiude la riga con Effetti e Aggiungi persone —
+// la barra principale resta solo simboli essenziali.
+$('#call-more')?.addEventListener('click', () => {
+  const bar = $('#call-more-bar');
+  const btn = $('#call-more');
+  if (!bar) return;
+  bar.hidden = !bar.hidden;
+  if (btn) btn.setAttribute('aria-expanded', String(!bar.hidden));
+});
 // Effetti in chiamata (1.7.0, stessa regola delle dirette):
 // filtri e maschere sono NASCOSTI all'avvio — sullo schermo si
 // vedono solo le persone che si parlano e la barra comandi; il
@@ -9109,7 +9822,7 @@ document.querySelector('#backend-retry')?.addEventListener('click', () => { boot
 document.querySelectorAll('.bottom-nav button').forEach(btn => btn.addEventListener('click', () => {
   if (!btn.dataset.view) return; // il «+» centrale apre il foglio Crea, non una vista
   if (btn.dataset.view === currentView && !$('#report-dialog').open) {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollContentTop();
     return;
   }
   navigateTo({ view: btn.dataset.view, catalogMode, modal: null });
@@ -9280,6 +9993,7 @@ document.querySelectorAll('[data-menu-go]').forEach(btn => btn.addEventListener(
   if (target === 'gruppi') { navigateTo({ view: 'esplora', catalogMode, esploraTab: 'gruppi', modal: null }); return; }
   if (target === 'ai') { openAiPanel(); return; }
   if (target === 'crediti') { renderMusicCredits(); navigateTo({ view: 'crediti', catalogMode, modal: null }); return; }
+  if (target === 'calendario') { navigateTo({ view: 'calendario', catalogMode, modal: null }); return; }
   navigateTo({ view: 'profile', catalogMode, modal: null });
   const anchor = target === 'shop' ? $('#shop-card') : target === 'orders' ? $('#orders-root') : $('#account-card');
   if (anchor) setTimeout(() => anchor.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
@@ -9470,6 +10184,10 @@ function syncStoryPreviewMusic() {
   const select = $('#story-music-select');
   const audio = $('#story-music-preview');
   if (!select || !audio) return;
+  // Libreria dell'app e Spotify si escludono (1.7.1, punto 20):
+  // se si sceglie un brano della libreria, la scelta Spotify
+  // si annulla (il contrario avviene in setStorySpotifyMusic).
+  if (select.value && storySpotifyMusic) setStorySpotifyMusic(null);
   if (storyPreviewMusicHandle) { storyPreviewMusicHandle.detach(); storyPreviewMusicHandle = null; }
   const trackId = select.value || '';
   const track = trackId ? musicTrackById(trackId) : null;
@@ -9500,6 +10218,341 @@ function syncStoryPreviewMusic() {
 // all'apertura: anche se qualcosa all'avvio andasse storto, la
 // pagina si compila quando la si guarda, e un suo errore finisce
 // nella Diagnostica invece di lasciare la pagina bianca in silenzio.
+// ---------------------------------------------------------------
+// CALENDARIO (1.7.1, punto 19): schermata dal menù del Profilo.
+// Mese con giorni toccabili; sotto, gli eventi del giorno scelto
+// e il modulo per aggiungerne o modificarne uno (titolo, tipo,
+// giorno, orari, note, promemoria). Gli eventi sono personali:
+// li legge e li scrive solo il proprietario. L'avviso dei
+// promemoria è IN-APP (giro di controllo con l'app aperta);
+// a app chiusa servirebbe il canale push, da valutare a parte.
+// ---------------------------------------------------------------
+const calendarioUi = { year: null, month: null, selectedDay: '', editingId: '' };
+
+function calendarRemindAtFor(day, startTime, offsetMinutes) {
+  if (offsetMinutes === null || offsetMinutes === undefined) return '';
+  const base = new Date(`${day}T${startTime || '09:00'}:00`);
+  if (Number.isNaN(base.getTime())) return '';
+  return new Date(base.getTime() - offsetMinutes * 60000).toISOString();
+}
+
+async function renderCalendario() {
+  const root = $('#calendario-root');
+  if (!root) return;
+  const me = accountService.currentUser();
+  if (!me) {
+    root.innerHTML = '<div class="card"><p>Devi essere dentro il tuo account per usare il Calendario: i tuoi eventi sono personali.</p></div>';
+    return;
+  }
+  const now = new Date();
+  if (calendarioUi.year === null) {
+    calendarioUi.year = now.getFullYear();
+    calendarioUi.month = now.getMonth();
+    calendarioUi.selectedDay = calendarDayKey(now);
+  }
+  const events = await calendarService.listMyEvents(me.id).catch(() => []);
+  const cells = calendarMonthGrid(calendarioUi.year, calendarioUi.month, now);
+  const monthLabel = new Date(calendarioUi.year, calendarioUi.month, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+  const countByDay = new Map();
+  for (const e of events) countByDay.set(e.day, (countByDay.get(e.day) || 0) + 1);
+  const dayEvents = eventsOnDay(events, calendarioUi.selectedDay);
+  const editing = calendarioUi.editingId ? events.find(e => e.id === calendarioUi.editingId) : null;
+  const selectedLabel = (() => {
+    const d = new Date(`${calendarioUi.selectedDay}T12:00:00`);
+    return Number.isNaN(d.getTime()) ? calendarioUi.selectedDay : d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  })();
+  root.innerHTML = `
+    <div class="card">
+      <div class="cal-head">
+        <button type="button" class="secondary" data-cal-prev aria-label="Mese precedente">‹</button>
+        <strong class="cal-title">${escapeHtml(monthLabel)}</strong>
+        <button type="button" class="secondary" data-cal-today>Oggi</button>
+        <button type="button" class="secondary" data-cal-next aria-label="Mese successivo">›</button>
+      </div>
+      <div class="cal-grid" role="grid" aria-label="Giorni del mese">
+        ${['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map(d => `<span class="cal-dow">${d}</span>`).join('')}
+        ${cells.map(c => `<button type="button" class="cal-day${c.inMonth ? '' : ' out'}${c.today ? ' today' : ''}${c.dayKey === calendarioUi.selectedDay ? ' selected' : ''}" data-cal-day="${c.dayKey}">${c.day}${countByDay.get(c.dayKey) ? `<span class="cal-dots">${'<i></i>'.repeat(Math.min(3, countByDay.get(c.dayKey)))}</span>` : ''}</button>`).join('')}
+      </div>
+      <h3 class="cal-day-title">${escapeHtml(selectedLabel)}</h3>
+      ${dayEvents.length ? dayEvents.map(e => `
+        <div class="cal-event">
+          <div class="cal-event-main">
+            <strong>${escapeHtml(e.title)}</strong>
+            <span class="cal-event-kind">${escapeHtml(calendarEventKind(e.kind).name)}${e.startTime ? ` · ${escapeHtml(e.startTime)}${e.endTime ? `–${escapeHtml(e.endTime)}` : ''}` : ''}${e.remindAt ? ' · ⏰ promemoria' : ''}</span>
+            ${e.notes ? `<span class="muted">${escapeHtml(e.notes)}</span>` : ''}
+          </div>
+          <button type="button" class="secondary" data-cal-edit="${escapeHtml(e.id)}">Modifica</button>
+          <button type="button" class="secondary" data-cal-delete="${escapeHtml(e.id)}">Elimina</button>
+        </div>`).join('') : '<p class="muted">Nessun evento in questo giorno.</p>'}
+      <form class="cal-form" data-cal-form>
+        <h3>${editing ? 'Modifica evento' : 'Nuovo evento'}</h3>
+        <label>Tipo
+          <select name="kind">${CALENDAR_EVENT_KINDS.map(k => `<option value="${k.id}"${(editing?.kind || 'evento') === k.id ? ' selected' : ''}>${k.name}</option>`).join('')}</select>
+        </label>
+        <label>Titolo
+          <input name="title" maxlength="120" required value="${escapeHtml(editing?.title || '')}" placeholder="Es. Turno in raffineria, Visita, Compleanno…">
+        </label>
+        <label>Giorno
+          <input type="date" name="day" required value="${escapeHtml(editing?.day || calendarioUi.selectedDay)}">
+        </label>
+        <div class="cal-times">
+          <label>Dalle <input type="time" name="startTime" value="${escapeHtml(editing?.startTime || '')}"></label>
+          <label>Alle <input type="time" name="endTime" value="${escapeHtml(editing?.endTime || '')}"></label>
+        </div>
+        <label>Promemoria
+          <select name="remind">
+            <option value="">Nessun avviso</option>
+            <option value="0">All’orario dell’evento</option>
+            <option value="60">1 ora prima</option>
+            <option value="1440">1 giorno prima</option>
+          </select>
+        </label>
+        <label>Note
+          <textarea name="notes" rows="2" maxlength="1000" placeholder="Dettagli (facoltativo)">${escapeHtml(editing?.notes || '')}</textarea>
+        </label>
+        <p class="error" data-cal-error role="alert"></p>
+        <div class="actions">
+          <button type="submit">${editing ? 'Salva modifiche' : 'Aggiungi evento'}</button>
+          ${editing ? '<button type="button" class="secondary" data-cal-cancel>Annulla modifica</button>' : ''}
+        </div>
+        <p class="muted">L’avviso del promemoria arriva dentro l’app mentre è aperta. A app chiusa servirebbe il canale delle notifiche push: è una cosa a parte, non attiva qui.</p>
+      </form>
+    </div>`;
+  const shiftMonth = delta => {
+    const d = new Date(calendarioUi.year, calendarioUi.month + delta, 1);
+    calendarioUi.year = d.getFullYear();
+    calendarioUi.month = d.getMonth();
+    renderCalendario();
+  };
+  root.querySelector('[data-cal-prev]')?.addEventListener('click', () => shiftMonth(-1));
+  root.querySelector('[data-cal-next]')?.addEventListener('click', () => shiftMonth(1));
+  root.querySelector('[data-cal-today]')?.addEventListener('click', () => {
+    calendarioUi.year = now.getFullYear();
+    calendarioUi.month = now.getMonth();
+    calendarioUi.selectedDay = calendarDayKey(new Date());
+    calendarioUi.editingId = '';
+    renderCalendario();
+  });
+  root.querySelectorAll('[data-cal-day]').forEach(btn => btn.addEventListener('click', () => {
+    calendarioUi.selectedDay = btn.dataset.calDay;
+    const d = new Date(`${calendarioUi.selectedDay}T12:00:00`);
+    if (!Number.isNaN(d.getTime())) { calendarioUi.year = d.getFullYear(); calendarioUi.month = d.getMonth(); }
+    calendarioUi.editingId = '';
+    renderCalendario();
+  }));
+  root.querySelectorAll('[data-cal-edit]').forEach(btn => btn.addEventListener('click', () => {
+    calendarioUi.editingId = btn.dataset.calEdit;
+    renderCalendario();
+  }));
+  root.querySelectorAll('[data-cal-delete]').forEach(btn => btn.addEventListener('click', async () => {
+    const result = await calendarService.removeEvent(btn.dataset.calDelete, me.id).catch(() => ({ ok: false, errors: ['Eliminazione non riuscita.'] }));
+    if (!result.ok) { toast(result.errors.join(' ')); return; }
+    if (calendarioUi.editingId === btn.dataset.calDelete) calendarioUi.editingId = '';
+    toast('Evento eliminato.');
+    renderCalendario();
+  }));
+  root.querySelector('[data-cal-cancel]')?.addEventListener('click', () => { calendarioUi.editingId = ''; renderCalendario(); });
+  root.querySelector('[data-cal-form]')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const day = String(data.get('day') || '');
+    const startTime = String(data.get('startTime') || '');
+    const remindRaw = String(data.get('remind') || '');
+    const input = {
+      kind: String(data.get('kind') || 'evento'),
+      title: String(data.get('title') || ''),
+      day,
+      startTime,
+      endTime: String(data.get('endTime') || ''),
+      notes: String(data.get('notes') || ''),
+      remindAt: remindRaw === '' ? '' : calendarRemindAtFor(day, startTime, Number(remindRaw))
+    };
+    const result = editing
+      ? await calendarService.updateEvent(editing.id, me.id, input).catch(() => ({ ok: false, errors: ['Salvataggio non riuscito.'] }))
+      : await calendarService.createEvent(me, input).catch(() => ({ ok: false, errors: ['Salvataggio non riuscito.'] }));
+    if (!result.ok) {
+      const errEl = form.querySelector('[data-cal-error]');
+      if (errEl) errEl.textContent = result.errors.join(' ');
+      return;
+    }
+    calendarioUi.editingId = '';
+    calendarioUi.selectedDay = day;
+    const d = new Date(`${day}T12:00:00`);
+    if (!Number.isNaN(d.getTime())) { calendarioUi.year = d.getFullYear(); calendarioUi.month = d.getMonth(); }
+    toast(editing ? 'Evento aggiornato.' : 'Evento aggiunto al Calendario.');
+    renderCalendario();
+  });
+}
+
+// Giro promemoria del Calendario (punto 19): con l'app aperta,
+// ogni ~30 secondi; l'avviso è una notifica in-app + un avviso
+// a schermo, e l'evento viene segnato come avvisato (niente
+// ripetizioni). A app chiusa NON parte nulla: per quello
+// servirebbe il canale push esistente, da valutare a parte.
+let calendarReminderTimer = null;
+async function checkCalendarReminders() {
+  const me = accountService.currentUser();
+  if (!me) return;
+  const events = await calendarService.listMyEvents(me.id).catch(() => []);
+  const due = dueCalendarReminders(events, new Date());
+  for (const ev of due) {
+    await calendarService.markReminderNotified(ev.id, me.id).catch(() => null);
+    await momentStore.insert('notifications', {
+      userId: me.id,
+      type: 'calendario-promemoria',
+      text: `Promemoria dal Calendario: «${ev.title}» — ${ev.day}${ev.startTime ? ` alle ${ev.startTime}` : ''}.`,
+      read: false
+    }).catch(() => null);
+    toast(`⏰ Promemoria: ${ev.title}`);
+  }
+  if (due.length) updateNotificationsBadge();
+}
+
+// ---------------------------------------------------------------
+// SPOTIFY NEL PROFILO E NELLE STORIE (1.7.1, punto 20 +
+// estensione musica storie). Il collegamento è per-utente e
+// passa dal server (OAuth ufficiale): qui si legge solo il
+// documento pubblico «spotifyLinks/{userId}» scritto dal
+// server. Senza configurazione lato server la scheda mostra
+// «Collegamento Spotify in arrivo» e il selettore musica
+// delle storie resta solo con la libreria dell'app.
+// ---------------------------------------------------------------
+let storySpotifyMusic = null;
+
+async function mySpotifyLink() {
+  const me = accountService.currentUser();
+  if (!me) return null;
+  return momentStore.getById('spotifyLinks', me.id).catch(() => null);
+}
+
+async function renderSpotifyCard() {
+  const root = $('#spotify-root');
+  if (!root) return;
+  const me = accountService.currentUser();
+  if (!me) {
+    root.innerHTML = '<p class="muted">Entra nel tuo account per collegare il tuo Spotify.</p>';
+    return;
+  }
+  const status = await spotifyService.status().catch(() => ({ available: false }));
+  if (!status.available) {
+    root.innerHTML = `<p class="muted">${SPOTIFY_UNAVAILABLE_TEXT}: il collegamento si attiva dal server, senza errori e senza blocchi. Intanto la musica dell’app resta tutta disponibile.</p>`;
+    return;
+  }
+  const link = await mySpotifyLink();
+  if (!link) {
+    root.innerHTML = `
+      <p class="muted">Collega il TUO account Spotify: vedrai le tue playlist qui nel profilo e potrai usarne i brani nelle storie (anteprima ufficiale; ascolto completo su Spotify, con Premium).</p>
+      <button type="button" data-spotify-connect>Collega Spotify</button>`;
+    root.querySelector('[data-spotify-connect]')?.addEventListener('click', () => {
+      const url = spotifyService.loginUrl(me.id);
+      if (!url) { toast('Collegamento Spotify non disponibile al momento.'); return; }
+      window.open(url, '_blank');
+      toast('Si apre il login ufficiale Spotify: dopo l’accesso torna qui, il collegamento si completa da solo.');
+    });
+    return;
+  }
+  const playlists = await spotifyService.playlists(me.id).catch(() => []);
+  root.innerHTML = `
+    <p>✅ Collegato come <strong>${escapeHtml(link.displayName || 'utente Spotify')}</strong>.</p>
+    ${playlists.length ? `<div class="spotify-playlists">${playlists.map(p => `
+      <div class="spotify-playlist">
+        ${p.coverUrl ? `<img src="${escapeHtml(p.coverUrl)}" alt="">` : '<span class="spotify-playlist-note">🎵</span>'}
+        <span class="spotify-playlist-text"><strong>${escapeHtml(p.name)}</strong><small>${p.tracksTotal} brani</small></span>
+        <button type="button" class="secondary" data-spotify-share="${escapeHtml(p.id)}" data-spotify-name="${escapeHtml(p.name)}" data-spotify-url="${escapeHtml(p.spotifyUrl)}">Condividi</button>
+      </div>`).join('')}</div>` : '<p class="muted">Nessuna playlist leggibile al momento: controlla che il collegamento sia attivo.</p>'}
+    <div class="actions"><button type="button" class="secondary" data-spotify-unlink>Scollega Spotify</button></div>
+    <p class="muted">La riproduzione segue le regole Spotify: anteprime ufficiali e lettore Spotify; l’ascolto completo richiede Spotify Premium.</p>`;
+  root.querySelectorAll('[data-spotify-share]').forEach(btn => btn.addEventListener('click', async () => {
+    const text = `🎵 Playlist Spotify «${btn.dataset.spotifyName}» — ${btn.dataset.spotifyUrl} · condivisa da Mani nel Mondo`;
+    if (navigator.share) { try { await navigator.share({ title: 'Playlist Spotify', text, url: btn.dataset.spotifyUrl }); } catch { /* annullato */ } }
+    else if (navigator.clipboard) { await navigator.clipboard.writeText(text).catch(() => {}); toast('Link della playlist copiato: incollalo in un post o in una chat.'); }
+    else toast('Condivisione non disponibile su questo dispositivo.');
+  }));
+  root.querySelector('[data-spotify-unlink]')?.addEventListener('click', async () => {
+    const result = await spotifyService.unlink(me.id).catch(() => ({ ok: false }));
+    if (!result.ok) { toast('Scollegamento non riuscito: controlla la connessione e riprova.'); return; }
+    toast('Spotify scollegato dal tuo profilo.');
+    renderSpotifyCard();
+    renderStorySpotifyMusic();
+  });
+}
+
+// Sezione Spotify nel selettore musica della STORIA: compare
+// solo con Spotify collegato; scegliere un brano Spotify
+// esclude la libreria dell'app e viceversa.
+async function renderStorySpotifyMusic() {
+  const box = $('#story-spotify-music');
+  if (!box) return;
+  const me = accountService.currentUser();
+  const status = me ? await spotifyService.status().catch(() => ({ available: false })) : { available: false };
+  const link = status.available ? await mySpotifyLink() : null;
+  if (!link) { box.hidden = true; return; }
+  box.hidden = false;
+  const playlistSelect = $('#story-spotify-playlist');
+  if (playlistSelect && !playlistSelect.dataset.loaded) {
+    playlistSelect.dataset.loaded = '1';
+    const playlists = await spotifyService.playlists(me.id).catch(() => []);
+    for (const p of playlists) {
+      const option = document.createElement('option');
+      option.value = p.id;
+      option.textContent = `🎵 ${p.name} (${p.tracksTotal})`;
+      playlistSelect.appendChild(option);
+    }
+    playlistSelect.addEventListener('change', async () => {
+      if (!playlistSelect.value) return;
+      const tracks = await spotifyService.playlistTracks(me.id, playlistSelect.value).catch(() => []);
+      paintStorySpotifyTracks(tracks);
+    });
+    $('#story-spotify-search-btn')?.addEventListener('click', async () => {
+      const q = $('#story-spotify-query')?.value || '';
+      if (!String(q).trim()) { toast('Scrivi il titolo o l’artista da cercare su Spotify.'); return; }
+      const tracks = await spotifyService.search(me.id, q).catch(() => []);
+      paintStorySpotifyTracks(tracks);
+    });
+    $('#story-spotify-remove')?.addEventListener('click', () => setStorySpotifyMusic(null));
+  }
+}
+
+function paintStorySpotifyTracks(tracks) {
+  const box = $('#story-spotify-tracks');
+  if (!box) return;
+  const list = Array.isArray(tracks) ? tracks : [];
+  box.innerHTML = list.length ? list.map(tk => `
+    <button type="button" class="spotify-track" data-spotify-track="${escapeHtml(tk.id)}">
+      ${tk.coverUrl ? `<img src="${escapeHtml(tk.coverUrl)}" alt="">` : '<span class="spotify-playlist-note">🎵</span>'}
+      <span class="spotify-playlist-text"><strong>${escapeHtml(tk.title)}</strong><small>${escapeHtml(tk.artist)}</small></span>
+      <span class="share-send-label">Usa</span>
+    </button>`).join('') : '<p class="muted">Nessun brano trovato.</p>';
+  box.querySelectorAll('[data-spotify-track]').forEach(btn => btn.addEventListener('click', () => {
+    const track = list.find(tk => tk.id === btn.dataset.spotifyTrack);
+    if (track) setStorySpotifyMusic(track);
+  }));
+}
+
+function setStorySpotifyMusic(track) {
+  storySpotifyMusic = track ? spotifyTrackToStoryMusic(track) : null;
+  const chosen = $('#story-spotify-chosen');
+  if (chosen) {
+    chosen.hidden = !storySpotifyMusic;
+    const titleEl = chosen.querySelector('[data-story-spotify-title]');
+    if (titleEl && storySpotifyMusic) titleEl.textContent = `${storySpotifyMusic.musicTitle} — ${storySpotifyMusic.musicArtist}`;
+  }
+  if (storySpotifyMusic) {
+    const librarySelect = $('#story-music-select');
+    if (librarySelect) librarySelect.value = '';
+    const creditEl = $('#story-music-selected-credit');
+    if (creditEl) creditEl.textContent = `🎵 Da Spotify: ${storySpotifyMusic.musicTitle} — ${storySpotifyMusic.musicArtist}`;
+    syncStoryPreviewMusic();
+    // Anteprima ufficiale (30 secondi) del brano Spotify scelto.
+    const audio = $('#story-music-preview');
+    if (audio && storySpotifyMusic.musicPreviewUrl) {
+      try { audio.src = storySpotifyMusic.musicPreviewUrl; audio.loop = false; audio.play?.()?.catch?.(() => {}); } catch { /* anteprima non disponibile */ }
+    }
+    toast('Brano Spotify scelto per la storia (anteprima ufficiale; ascolto completo su Spotify).');
+  }
+}
+
 function renderMusicCredits() {
   const creditsList = $('#music-credits-list');
   if (!creditsList) return;
@@ -9829,7 +10882,7 @@ $('#story-form').addEventListener('submit', async event => {
   let result;
   try {
     result = await storyService.createStory(
-      { ownerId: currentAccountId(), ownerName: currentDisplayName(), ownerPhotoURL: currentUserPhotoURL(), occupation: currentOccupation(), country: currentCountry(), mediaType, caption: data.caption, musicTrackId: String(data.musicTrackId || '') },
+      { ownerId: currentAccountId(), ownerName: currentDisplayName(), ownerPhotoURL: currentUserPhotoURL(), occupation: currentOccupation(), country: currentCountry(), mediaType, caption: data.caption, musicTrackId: String(data.musicTrackId || ''), ...(storySpotifyMusic || {}) },
       { type: gifStory ? 'image/gif' : file.type, size: gifStory ? 0 : file.size, durationSec: gifStory ? undefined : (selectedStoryDuration ?? undefined) }
     );
   } catch (error) {

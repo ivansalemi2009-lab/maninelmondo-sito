@@ -35,7 +35,7 @@
     // Dalla ricarica in poi gira solo il codice del pacchetto
     // installato, per Ivan e per i tester, col solo aggiornamento.
     (function () {
-      var SHELL_VERSION = '1.7.0';
+      var SHELL_VERSION = '1.7.1';
       var KEY = 'mani-nel-mondo-shell';
       try {
         var prev = localStorage.getItem(KEY);
@@ -374,6 +374,24 @@
         </label>
         <audio id="story-music-preview" loop preload="none"></audio>
         <p id="story-music-selected-credit" class="muted"></p>
+        <!-- Musica Spotify per la storia (1.7.1, estensione del
+             punto 20): visibile SOLO se l'utente ha collegato
+             Spotify nel Profilo. Il brano scelto viaggia come
+             riferimento Spotify (titolo, artista, copertina,
+             link, anteprima ufficiale): niente file Spotify
+             scaricati o riprodotti fuori dalle loro regole. -->
+        <div id="story-spotify-music" hidden>
+          <p class="muted"><strong>🎵 Oppure da Spotify</strong> — dalle tue playlist o dal catalogo. L’ascolto completo è su Spotify (Premium); qui parte l’anteprima ufficiale, se c’è.</p>
+          <label><span>Le tue playlist Spotify</span>
+            <select id="story-spotify-playlist"><option value="">Scegli una playlist…</option></select>
+          </label>
+          <div class="inline-form">
+            <input id="story-spotify-query" type="search" placeholder="Cerca un brano su Spotify" aria-label="Cerca un brano su Spotify">
+            <button class="secondary" type="button" id="story-spotify-search-btn">Cerca</button>
+          </div>
+          <div id="story-spotify-tracks"></div>
+          <p class="muted" id="story-spotify-chosen" hidden>Brano Spotify scelto: <strong data-story-spotify-title></strong> <button class="secondary" type="button" id="story-spotify-remove">Togli</button></p>
+        </div>
         <label><span data-i18n="create.caption">Testo della storia</span> <input name="caption" maxlength="200" placeholder="Esempio: Si comincia il turno!" data-i18n-ph="create.captionPh"></label>
         <div class="form-tools-row">
           <button class="secondary" type="button" data-story-emoji>😊 Emoji</button>
@@ -476,6 +494,7 @@
         <button type="button" class="menu-tile" data-menu-go="shop"><span class="menu-tile-icon" style="background:#123c69">🛍️</span><span class="menu-tile-text"><span class="menu-tile-label">Mani nel Mondo Shop</span><span class="menu-tile-desc">Compra e vendi tra iscritti</span></span></button>
         <button type="button" class="menu-tile" data-menu-go="orders"><span class="menu-tile-icon" style="background:#475569">📦</span><span class="menu-tile-text"><span class="menu-tile-label">I miei ordini</span><span class="menu-tile-desc">Acquisti e vendite tue</span></span></button>
         <button type="button" class="menu-tile" data-menu-go="ai"><span class="menu-tile-icon" style="background:#0e7490">🎬</span><span class="menu-tile-text"><span class="menu-tile-label">Video AI</span><span class="menu-tile-desc">Crea video con l'AI</span></span></button>
+        <button type="button" class="menu-tile" data-menu-go="calendario"><span class="menu-tile-icon" style="background:#b45309">📅</span><span class="menu-tile-text"><span class="menu-tile-label">Calendario</span><span class="menu-tile-desc">Eventi, appuntamenti, promemoria e turni</span></span></button>
         <button type="button" class="menu-tile" data-menu-go="settings"><span class="menu-tile-icon" style="background:#475569">⚙️</span><span class="menu-tile-text"><span class="menu-tile-label">Impostazioni e aiuto</span><span class="menu-tile-desc">App, aiuto e regole</span></span></button>
         <button type="button" class="menu-tile" data-menu-go="crediti"><span class="menu-tile-icon" style="background:#db2777">🎵</span><span class="menu-tile-text"><span class="menu-tile-label">Crediti musicali</span><span class="menu-tile-desc">Brani del catalogo e licenze</span></span></button>
       </div>
@@ -487,7 +506,7 @@
            diagnostica (stato del backend e versione della
            schermata): si compila da sola a ogni avvio, così la
            prova su telefono vero si legge a colpo d'occhio. -->
-      <p class="muted app-version">Versione 1.7.0</p>
+      <p class="muted app-version">Versione 1.7.1</p>
       <p class="muted" id="backend-diagnostics">Stato: controllo in corso…</p>
     </section>
 
@@ -532,6 +551,23 @@
     <section id="view-mappa" class="view" aria-labelledby="mappa-full-title">
       <h2 id="mappa-full-title">Mappa dei lavoratori</h2>
       <div id="mappa-full-root"><p class="muted">Caricamento…</p></div>
+    </section>
+
+    <!-- ASSISTENTE (release 1.7.1, punto 17): voce propria
+         nella barra di navigazione in basso. Chat di aiuto:
+         come si usa l'app, una mano a scrivere post e
+         descrizioni, traduzioni brevi. Se il servizio non è
+         attivo la schermata mostra «Assistente in arrivo». -->
+    <section id="view-assistant" class="view" aria-labelledby="assistant-title">
+      <h2 id="assistant-title">Assistente</h2>
+      <div id="assistant-root"><p class="muted">Caricamento…</p></div>
+    </section>
+
+    <!-- Calendario personale (1.7.1, punto 19): si apre dal
+         menù del Profilo, non dalla barra principale. -->
+    <section id="view-calendario" class="view" aria-labelledby="calendario-title">
+      <h2 id="calendario-title">Calendario</h2>
+      <div id="calendario-root"><p class="muted">Caricamento…</p></div>
     </section>
 
     <!-- NOTIFICHE: si aprono dalla campanella nella barra alta. -->
@@ -601,6 +637,16 @@
       <div class="card" id="account-card">
         <h3 data-i18n="profile.account">Il tuo account</h3>
         <div id="account-area"></div>
+      </div>
+
+      <!-- Spotify nel Profilo (1.7.1, punto 20): collegamento
+           del PROPRIO account Spotify con login ufficiale via
+           server; playlist visibili e condivisibili. Senza
+           configurazione lato server: «Collegamento Spotify
+           in arrivo», nessun errore. -->
+      <div class="card" id="spotify-card">
+        <h3>🎵 Musica Spotify</h3>
+        <div id="spotify-root"><p class="muted">Controllo il collegamento…</p></div>
       </div>
 
       <div class="card" id="language-card">
@@ -730,6 +776,7 @@
     <button type="button" data-view="video" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Video</span></button>
     <button type="button" id="create-nav-button" class="create-btn" aria-label="Crea">+</button>
     <button type="button" data-view="esplora" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 1 0 4.9 14.3l5 5 1.5-1.4-5-5A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg><span>Esplora</span></button>
+    <button type="button" data-view="assistant" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 1 7 7c0 2.4-1.2 4.2-2.6 5.4.6.5 1.6 1.6 1.6 3.1V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19v-1.5c0-1.5 1-2.6 1.6-3.1C6.2 13.2 5 11.4 5 9a7 7 0 0 1 7-7zM9.2 9.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zm5.6 0a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zM9 16.6c.8.7 1.8 1 3 1s2.2-.3 3-1a4.6 4.6 0 0 1-.4 1.4H9.4a4.6 4.6 0 0 1-.4-1.4z"/></svg><span>Assistente</span></button>
     <button type="button" data-view="messages" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2z"/></svg><span>Messaggi</span><span id="messages-badge" class="nav-badge" hidden></span></button>
     <button type="button" data-view="profile" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.4 0-8 2.2-8 5v3h16v-3c0-2.8-3.6-5-8-5z"/></svg><span>Profilo</span></button>
   </nav>
@@ -784,13 +831,22 @@
       <div id="call-local" class="call-local"></div>
       <p id="call-note" role="alert"></p>
       <div id="call-filters" class="live-filters call-filters" role="group" aria-label="Filtri video della chiamata" hidden></div>
+      <!-- Barra comandi (1.7.1, punto 7): UNA sola barra piccola
+           in basso, SOLO SIMBOLI senza scritte — microfono,
+           camera, gira-camera, cornetta. I comandi completi
+           (Effetti, Aggiungi persone) stanno nella riga in più
+           che si apre col pulsante ⋯. Sullo schermo si vedono
+           solo le persone. -->
+      <div class="call-more-bar" id="call-more-bar" hidden>
+        <button class="secondary" type="button" id="call-effects" aria-label="Filtri e maschere">✨<span>Effetti</span></button>
+        <button class="secondary" type="button" id="call-add" hidden>➕<span>Aggiungi persone</span></button>
+      </div>
       <div class="call-actions-bar">
-        <button class="secondary" type="button" id="call-mute">🔇 Spegni il microfono</button>
-        <button class="secondary" type="button" id="call-camera">📷 Spegni la camera</button>
-        <button class="secondary" type="button" id="call-switch-camera">🔄 Gira fotocamera</button>
-        <button class="secondary" type="button" id="call-effects" aria-label="Filtri e maschere">✨ Effetti</button>
-        <button class="secondary" type="button" id="call-add" hidden>➕ Aggiungi persone</button>
-        <button class="primary" type="button" id="call-end">📞 Chiudi la chiamata</button>
+        <button class="call-icon-btn" type="button" id="call-mute" aria-label="Spegni il microfono">🎤</button>
+        <button class="call-icon-btn" type="button" id="call-camera" aria-label="Spegni la camera">📷</button>
+        <button class="call-icon-btn" type="button" id="call-switch-camera" aria-label="Gira fotocamera">🔄</button>
+        <button class="call-icon-btn" type="button" id="call-more" aria-label="Altri comandi" aria-expanded="false">⋯</button>
+        <button class="call-icon-btn call-end-btn" type="button" id="call-end" aria-label="Chiudi la chiamata">📞</button>
       </div>
     </div>
   </div>
@@ -836,6 +892,7 @@
         <div class="emoji-picker-tabs" role="tablist">
           <button type="button" class="emoji-tab active" data-picker-tab="emoji">😊 Emoji</button>
           <button type="button" class="emoji-tab" data-picker-tab="gif">🎞️ GIF</button>
+          <button type="button" class="emoji-tab" data-picker-tab="sticker">🌟 Sticker</button>
         </div>
         <button type="button" class="emoji-picker-close" data-picker-close aria-label="Chiudi il selettore">✕</button>
       </div>
@@ -849,6 +906,55 @@
         <p class="muted emoji-gif-note" data-gif-note hidden>GIF in arrivo: la ricerca GIF si accende appena il servizio viene attivato.</p>
         <div class="gif-grid" data-gif-grid></div>
       </div>
+      <div class="emoji-picker-pane" data-picker-pane="sticker" hidden>
+        <p class="emoji-picker-label">Pacchetto sticker</p>
+        <div class="sticker-grid" data-sticker-grid></div>
+        <p class="emoji-picker-label">I tuoi sticker</p>
+        <div class="sticker-grid" data-sticker-mine></div>
+        <button type="button" class="secondary sticker-create-btn" data-sticker-create>➕ Crea uno sticker da una tua foto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Crea sticker da foto (1.7.1, punto 14): si sceglie una
+       foto, la si ritaglia in quadrato (zoom e spostamento con
+       le dita o col cursore) e la si salva come sticker
+       personale riutilizzabile in chat. -->
+  <div id="sticker-editor" class="sticker-editor" hidden>
+    <div class="sticker-editor-sheet">
+      <div class="emoji-picker-head">
+        <strong>Crea il tuo sticker</strong>
+        <button type="button" class="emoji-picker-close" data-sticker-editor-close aria-label="Chiudi l’editor degli sticker">✕</button>
+      </div>
+      <p class="muted">Scegli una foto e ritagliala in quadrato: lo sticker salvato lo ritrovi tra «I tuoi sticker» e lo puoi mandare in ogni chat.</p>
+      <input type="file" accept="image/*" data-sticker-file hidden>
+      <button type="button" class="secondary" data-sticker-pick>📷 Scegli una foto</button>
+      <div class="sticker-crop-box" data-sticker-crop-box hidden>
+        <canvas data-sticker-canvas width="512" height="512" aria-label="Anteprima del ritaglio dello sticker"></canvas>
+        <label class="sticker-zoom">Zoom
+          <input type="range" min="1" max="4" step="0.05" value="1" data-sticker-zoom>
+        </label>
+        <p class="muted">Trascina la foto per spostare il ritaglio, usa lo Zoom per ingrandire.</p>
+        <p class="error" data-sticker-error role="alert" hidden></p>
+        <div class="actions">
+          <button type="button" class="primary" data-sticker-save>Salva sticker</button>
+          <button type="button" class="secondary" data-sticker-editor-close>Annulla</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Condividi nei Messaggi (1.7.1, punto 18): dal «Condividi»
+       di post e video si sceglie un amico e il contenuto parte
+       come messaggio con anteprima nella sua conversazione. -->
+  <div id="share-picker" class="sticker-editor" hidden>
+    <div class="sticker-editor-sheet">
+      <div class="emoji-picker-head">
+        <strong>Invia a…</strong>
+        <button type="button" class="emoji-picker-close" data-share-close aria-label="Chiudi la condivisione">✕</button>
+      </div>
+      <div data-share-list><p class="muted">Carico gli amici…</p></div>
+      <button type="button" class="secondary sticker-create-btn" data-share-external>↗ Condividi fuori dall’app</button>
     </div>
   </div>
 

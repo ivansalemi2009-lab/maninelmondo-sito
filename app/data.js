@@ -1807,7 +1807,10 @@ export function worldMapMarkers(people) {
     const [x, y] = projectWorldPoint(coords[0], coords[1]);
     const key = `${x},${y}`;
     const place = [person.city, person.country].filter(Boolean).join(', ');
-    const group = groups.get(key) || { key, x, y, count: 0, place, names: [], people: [] };
+    // lng/lat veri (release 1.7.1, punto 15): la mappa a
+    // tasselli satellitare posiziona i segnaposto dalle
+    // coordinate geografiche, non dalla proiezione schematica.
+    const group = groups.get(key) || { key, x, y, lng: coords[0], lat: coords[1], count: 0, place, names: [], people: [] };
     group.count += 1;
     if (person.name) group.names.push(person.name);
     group.people.push(person);

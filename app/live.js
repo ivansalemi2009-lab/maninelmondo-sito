@@ -304,17 +304,22 @@ export function createLocalStreamingProvider() {
 // locale del dispositivo che guarda, dichiarato come tale; la
 // componente CSS del preset «festa» viaggia invece nel flusso.
 // ---------------------------------------------------------------------
+// Ricette ritoccate (1.7.1, estensione del punto 5): valori
+// composti come i filtri dei grandi social — luce, contrasto
+// e colore bilanciati insieme invece di un solo parametro
+// spinto; gli id restano quelli di sempre (documenti e
+// schermate salvano l'id, non la ricetta).
 export const LIVE_VIDEO_FILTERS = [
   { id: 'nessuno', name: 'Nessuno', css: '', overlay: '' },
-  { id: 'luminoso', name: 'Luminoso', css: 'brightness(1.25) contrast(1.05)', overlay: '' },
-  { id: 'contrasto', name: 'Contrasto forte', css: 'contrast(1.35) saturate(1.1)', overlay: '' },
-  { id: 'vivido', name: 'Colori vividi', css: 'saturate(1.6) contrast(1.05)', overlay: '' },
-  { id: 'caldo', name: 'Toni caldi', css: 'sepia(0.35) saturate(1.2) brightness(1.05)', overlay: '' },
-  { id: 'freddo', name: 'Toni freddi', css: 'hue-rotate(18deg) saturate(0.9) brightness(1.05)', overlay: '' },
-  { id: 'seppia', name: 'Seppia', css: 'sepia(0.65)', overlay: '' },
-  { id: 'biancoenero', name: 'Bianco e nero', css: 'grayscale(1) contrast(1.1)', overlay: '' },
+  { id: 'luminoso', name: 'Luminoso', css: 'brightness(1.18) contrast(1.06) saturate(1.12)', overlay: '' },
+  { id: 'contrasto', name: 'Contrasto forte', css: 'contrast(1.28) saturate(1.15) brightness(1.02)', overlay: '' },
+  { id: 'vivido', name: 'Colori vividi', css: 'saturate(1.55) contrast(1.08) brightness(1.03)', overlay: '' },
+  { id: 'caldo', name: 'Toni caldi', css: 'sepia(0.32) saturate(1.25) brightness(1.06) contrast(1.02) hue-rotate(-8deg)', overlay: '' },
+  { id: 'freddo', name: 'Toni freddi', css: 'hue-rotate(14deg) saturate(0.92) brightness(1.04) contrast(1.03)', overlay: '' },
+  { id: 'seppia', name: 'Seppia', css: 'sepia(0.55) contrast(1.05) brightness(1.02)', overlay: '' },
+  { id: 'biancoenero', name: 'Bianco e nero', css: 'grayscale(1) contrast(1.18) brightness(1.05)', overlay: '' },
   { id: 'cuori', name: 'Pioggia di cuori', css: '', overlay: 'cuori' },
-  { id: 'festa', name: 'Festa', css: 'saturate(1.4)', overlay: 'festa' }
+  { id: 'festa', name: 'Festa', css: 'saturate(1.45) contrast(1.06) brightness(1.05)', overlay: 'festa' }
 ];
 
 export function liveVideoFilter(filterId) {
@@ -787,7 +792,18 @@ async function createFilteredVideoTrack(sdk, css, options, facingMode = '', devi
     video.muted = true;
     video.playsInline = true;
     video.srcObject = stream;
-    if (typeof video.play === 'function') await video.play();
+    // play() NON deve far fallire la traccia (1.7.1, punto 5):
+    // su alcune WebView la riproduzione dell'elemento sorgente
+    // nascosto viene rifiutata (politiche di autoplay) anche
+    // col permesso fotocamera concesso — e il rifiuto faceva
+    // cadere TUTTA la traccia filtrata, così filtri e maschere
+    // «non funzionavano» pur essendo il resto a posto. Il
+    // canvas continua a ridisegnare dai fotogrammi del flusso:
+    // se il video parte, si vede; il play si ritenta al primo
+    // disegno riuscito.
+    if (typeof video.play === 'function') {
+      try { await video.play(); } catch { /* riproduzione sorgente rifiutata: il giro di disegno ritenta */ }
+    }
     const canvas = env.createElement('canvas');
     canvas.width = 640;
     canvas.height = 360;
@@ -800,6 +816,13 @@ async function createFilteredVideoTrack(sdk, css, options, facingMode = '', devi
     let overlayPainter = null;
     const draw = () => {
       try {
+        // Se la riproduzione della sorgente era stata rifiutata
+        // all'avvio, si ritenta da qui (1.7.1): un play riuscito
+        // in ritardo vale più di una traccia data per morta.
+        if (video.paused && typeof video.play === 'function') {
+          const retry = video.play();
+          if (retry && typeof retry.catch === 'function') retry.catch(() => {});
+        }
         ctx.filter = currentCss;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         if (overlayPainter) {
@@ -810,7 +833,15 @@ async function createFilteredVideoTrack(sdk, css, options, facingMode = '', devi
     };
     draw();
     timer = env.setInterval(draw, 33);
-    const canvasStream = canvas.captureStream(30);
+    // captureStream: con i fps espliciti, con ripiego senza
+    // argomenti (1.7.1): qualche WebView rifiuta la forma con
+    // frameRate e accetta quella libera — prima il rifiuto
+    // buttava via tutta la traccia filtrata.
+    let canvasStream = null;
+    try { canvasStream = canvas.captureStream(30); } catch { canvasStream = null; }
+    if (!canvasStream) {
+      try { canvasStream = canvas.captureStream(); } catch { canvasStream = null; }
+    }
     const sourceTrack = typeof canvasStream?.getVideoTracks === 'function' ? canvasStream.getVideoTracks()[0] : null;
     if (!sourceTrack) throw new Error('traccia-canvas-assente');
     const track = sdk.createCustomVideoTrack({ mediaStreamTrack: sourceTrack });
@@ -886,6 +917,15 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
   }
 
   async function closeTracks(joined) {
+    // Sorgente filtrata (1.7.1, punto 4): la sua stop() spegne
+    // il flusso getUserMedia Dietro il canvas — senza, la
+    // fotocamera restava ACCESA dopo la chiusura quando la
+    // sessione usciva da un percorso di errore che chiudeva
+    // solo le tracce pubblicate (la traccia personalizzata
+    // Agora non possiede la fotocamera: la possiede la
+    // sorgente). Ogni uscita passa di qui: avvio fallito,
+    // permessi negati, chiusura normale.
+    try { joined?.filteredSource?.stop?.(); } catch { /* sorgente già fermata */ }
     for (const track of [joined?.localAudioTrack, joined?.localVideoTrack]) {
       try { track?.stop?.(); } catch { /* traccia già chiusa */ }
       try { track?.close?.(); } catch { /* traccia già chiusa */ }
@@ -999,6 +1039,22 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
       }
     } catch { /* nessuna lista leggibile */ }
     return [];
+  }
+
+  // Verifica post-cambio del giro fotocamera (1.7.1, condivisa
+  // dalle due strade di switchCamera): la fotocamera attiva
+  // deve essere un'altra. Il deviceId è l'identità forte;
+  // l'etichetta da sola non basta a bocciare (due fotocamere
+  // possono avere la stessa etichetta: decide il deviceId).
+  // Ritorna 'cambiata', 'uguale' o 'non-verificabile'.
+  function cameraSwitchVerdict(before, after) {
+    const deviceChanged = Boolean(before.deviceId && after.deviceId && before.deviceId !== after.deviceId);
+    const deviceSame = Boolean(before.deviceId && after.deviceId && before.deviceId === after.deviceId);
+    const labelChanged = Boolean(before.label && after.label && before.label !== after.label);
+    const labelSame = Boolean(before.label && after.label && before.label === after.label);
+    if (deviceChanged || (labelChanged && !deviceSame)) return 'cambiata';
+    if (deviceSame || labelSame) return 'uguale';
+    return 'non-verificabile';
   }
 
   // Identità della fotocamera attiva ORA: deviceId ed etichetta
@@ -1433,46 +1489,112 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         target = cameras.find(c => (before.deviceId ? c.deviceId !== before.deviceId : (before.label ? c.label !== before.label : true))) || null;
       }
       if (!target) return { ok: false, facing: cameraFacing };
+
+      // STRADA 1 (novità 1.7.1, punto 3): cambio di dispositivo
+      // SULLA STESSA TRACCIA (setDevice dell'SDK Agora). È la
+      // strada che sui telefoni veri funziona: non apre una
+      // seconda fotocamera mentre la prima è ancora occupata
+      // e non stacca/riattacca la pubblicazione. La 1.5.3
+      // ricreava la traccia nuova PRIMA di chiudere la vecchia:
+      // su molte WebView Android la seconda fotocamera non si
+      // apre (o il sistema restituisce di nuovo quella
+      // predefinita) e il giro falliva in silenzio anche con
+      // deviceId esatto. Vale solo senza traccia filtrata: col
+      // canvas di mezzo il dispositivo sta nella sorgente, non
+      // nella traccia pubblicata.
+      if (!session.filteredSource && session.localVideoTrack
+        && typeof session.localVideoTrack.setDevice === 'function') {
+        try {
+          await session.localVideoTrack.setDevice(target.deviceId);
+          const verdict = cameraSwitchVerdict(before, currentCameraInfo());
+          if (verdict === 'cambiata') {
+            cameraFacing = cameraKindFromLabel(target.label) || wanted;
+            return { ok: true, facing: cameraFacing, via: 'setDevice' };
+          }
+          if (verdict === 'non-verificabile') {
+            cameraFacing = cameraKindFromLabel(target.label) || wanted;
+            return { ok: true, facing: cameraFacing, via: 'setDevice-non-verificato' };
+          }
+          // 'uguale': il cambio in posto non ha girato davvero
+          // — si cade nella strada 2 senza dichiarare successo.
+        } catch { /* setDevice rifiutato: strada 2 */ }
+      }
+
+      // STRADA 2 (1.7.1): ricreazione con RILASCIO ANTICIPATO.
+      // Prima si spubblica e si CHIUDE la traccia vecchia
+      // (la fotocamera si libera), POI nasce la traccia nuova
+      // sul deviceId esatto e si pubblica. Se la creazione
+      // fallisce, si rimette in onda una traccia sulla
+      // fotocamera di prima: la chiamata non resta senza video.
+      const current = session;
+      const oldTrack = current.localVideoTrack;
+      const oldFiltered = current.filteredSource;
+      const oldDeviceId = before.deviceId || '';
+      try { if (oldTrack) await current.client.unpublish([oldTrack]); } catch { /* non era pubblicata */ }
+      try { oldFiltered?.stop?.(); } catch { /* già fermata */ }
+      if (oldTrack) {
+        try { oldTrack.stop?.(); } catch { /* già ferma */ }
+        try { oldTrack.close?.(); } catch { /* già chiusa */ }
+      }
+      current.localVideoTrack = null;
+      current.filteredSource = null;
       let newTrack = null;
       let newFiltered = null;
       try {
-        if (session.filteredSource) {
-          newFiltered = await createFilteredVideoTrack(session.sdk, videoFilterCss, options, '', target.deviceId);
-          if (!newFiltered) return { ok: false, facing: cameraFacing };
+        if (oldFiltered) {
+          newFiltered = await createFilteredVideoTrack(current.sdk, videoFilterCss, options, '', target.deviceId);
+          if (!newFiltered) throw new Error('traccia-filtrata-non-costruita');
           newTrack = newFiltered.track;
         } else {
           // HD (1.5.3): encoderConfig insieme al cameraId
           // esatto; il ripiego toglie solo la HD, mai il
           // deviceId — il giro fotocamera non si rompe.
-          newTrack = await createCameraTrackWithFallback(session.sdk, { cameraId: target.deviceId });
+          newTrack = await createCameraTrackWithFallback(current.sdk, { cameraId: target.deviceId });
         }
-      } catch { return { ok: false, facing: cameraFacing }; }
-      if (!newTrack) return { ok: false, facing: cameraFacing };
-      const replaced = await replacePublishedVideoTrack(newTrack, newFiltered);
-      if (!replaced) {
+      } catch { newTrack = null; newFiltered = null; }
+      if (!newTrack) {
+        // Ripristino: una traccia sulla fotocamera precedente,
+        // così la sessione resta viva e il giro è dichiarato
+        // fallito, mai un video nero spacciato per successo.
+        try {
+          let restored = null;
+          let restoredFiltered = null;
+          if (oldFiltered) {
+            restoredFiltered = await createFilteredVideoTrack(current.sdk, videoFilterCss, options, '', oldDeviceId);
+            restored = restoredFiltered?.track || null;
+          }
+          if (!restored) restored = await createCameraTrackWithFallback(current.sdk, oldDeviceId ? { cameraId: oldDeviceId } : {});
+          if (restored) {
+            await current.client.publish([restored]);
+            current.localVideoTrack = restored;
+            current.filteredSource = restoredFiltered;
+            if (restoredFiltered && facePainter) { try { restoredFiltered.setFaceOverlay(facePainter); } catch { /* canvas senza aggancio */ } }
+            if (videoElements.local) { try { restored.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ } }
+          }
+        } catch { /* ripristino fallito: la sessione resta senza video locale, l'esito è comunque fallito */ }
+        return { ok: false, facing: cameraFacing };
+      }
+      try {
+        await current.client.publish([newTrack]);
+      } catch {
         try { newFiltered?.stop?.(); } catch { /* già fermata */ }
-        if (newTrack !== session.localVideoTrack) {
-          try { newTrack.stop?.(); } catch { /* già ferma */ }
-          try { newTrack.close?.(); } catch { /* già chiusa */ }
-        }
+        try { newTrack.stop?.(); } catch { /* già ferma */ }
+        try { newTrack.close?.(); } catch { /* già chiusa */ }
         return { ok: false, facing: cameraFacing };
       }
-      if (newFiltered) session.filterMode = 'flusso';
-      // Verifica post-cambio: la fotocamera attiva deve essere
-      // un'altra. Il deviceId è l'identità forte; l'etichetta da
-      // sola non basta a bocciare (due fotocamere possono avere
-      // la stessa etichetta: decide il deviceId).
-      const after = currentCameraInfo();
-      const deviceChanged = Boolean(before.deviceId && after.deviceId && before.deviceId !== after.deviceId);
-      const deviceSame = Boolean(before.deviceId && after.deviceId && before.deviceId === after.deviceId);
-      const labelChanged = Boolean(before.label && after.label && before.label !== after.label);
-      const labelSame = Boolean(before.label && after.label && before.label === after.label);
-      const readable = deviceChanged || deviceSame || labelChanged || labelSame;
-      if ((deviceSame && !labelChanged) || (labelSame && !deviceChanged)) {
-        return { ok: false, facing: cameraFacing };
+      current.localVideoTrack = newTrack;
+      current.filteredSource = newFiltered;
+      if (newFiltered) {
+        current.filterMode = 'flusso';
+        if (facePainter) { try { newFiltered.setFaceOverlay(facePainter); } catch { /* canvas senza aggancio: video normale */ } }
       }
+      if (videoElements.local) {
+        try { newTrack.play(videoElements.local); applyVideoFilter(videoElements.local); } catch { /* anteprima non disponibile */ }
+      }
+      const verdict = cameraSwitchVerdict(before, currentCameraInfo());
+      if (verdict === 'uguale') return { ok: false, facing: cameraFacing };
       cameraFacing = cameraKindFromLabel(target.label) || wanted;
-      return { ok: true, facing: cameraFacing, via: readable ? 'device' : 'device-non-verificato' };
+      return { ok: true, facing: cameraFacing, via: verdict === 'cambiata' ? 'device' : 'device-non-verificato' };
     },
 
     // Mostra (o rimostra) l'anteprima della telecamera del
@@ -1674,10 +1796,28 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
     async endLive(liveId) {
       const live = dataStore.getById('lives', liveId);
       if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
-      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
-      await provider.stop(live);
+      // Chiusura garantita (1.7.1, punto 4): il provider si
+      // ferma SEMPRE, anche se il documento risulta già
+      // concluso (doppio tocco su Termina, giro di pulizia):
+      // prima un «non è in corso» faceva uscire senza toccare
+      // la sessione e la fotocamera restava accesa. E se lo
+      // stop lancia, il documento si chiude comunque: mai una
+      // diretta data per finita con la camera ancora viva.
+      let stopError = null;
+      try { await provider.stop(live); } catch (error) { stopError = error; }
+      if (live.state !== 'in-diretta') {
+        // Il provider è stato fermato comunque (punto 4), ma
+        // chiudere due volte resta un esito negativo, come da
+        // contratto storico del servizio.
+        return stopError
+          ? { ok: false, errors: ['Chiusura del video non riuscita: riprova.'] }
+          : { ok: false, errors: ['La diretta non è in corso.'], item: live, alreadyEnded: true };
+      }
       const updated = dataStore.update('lives', liveId, { state: 'conclusa', endedAt: new Date().toISOString() });
-      return { ok: true, errors: [], item: updated.item };
+      if (!updated.ok) return updated;
+      return stopError
+        ? { ok: false, errors: ['Diretta conclusa, ma la chiusura del video ha dato errore: controlla che la fotocamera sia spenta.'], item: updated.item }
+        : { ok: true, errors: [], item: updated.item };
     },
 
     getLive(liveId) {

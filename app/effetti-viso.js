@@ -47,153 +47,324 @@ export function faceEffectById(effectId) {
 // viso { x, y, width, height } (qualsiasi spazio di coordinate:
 // il disegno usa le stesse unità). Ritorna numeri, così i test
 // verificano le proporzioni senza un canvas vero.
+// Rifacimento qualità (1.7.1, estensione del punto 5): oltre
+// alle misure classiche, ogni geometria porta il CENTRO del
+// viso e l'ANGOLO della linea degli occhi (dai punti rilevati,
+// 0 se mancano): il disegno ruota con la testa invece di
+// restare incollato orizzontale, e gli accessori si compongono
+// in più strati (forme curve, gradienti, riflessi) ancorati a
+// occhi, fronte e mento stimati sulle proporzioni del viso.
 export function faceEffectGeometry(effectId, face) {
   if (!face || !(face.width > 0) || !(face.height > 0)) return null;
   const { x, y, width: w, height: h } = face;
+  const center = { x: x + w / 2, y: y + h / 2 };
+  const angle = face.leftEye && face.rightEye
+    ? Math.atan2(face.rightEye.y - face.leftEye.y, face.rightEye.x - face.leftEye.x)
+    : 0;
+  // Linea degli occhi e loro centri (veri o stimati): la base
+  // di ancoraggio di occhiali e, indirettamente, di tutto ciò
+  // che sta sopra (fronte a +0.30h sopra gli occhi circa).
+  const eyeY = face.leftEye && face.rightEye
+    ? (face.leftEye.y + face.rightEye.y) / 2
+    : y + h * 0.42;
+  const leftEyeX = face.leftEye ? face.leftEye.x : x + w * 0.28;
+  const rightEyeX = face.rightEye ? face.rightEye.x : x + w * 0.72;
   switch (effectId) {
     case 'occhiali': {
-      // Linea degli occhi: punti rilevati se ci sono, altrimenti
-      // la stima classica al 42% del riquadro.
-      const eyeY = face.leftEye && face.rightEye
-        ? (face.leftEye.y + face.rightEye.y) / 2
-        : y + h * 0.42;
-      const leftCx = face.leftEye ? face.leftEye.x : x + w * 0.28;
-      const rightCx = face.rightEye ? face.rightEye.x : x + w * 0.72;
       return {
-        eyeY,
+        center, angle, eyeY,
         lensWidth: w * 0.34,
         lensHeight: h * 0.26,
-        leftCx,
-        rightCx,
-        templeY: eyeY - h * 0.02
+        leftCx: leftEyeX,
+        rightCx: rightEyeX,
+        templeY: eyeY - h * 0.02,
+        // Ponte sul naso (tra le lenti, un pelo sotto la linea
+        // degli occhi) e riflesso diagonale sulle lenti.
+        bridgeY: eyeY + h * 0.015,
+        frameWidth: Math.max(2.5, w * 0.028)
       };
     }
     case 'cappello':
       return {
+        center, angle,
         brim: { x: x - w * 0.10, y: y - h * 0.06, width: w * 1.20, height: h * 0.10 },
-        crown: { x: x + w * 0.08, y: y - h * 0.38, width: w * 0.84, height: h * 0.34 }
+        crown: { x: x + w * 0.08, y: y - h * 0.38, width: w * 0.84, height: h * 0.34 },
+        // Bottone in cima e linea della visiera davanti: il
+        // cappello si disegna come calotta + visiera curva, non
+        // come due rettangoli.
+        button: { cx: x + w * 0.5, cy: y - h * 0.375, r: w * 0.045 },
+        visor: { cx: x + w * 0.5, cy: y - h * 0.015, rx: w * 0.52, ry: h * 0.075 }
       };
     case 'orecchie':
       return {
-        left: { cx: x + w * 0.24, top: y - h * 0.62, width: w * 0.20, height: h * 0.62 },
-        right: { cx: x + w * 0.76, top: y - h * 0.62, width: w * 0.20, height: h * 0.62 }
+        center, angle,
+        left: { cx: x + w * 0.24, top: y - h * 0.62, width: w * 0.20, height: h * 0.62, tilt: -0.16 },
+        right: { cx: x + w * 0.76, top: y - h * 0.62, width: w * 0.20, height: h * 0.62, tilt: 0.16 },
+        // Cerchietto che attraversa la testa tra le orecchie.
+        band: { cx: x + w * 0.5, cy: y + h * 0.02, rx: w * 0.40, ry: h * 0.16 }
       };
     case 'barba':
       return {
+        center, angle,
         outer: { x: x + w * 0.06, y: y + h * 0.52, width: w * 0.88, height: h * 0.62 },
-        mouth: { cx: x + w * 0.5, cy: y + h * 0.72, rx: w * 0.16, ry: h * 0.07 }
+        mouth: { cx: x + w * 0.5, cy: y + h * 0.72, rx: w * 0.16, ry: h * 0.07 },
+        // Mento e baffi: la barba segue la mandibola (in basso
+        // al centro) e i baffi stanno sopra la bocca.
+        chin: { cx: x + w * 0.5, cy: y + h * 1.06 },
+        mustache: { cy: y + h * 0.665, rx: w * 0.13, ry: h * 0.045, gap: w * 0.02 }
       };
     case 'corona':
       return {
+        center, angle,
         band: { x: x + w * 0.04, y: y - h * 0.10, width: w * 0.92, height: h * 0.12 },
         top: y - h * 0.34,
-        base: y + h * 0.02
+        base: y + h * 0.02,
+        peaks: 5,
+        gemR: w * 0.042
       };
     default:
       return null;
   }
 }
 
-// Disegno dell'accessorio sul contesto 2D. Con un contesto finto
-// (test) registra le chiamate senza esplodere: ogni primitiva è
-// protetta dalla presenza del metodo.
+// Disegno dell'accessorio sul contesto 2D — RIFACIMENTO
+// QUALITÀ (1.7.1, estensione del punto 5, giudizio di Gaia:
+// «brutti, disegni approssimativi»). Ogni accessorio è composto
+// in più strati con forme curve, gradienti, ombre e riflessi,
+// ancorato alla geometria (centro + angolo della linea degli
+// occhi): il disegno RUOTA con la testa. Con un contesto finto
+// (test) registra le chiamate senza esplodere: ogni primitiva
+// è protetta dalla presenza del metodo e i gradienti ripiegano
+// su colori pieni dove createLinearGradient non c'è.
 export function drawFaceEffect(ctx, effectId, face) {
   const g = faceEffectGeometry(effectId, face);
   if (!ctx || !g) return false;
   const call = (name, ...args) => { if (typeof ctx[name] === 'function') ctx[name](...args); };
-  const ellipse = (cx, cy, rx, ry) => {
-    if (typeof ctx.ellipse === 'function') ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  const ellipse = (cx, cy, rx, ry, rotation = 0) => {
+    if (typeof ctx.ellipse === 'function') ctx.ellipse(cx, cy, rx, ry, rotation, 0, Math.PI * 2);
     else if (typeof ctx.arc === 'function') ctx.arc(cx, cy, Math.max(rx, ry), 0, Math.PI * 2);
   };
+  const gradient = (x0, y0, x1, y1, stops, fallback) => {
+    if (typeof ctx.createLinearGradient === 'function') {
+      try {
+        const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+        for (const [offset, color] of stops) grad.addColorStop(offset, color);
+        return grad;
+      } catch { /* gradiente rifiutato: colore pieno */ }
+    }
+    return fallback;
+  };
+  const w = face.width;
+  const h = face.height;
   try {
+    call('save');
+    // Rotazione con la testa: si disegna attorno al centro del
+    // viso ruotato dell'angolo della linea degli occhi.
+    if (g.angle && typeof ctx.translate === 'function' && typeof ctx.rotate === 'function') {
+      ctx.translate(g.center.x, g.center.y);
+      ctx.rotate(g.angle);
+      ctx.translate(-g.center.x, -g.center.y);
+    }
     if (effectId === 'occhiali') {
-      call('save');
-      ctx.fillStyle = 'rgba(56,189,248,0.35)';
-      ctx.strokeStyle = '#111827';
-      ctx.lineWidth = Math.max(2, face.width * 0.02);
+      // Occhiali da sole: montatura spessa scura, lenti con
+      // gradiente (più scure in alto) e riflesso diagonale.
+      const lw = g.lensWidth;
+      const lh = g.lensHeight;
+      ctx.lineWidth = g.frameWidth;
+      ctx.strokeStyle = '#0b0f14';
       for (const cx of [g.leftCx, g.rightCx]) {
+        const lx = cx - lw / 2;
+        const ly = g.eyeY - lh / 2;
+        ctx.fillStyle = gradient(lx, ly, lx, ly + lh, [[0, 'rgba(10,14,20,0.94)'], [0.55, 'rgba(31,41,55,0.88)'], [1, 'rgba(75,85,99,0.82)']], 'rgba(17,24,39,0.9)');
         call('beginPath');
-        if (typeof ctx.roundRect === 'function') ctx.roundRect(cx - g.lensWidth / 2, g.eyeY - g.lensHeight / 2, g.lensWidth, g.lensHeight, g.lensHeight * 0.3);
-        else call('rect', cx - g.lensWidth / 2, g.eyeY - g.lensHeight / 2, g.lensWidth, g.lensHeight);
+        if (typeof ctx.roundRect === 'function') ctx.roundRect(lx, ly, lw, lh, lh * 0.42);
+        else call('rect', lx, ly, lw, lh);
         call('fill');
         call('stroke');
+        // Riflesso: striscia chiara diagonale sulla lente.
+        ctx.fillStyle = 'rgba(255,255,255,0.20)';
+        call('beginPath');
+        call('moveTo', lx + lw * 0.18, ly + lh * 0.86);
+        call('lineTo', lx + lw * 0.52, ly + lh * 0.10);
+        call('lineTo', lx + lw * 0.70, ly + lh * 0.10);
+        call('lineTo', lx + lw * 0.36, ly + lh * 0.86);
+        call('closePath');
+        call('fill');
       }
+      // Ponte e aste verso i lati del viso.
+      ctx.lineWidth = g.frameWidth * 0.9;
       call('beginPath');
-      call('moveTo', g.leftCx + g.lensWidth / 2, g.eyeY);
-      call('lineTo', g.rightCx - g.lensWidth / 2, g.eyeY);
-      call('moveTo', g.leftCx - g.lensWidth / 2, g.templeY);
-      call('lineTo', face.x, g.templeY);
-      call('moveTo', g.rightCx + g.lensWidth / 2, g.templeY);
-      call('lineTo', face.x + face.width, g.templeY);
+      call('moveTo', g.leftCx + lw / 2, g.bridgeY);
+      if (typeof ctx.quadraticCurveTo === 'function') ctx.quadraticCurveTo((g.leftCx + g.rightCx) / 2, g.bridgeY - h * 0.03, g.rightCx - lw / 2, g.bridgeY);
+      else call('lineTo', g.rightCx - lw / 2, g.bridgeY);
+      call('moveTo', g.leftCx - lw / 2, g.templeY);
+      call('lineTo', face.x - w * 0.02, g.templeY - h * 0.01);
+      call('moveTo', g.rightCx + lw / 2, g.templeY);
+      call('lineTo', face.x + w * 1.02, g.templeY - h * 0.01);
       call('stroke');
       call('restore');
       return true;
     }
     if (effectId === 'cappello') {
-      call('save');
-      ctx.fillStyle = '#2563eb';
+      // Cappellino: calotta a cupola con gradiente e cuciture,
+      // bottone in cima, visiera curva davanti con ombra sulla
+      // fronte.
+      const { crown, visor, button } = g;
+      ctx.fillStyle = gradient(crown.x, crown.y, crown.x, crown.y + crown.height, [[0, '#3b82f6'], [0.6, '#2563eb'], [1, '#1d4ed8']], '#2563eb');
       call('beginPath');
-      if (typeof ctx.roundRect === 'function') ctx.roundRect(g.crown.x, g.crown.y, g.crown.width, g.crown.height, g.crown.height * 0.4);
-      else call('rect', g.crown.x, g.crown.y, g.crown.width, g.crown.height);
+      call('moveTo', crown.x, crown.y + crown.height);
+      if (typeof ctx.quadraticCurveTo === 'function') {
+        ctx.quadraticCurveTo(crown.x, crown.y - crown.height * 0.18, crown.x + crown.width / 2, crown.y);
+        ctx.quadraticCurveTo(crown.x + crown.width, crown.y - crown.height * 0.18, crown.x + crown.width, crown.y + crown.height);
+      } else {
+        call('lineTo', crown.x + crown.width, crown.y + crown.height);
+      }
+      call('closePath');
       call('fill');
+      // Cuciture della calotta (due archi chiari).
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = Math.max(1.2, w * 0.008);
+      for (const t of [0.30, 0.70]) {
+        call('beginPath');
+        call('moveTo', crown.x + crown.width * t, crown.y + crown.height);
+        if (typeof ctx.quadraticCurveTo === 'function') ctx.quadraticCurveTo(crown.x + crown.width * t, crown.y + crown.height * 0.3, button.cx, button.cy + button.r * 0.6);
+        call('stroke');
+      }
+      // Bottone.
       ctx.fillStyle = '#1e40af';
       call('beginPath');
-      ellipse(g.brim.x + g.brim.width / 2, g.brim.y + g.brim.height / 2, g.brim.width / 2, g.brim.height);
+      ellipse(button.cx, button.cy, button.r, button.r * 0.8);
+      call('fill');
+      // Ombra della visiera sulla fronte.
+      ctx.fillStyle = 'rgba(15,23,42,0.20)';
+      call('beginPath');
+      ellipse(visor.cx, visor.cy + visor.ry * 0.55, visor.rx * 0.98, visor.ry * 0.8);
+      call('fill');
+      // Visiera curva.
+      ctx.fillStyle = gradient(visor.cx, visor.cy - visor.ry, visor.cx, visor.cy + visor.ry, [[0, '#1e40af'], [1, '#172f6b']], '#1e40af');
+      call('beginPath');
+      ellipse(visor.cx, visor.cy, visor.rx, visor.ry);
       call('fill');
       call('restore');
       return true;
     }
     if (effectId === 'orecchie') {
-      call('save');
+      // Orecchie da coniglio: cerchietto sulla testa, orecchie
+      // inclinate verso fuori, esterno bianco con bordo morbido
+      // e interno rosa con gradiente.
+      ctx.strokeStyle = '#7c5cbf';
+      ctx.lineWidth = Math.max(2, w * 0.02);
+      call('beginPath');
+      ellipse(g.band.cx, g.band.cy, g.band.rx, g.band.ry);
+      call('stroke');
       for (const ear of [g.left, g.right]) {
-        ctx.fillStyle = '#f8fafc';
+        call('save');
+        if (typeof ctx.translate === 'function' && typeof ctx.rotate === 'function') {
+          ctx.translate(ear.cx, ear.top + ear.height);
+          ctx.rotate(ear.tilt);
+          ctx.translate(-ear.cx, -(ear.top + ear.height));
+        }
+        ctx.fillStyle = gradient(ear.cx, ear.top, ear.cx, ear.top + ear.height, [[0, '#ffffff'], [1, '#e2e8f0']], '#f8fafc');
+        ctx.strokeStyle = 'rgba(100,116,139,0.45)';
+        ctx.lineWidth = Math.max(1.2, w * 0.008);
         call('beginPath');
         ellipse(ear.cx, ear.top + ear.height / 2, ear.width / 2, ear.height / 2);
         call('fill');
-        ctx.fillStyle = '#f9a8d4';
+        call('stroke');
+        ctx.fillStyle = gradient(ear.cx, ear.top + ear.height * 0.18, ear.cx, ear.top + ear.height * 0.82, [[0, '#fbcfe8'], [1, '#f472b6']], '#f9a8d4');
         call('beginPath');
-        ellipse(ear.cx, ear.top + ear.height / 2, ear.width / 4, ear.height / 3);
+        ellipse(ear.cx, ear.top + ear.height / 2, ear.width / 4.4, ear.height / 3.1);
         call('fill');
+        call('restore');
       }
       call('restore');
       return true;
     }
     if (effectId === 'barba') {
-      call('save');
-      ctx.fillStyle = '#6b4423';
+      // Barba piena: forma che segue la mandibola fino al
+      // mento, gradiente marrone, foro per la bocca, baffi
+      // sopra la bocca e trama di peli (archi scuri leggeri).
+      const o = g.outer;
+      ctx.fillStyle = gradient(o.x, o.y, o.x, o.y + o.height, [[0, '#7c4a24'], [0.6, '#6b4423'], [1, '#54341a']], '#6b4423');
       call('beginPath');
-      ellipse(g.outer.x + g.outer.width / 2, g.outer.y + g.outer.height / 2, g.outer.width / 2, g.outer.height / 2);
+      call('moveTo', o.x + o.width * 0.04, o.y + o.height * 0.10);
+      if (typeof ctx.quadraticCurveTo === 'function') {
+        ctx.quadraticCurveTo(o.x - o.width * 0.02, o.y + o.height * 0.72, g.chin.cx, g.chin.cy);
+        ctx.quadraticCurveTo(o.x + o.width * 1.02, o.y + o.height * 0.72, o.x + o.width * 0.96, o.y + o.height * 0.10);
+        ctx.quadraticCurveTo(o.x + o.width * 0.5, o.y - o.height * 0.10, o.x + o.width * 0.04, o.y + o.height * 0.10);
+      } else {
+        ellipse(o.x + o.width / 2, o.y + o.height / 2, o.width / 2, o.height / 2);
+      }
       // Foro per la bocca: secondo sottopercorso in evenodd.
       ellipse(g.mouth.cx, g.mouth.cy, g.mouth.rx, g.mouth.ry);
       if (typeof ctx.fill === 'function') ctx.fill('evenodd');
+      // Baffi: due ali sopra la bocca.
+      ctx.fillStyle = '#5d3a1e';
+      for (const dir of [-1, 1]) {
+        call('beginPath');
+        ellipse(g.mouth.cx + dir * (g.mustache.gap + g.mustache.rx * 0.72), g.mustache.cy, g.mustache.rx, g.mustache.ry, dir * 0.35);
+        call('fill');
+      }
+      // Trama: piccoli archi scuri semitrasparenti.
+      ctx.strokeStyle = 'rgba(40,24,10,0.35)';
+      ctx.lineWidth = Math.max(1, w * 0.006);
+      const rows = 4;
+      for (let r = 0; r < rows; r += 1) {
+        const yy = o.y + o.height * (0.30 + r * 0.17);
+        const span = o.width * (0.30 + r * 0.09);
+        call('beginPath');
+        if (typeof ctx.arc === 'function') ctx.arc(g.chin.cx, yy - o.height * 0.16, span / 2, Math.PI * 0.25, Math.PI * 0.75);
+        call('stroke');
+      }
       call('restore');
       return true;
     }
     if (effectId === 'corona') {
-      call('save');
+      // Corona: banda d'oro con gradiente, punte con palla in
+      // cima, gemme colorate con riflesso sulla banda.
       const left = g.band.x;
-      const right = g.band.x + g.band.width;
-      const peaks = 5;
-      ctx.fillStyle = '#f59e0b';
-      ctx.strokeStyle = '#b45309';
+      const bandW = g.band.width;
+      const peaks = g.peaks || 5;
+      ctx.fillStyle = gradient(left, g.top, left, g.base, [[0, '#fbbf24'], [0.55, '#f59e0b'], [1, '#d97706']], '#f59e0b');
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = Math.max(1.4, w * 0.009);
       call('beginPath');
       call('moveTo', left, g.base);
       for (let i = 0; i < peaks; i += 1) {
-        const px = left + (g.band.width / peaks) * (i + 0.5);
+        const px = left + (bandW / peaks) * (i + 0.5);
         call('lineTo', px, g.top);
-        call('lineTo', left + (g.band.width / peaks) * (i + 1), g.base);
+        call('lineTo', left + (bandW / peaks) * (i + 1), g.base);
       }
       call('closePath');
       call('fill');
       call('stroke');
-      ctx.fillStyle = '#dc2626';
-      call('beginPath');
-      ellipse(left + g.band.width / 2, (g.top + g.base) / 2, face.width * 0.05, face.width * 0.05);
-      call('fill');
+      // Palle d'oro sulle punte.
+      ctx.fillStyle = '#fcd34d';
+      for (let i = 0; i < peaks; i += 1) {
+        const px = left + (bandW / peaks) * (i + 0.5);
+        call('beginPath');
+        ellipse(px, g.top - g.gemR * 0.4, g.gemR * 0.55, g.gemR * 0.55);
+        call('fill');
+        call('stroke');
+      }
+      // Gemme sulla banda con punto di luce.
+      const gems = ['#dc2626', '#2563eb', '#059669'];
+      const gemY = (g.top + g.base) / 2 + (g.base - g.top) * 0.16;
+      gems.forEach((color, i) => {
+        const gx = left + bandW * (0.25 + i * 0.25);
+        ctx.fillStyle = color;
+        call('beginPath');
+        ellipse(gx, gemY, g.gemR, g.gemR * 0.82);
+        call('fill');
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        call('beginPath');
+        ellipse(gx - g.gemR * 0.3, gemY - g.gemR * 0.3, g.gemR * 0.28, g.gemR * 0.22);
+        call('fill');
+      });
       call('restore');
       return true;
     }
-  } catch { return false; }
+  } catch { call('restore'); return false; }
   return false;
 }
 
@@ -312,11 +483,51 @@ export function createFaceDetector(env = globalThis, options = {}) {
 // maschere a scatti spacciate per buone.
 export function createFaceTracker({ detect, now = () => Date.now(), intervalMs = 180, slowMs = 150, slowStreakLimit = 3 } = {}) {
   let lastFace = null;
+  let smoothFace = null;
+  let lastSmoothAt = null;
   let lastRunAt = -Infinity;
   let running = false;
   let hasRun = false;
   let slowStreak = 0;
   let failed = false;
+  const cloneFace = f => {
+    if (!f) return null;
+    const copy = { ...f };
+    if (f.leftEye) copy.leftEye = { ...f.leftEye };
+    if (f.rightEye) copy.rightEye = { ...f.rightEye };
+    return copy;
+  };
+  // Avvicinamento morbido (1.7.1, estensione del punto 5): il
+  // rilevamento arriva ogni ~180 ms; senza interpolazione la
+  // maschera SALTA da una posizione all'altra. Qui il riquadro
+  // usato per disegnare scorre verso l'ultimo rilevamento a
+  // ogni lettura (face() è chiamata a ogni fotogramma dal
+  // pittore): ancoraggio stabile, niente scatti. Il primo
+  // rilevamento aggancia subito (niente scorrimento dal vuoto).
+  const lerp = (a, b, t) => a + (b - a) * t;
+  function smoothedFace() {
+    if (!lastFace) return null;
+    if (!smoothFace) { smoothFace = cloneFace(lastFace); lastSmoothAt = now(); return cloneFace(smoothFace); }
+    const t = now();
+    const dt = lastSmoothAt == null ? 16 : Math.min(120, Math.max(0, t - lastSmoothAt));
+    lastSmoothAt = t;
+    const alpha = Math.min(1, Math.max(0.12, dt / 110));
+    const next = {
+      x: lerp(smoothFace.x, lastFace.x, alpha),
+      y: lerp(smoothFace.y, lastFace.y, alpha),
+      width: lerp(smoothFace.width, lastFace.width, alpha),
+      height: lerp(smoothFace.height, lastFace.height, alpha)
+    };
+    for (const key of ['leftEye', 'rightEye']) {
+      if (smoothFace[key] && lastFace[key]) {
+        next[key] = { x: lerp(smoothFace[key].x, lastFace[key].x, alpha), y: lerp(smoothFace[key].y, lastFace[key].y, alpha) };
+      } else if (lastFace[key]) {
+        next[key] = { ...lastFace[key] };
+      }
+    }
+    smoothFace = next;
+    return cloneFace(smoothFace);
+  }
   return {
     sample(video) {
       if (typeof detect !== 'function' || failed) return;
@@ -335,7 +546,7 @@ export function createFaceTracker({ detect, now = () => Date.now(), intervalMs =
         .catch(() => { failed = true; })
         .finally(() => { running = false; });
     },
-    face() { return lastFace; },
+    face() { return smoothedFace(); },
     status() {
       if (typeof detect !== 'function' || failed) return 'non-disponibile';
       if (slowStreak >= slowStreakLimit) return 'lento';

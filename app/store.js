@@ -54,7 +54,18 @@ export const DATA_COLLECTIONS = ['profiles', 'jobPosts', 'marketItems', 'reviews
   // accreditato (videoPrizes, un documento per utente, id = uid).
   'videoViews', 'videoPrizes',
   // Reazioni emoji ai messaggi di chat (1.5.5).
-  'chatReactions'];
+  'chatReactions',
+  // Sticker personali della chat (release 1.7.1, punto 14):
+  // un documento per sticker creato da una foto dell'utente
+  // (proprietario ownerId, indirizzo del file ritagliato).
+  'stickers',
+  // Calendario personale (release 1.7.1, punto 19): un
+  // documento per evento, solo del proprietario.
+  'calendarEvents',
+  // Collegamento Spotify pubblico (1.7.1, punto 20): solo
+  // nome e id Spotify dell'utente; lo scrive il SERVER dopo
+  // il login ufficiale (il refresh token non sta qui).
+  'spotifyLinks'];
 
 // I messaggi di una conversazione privata stanno nella
 // sottocollezione Firestore conversations/{id}/messages: il nome
@@ -595,7 +606,15 @@ export const CHAT_MESSAGE_MAX = 1000;
 // tante GIF nei messaggi): la GIF è un tipo a sé, così in chat si
 // rende sempre come immagine animata e nell'elenco conversazioni
 // l'anteprima dice «GIF», non «Foto».
-export const CHAT_MEDIA_TYPES = ['foto', 'video', 'audio', 'gif'];
+export const CHAT_MEDIA_TYPES = ['foto', 'video', 'audio', 'gif', 'sticker', 'condivisione'];
+// Sticker del pacchetto base (release 1.7.1, punto 14): un
+// messaggio sticker può viaggiare SENZA file, portando solo
+// l'emoji del pacchetto base nel campo «stickerEmoji» (una
+// singola emoji). Gli sticker personali invece portano
+// mediaUrl (il file ritagliato sullo spazio esterno).
+export function isValidStickerEmoji(value) {
+  return isFreeEmojiKind(value);
+}
 export function validateChatMessage(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
@@ -603,15 +622,114 @@ export function validateChatMessage(input) {
   const text = String(data.text ?? '');
   if (text.length > CHAT_MESSAGE_MAX) errors.push(`Messaggio troppo lungo: massimo ${CHAT_MESSAGE_MAX} caratteri.`);
   const mediaUrl = String(data.mediaUrl ?? '');
+  const mediaType = String(data.mediaType || '');
+  // Sticker del pacchetto base: niente file, solo l'emoji.
+  const baseSticker = mediaType === 'sticker' && !mediaUrl && isValidStickerEmoji(data.stickerEmoji);
+  // Condivisione post/video (1.7.1, punto 18): il contenuto è
+  // il RIFERIMENTO (sharedKind + sharedId); la copertina
+  // (mediaUrl) è facoltativa e, se c'è, passa dai controlli
+  // standard sugli indirizzi qui sotto.
+  const isShare = mediaType === 'condivisione'
+    && ['post', 'video'].includes(data.sharedKind)
+    && typeof data.sharedId === 'string' && Boolean(data.sharedId.trim()) && data.sharedId.length <= 200;
+  if (data.sharedTitle !== undefined && (typeof data.sharedTitle !== 'string' || data.sharedTitle.length > 200)) {
+    errors.push('Titolo del contenuto condiviso non valido.');
+  }
   if (mediaUrl) {
-    if (!CHAT_MEDIA_TYPES.includes(String(data.mediaType || ''))) {
+    if (!CHAT_MEDIA_TYPES.includes(mediaType)) {
       errors.push('Tipo di allegato del messaggio non valido.');
     }
     if (!/^https:\/\/\S+$/.test(mediaUrl) || mediaUrl.length > 1000) {
       errors.push('Indirizzo dell’allegato del messaggio non valido.');
     }
+  } else if (baseSticker) {
+    // Messaggio sticker del pacchetto base: valido senza testo.
+  } else if (isShare) {
+    // Messaggio di condivisione senza copertina: valido senza
+    // testo, il riferimento basta.
+  } else if (mediaType === 'sticker') {
+    errors.push('Sticker non valido: manca il file o l’emoji del pacchetto.');
+  } else if (mediaType === 'condivisione') {
+    errors.push('Condivisione non valida: manca il riferimento al contenuto.');
   } else if (!text.trim()) {
     errors.push('Il messaggio è vuoto.');
+  }
+  // Conferme di lettura e di ascolto (release 1.7.1, punto 9):
+  // elenchi di uid di chi ha letto / ascoltato; se presenti
+  // devono essere elenchi di stringhe non vuote.
+  for (const field of ['readBy', 'playedBy']) {
+    if (data[field] === undefined) continue;
+    const list = data[field];
+    if (!Array.isArray(list) || list.some(v => typeof v !== 'string' || !v.trim() || v.length > 200)) {
+      errors.push(`Elenco «${field}» del messaggio non valido.`);
+    }
+  }
+  return errors;
+}
+
+// Sticker personali (release 1.7.1, punto 14): creati dalle
+// foto dell'utente (ritaglio quadrato salvato sullo spazio
+// esterno) e riusati in chat. Un documento per sticker:
+// proprietario, indirizzo del file e suo identificativo remoto.
+// Eventi del Calendario (1.7.1, punto 19): un documento per
+// evento, solo del proprietario. Giorno «YYYY-MM-DD», orari
+// «HH:MM» (fine non prima dell'inizio), promemoria facoltativo.
+export function validateCalendarEvent(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (typeof data.ownerId !== 'string' || !data.ownerId.trim()) errors.push('Manca il proprietario dell’evento.');
+  const title = String(data.title ?? '');
+  if (!title.trim()) errors.push('Manca il titolo dell’evento.');
+  if (title.length > 120) errors.push('Titolo dell’evento troppo lungo (massimo 120 caratteri).');
+  if (data.kind !== undefined && !['evento', 'appuntamento', 'promemoria', 'turno'].includes(data.kind)) {
+    errors.push('Tipo di evento non valido.');
+  }
+  const day = String(data.day ?? '');
+  const dayMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!dayMatch) errors.push('Giorno dell’evento non valido.');
+  else {
+    const probe = new Date(Number(dayMatch[1]), Number(dayMatch[2]) - 1, Number(dayMatch[3]));
+    if (probe.getFullYear() !== Number(dayMatch[1]) || probe.getMonth() !== Number(dayMatch[2]) - 1 || probe.getDate() !== Number(dayMatch[3])) {
+      errors.push('Giorno dell’evento inesistente.');
+    }
+  }
+  const timeOk = v => v === '' || v === undefined || /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v));
+  if (!timeOk(data.startTime)) errors.push('Ora di inizio non valida.');
+  if (!timeOk(data.endTime)) errors.push('Ora di fine non valida.');
+  if (timeOk(data.startTime) && timeOk(data.endTime) && data.startTime && data.endTime && String(data.endTime) < String(data.startTime)) {
+    errors.push('L’ora di fine non può venire prima dell’inizio.');
+  }
+  if (data.notes !== undefined && String(data.notes).length > 1000) errors.push('Note dell’evento troppo lunghe (massimo 1000 caratteri).');
+  for (const field of ['remindAt', 'notifiedAt']) {
+    const v = data[field];
+    if (v !== undefined && v !== '' && !Number.isFinite(Date.parse(String(v)))) errors.push(`Campo «${field}» dell’evento non valido.`);
+  }
+  return errors;
+}
+
+// Documento pubblico del collegamento Spotify (1.7.1, punto
+// 20): SOLO campi pubblici (proprietario, id e nome Spotify).
+// Il refresh token NON deve MAI stare in questa collezione:
+// vive solo sul server (spotifySecrets, accesso negato ai
+// client dalle regole Firestore).
+export function validateSpotifyLink(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (typeof data.ownerId !== 'string' || !data.ownerId.trim()) errors.push('Manca il proprietario del collegamento Spotify.');
+  if (typeof data.spotifyUserId !== 'string' || !data.spotifyUserId.trim() || data.spotifyUserId.length > 200) errors.push('Id Spotify del collegamento non valido.');
+  if (data.displayName !== undefined && String(data.displayName).length > 200) errors.push('Nome Spotify del collegamento troppo lungo.');
+  if (data.refreshToken !== undefined || data.accessToken !== undefined) errors.push('I token Spotify non vanno mai salvati nel documento pubblico.');
+  return errors;
+}
+
+export function validateSticker(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  novitaRequired(data, 'ownerId', 'Manca il proprietario dello sticker.', errors);
+  const url = String(data.remoteUrl ?? '');
+  if (!/^https:\/\/\S+$/.test(url) || url.length > 1000) errors.push('Indirizzo del file dello sticker non valido.');
+  if (data.remoteId !== undefined && data.remoteId !== null && (typeof data.remoteId !== 'string' || data.remoteId.length > 300)) {
+    errors.push('Identificativo remoto dello sticker non valido.');
   }
   return errors;
 }
@@ -786,7 +904,7 @@ export function validateAuctionBid(input) {
 const DATA_VALIDATORS = { jobPosts: validateJobPost, marketItems: validateMarketItem, reviews: validateReview, messages: validateMessage, follows: validateFollow, notifications: validateNotification, stories: validateStory, storyLikes: validateStoryLike, videoViews: validateVideoView, videoPrizes: validateVideoPrize, chatReactions: validateChatReaction,
   questions: validateQuestion, groups: validateGroup, shiftSwaps: validateShiftSwap, sosRequests: validateSosRequest, priceItems: validatePriceItem, colleagueSearches: validateColleagueSearch, mentorOffers: validateMentorOffer, nightPosts: validateNightPost, challenges: validateChallenge, radioPosts: validateRadioPost, lessons: validateLesson, familyStories: validateFamilyStory, fairEvents: validateFairEvent, beforeAfter: validateBeforeAfter, tricks: validateTrick, badges: validateBadge, referrals: validateReferral, photoVotes: validatePhotoVote,
   gameResults: validateGameResult, gifts: validateGift, coinLedger: validateCoinEntry, gameChallenges: validateGameChallenge, aiVideos: validateAiVideo,
-  conversations: validateConversation, calls: validateCall, liveProducts: validateLiveProduct, liveAuctions: validateLiveAuction, orders: validateOrder };
+  conversations: validateConversation, calls: validateCall, liveProducts: validateLiveProduct, liveAuctions: validateLiveAuction, orders: validateOrder, stickers: validateSticker, calendarEvents: validateCalendarEvent, spotifyLinks: validateSpotifyLink };
 
 // Validatore per nome di collezione, anche per i nomi dinamici
 // delle sottocollezioni (messaggi delle conversazioni private).
@@ -870,6 +988,16 @@ export function createDataStore(storage) {
       checkCollection(collection);
       const items = load()[collection] || [];
       return typeof predicate === 'function' ? items.filter(predicate) : [...items];
+    },
+
+    // Elenco vincolato «campo uguale a valore» (1.7.1): per le
+    // collezioni personali con regole «solo il proprietario»
+    // (calendario, sticker) la query vincolata è la forma che
+    // Firestore può dimostrare; in locale filtra in memoria,
+    // come listWhereArrayContains per le conversazioni.
+    listWhereEqual(collection, field, value) {
+      checkCollection(collection);
+      return (load()[collection] || []).filter(item => String(item[field] ?? '') === String(value ?? ''));
     },
 
     update(collection, id, patch) {
