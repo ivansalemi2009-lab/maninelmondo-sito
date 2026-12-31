@@ -40,11 +40,12 @@
 
 import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
 import { createAccountService, validateLogin, validateProfileUpdate, validateRegistration } from './account.js';
-import { DATA_COLLECTIONS, createDataStore, isChatMessagesCollection, isKnownCollection, validateAiVideo, validateBadge, validateBeforeAfter, validateCall, validateChallenge, validateChatMessage, validateCoinEntry, validateColleagueSearch, validateConversation, validateFairEvent, validateFamilyStory, validateFollow, validateGameChallenge, validateGameResult, validateGift, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateTrick, validateLiveProduct, validateLiveAuction, validateAuctionBid, isAuctionBidsCollection, validateOrder } from './store.js';
+import { DATA_COLLECTIONS, createDataStore, isChatMessagesCollection, isKnownCollection, validateAiVideo, validateBadge, validateBeforeAfter, validateCall, validateChallenge, validateChatMessage, validateCoinEntry, validateColleagueSearch, validateConversation, validateFairEvent, validateFamilyStory, validateFollow, validateGameChallenge, validateGameResult, validateGift, validateGroup, validateJobPost, validateLesson, validateMarketItem, validateMentorOffer, validateMessage, validateNightPost, validateNotification, validatePhotoVote, validatePriceItem, validateQuestion, validateRadioPost, validateReferral, validateReview, validateShiftSwap, validateSosRequest, validateStory, validateStoryLike, validateVideoView, validateVideoPrize, validateChatReaction, validateMomentComment, validateMomentReaction, isMomentCommentsCollection, isMomentReactionsCollection, validateTrick, validateLiveProduct, validateLiveAuction, validateAuctionBid, isAuctionBidsCollection, validateOrder } from './store.js';
 import { createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, isStoryExpired, storyExpiresAt, validateStoryMedia, validateVideoFile, validateVideoRecord, VIDEO_STATES } from './media.js';
-import { LIVE_VISIBILITIES, createAgoraStreamingProvider, createLiveService, createLocalStreamingProvider, liveGuestInvite, liveReactionCounts, liveReactionKind, liveVideoFilter, liveVisibleTo, sanitizeLiveIdList, validateLive } from './live.js';
+import { LIVE_VISIBILITIES, MATCH_DURATION_SECONDS, createAgoraStreamingProvider, createLiveService, createLocalStreamingProvider, isLiveStale, liveGuestInvite, liveReactionCounts, liveReactionKind, liveVideoFilter, liveVisibleTo, matchScoreFromEvents, matchWinnerId, sanitizeLiveIdList, sanitizeMatch, validateLive, liveTitleOrDefault, liveFallbackUserMessage } from './live.js';
 import { dedupeById, extractHashtags } from './core.js';
 import { normalizeMusicSelection } from './music.js';
+import { createFirebasePhoneService } from './telefono.js';
 
 export const FIREBASE_SDK_VERSION = '10.12.5';
 
@@ -78,12 +79,21 @@ export function loadFirebaseSdk(doc = fbDefaultDocument()) {
   let chain = Promise.resolve();
   for (const url of FIREBASE_SDK_URLS) {
     chain = chain.then(() => new Promise(resolve => {
+      // Tetto di 10 secondi per script (1.7.0): il percorso CDN
+      // è solo un ripiego (gli SDK veri sono nel pacchetto), ma
+      // uno script appeso non deve tenere l'avvio — e il
+      // ripristino della sessione — bloccato senza fine.
+      let settled = false;
+      const done = value => { if (!settled) { settled = true; resolve(value); } };
+      const timer = setTimeout(() => done(false), 10000);
+      if (timer && typeof timer.unref === 'function') timer.unref();
       const script = doc.createElement('script');
       script.src = url;
       script.async = false;
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
-      (doc.head || doc.documentElement).appendChild(script);
+      script.onload = () => { clearTimeout(timer); done(true); };
+      script.onerror = () => { clearTimeout(timer); done(false); };
+      try { (doc.head || doc.documentElement).appendChild(script); }
+      catch { clearTimeout(timer); done(false); }
     }));
   }
   return chain.then(() => fbSdkPresent()).catch(() => null);
@@ -112,7 +122,7 @@ export const initFirebase = async (config = FIREBASE_CONFIG, options = {}) => {
       const persistence = sdk.auth?.Auth?.Persistence?.LOCAL;
       if (persistence && typeof auth.setPersistence === 'function') await auth.setPersistence(persistence);
     } catch { /* persistenza non impostabile: l'SDK usa il suo default */ }
-    return { app, auth, db: sdk.firestore() };
+    return { app, auth, db: sdk.firestore(), sdk };
   } catch { return null; }
 };
 
@@ -157,6 +167,13 @@ function fbPublicProfile(uid, data, authUser) {
     stripeOnboarded: source.stripeOnboarded === true,
     pushToken: source.pushToken || '',
     photoURL: source.photoURL || authUser?.photoURL || '',
+    // Presenza online (release 1.4.8): l'ultimo battito scritto
+    // dall'app della persona (touchPresence); lo leggono gli altri
+    // iscritti per mostrare «In linea ora» / «Ultimo accesso …».
+    lastSeenAt: source.lastSeenAt || '',
+    // Telefono (1.7.0): sul profilo vive SOLO l'hash del numero
+    // (phoneHash), mai il numero in chiaro — vedi src/telefono.js.
+    phoneHash: source.phoneHash || '',
     createdAt: source.createdAt || '',
     updatedAt: source.updatedAt || ''
   };
@@ -268,6 +285,22 @@ export function createFirebaseAccountService(auth, db) {
       } catch (error) { return { ok: false, errors: fbAuthError(error) }; }
     },
 
+    // Battito di presenza (release 1.4.8): scrive lastSeenAt sul
+    // PROPRIO documento profilo. Le regole Firestore permettono a
+    // ciascuno di aggiornare solo il proprio profilo: nessuna
+    // modifica alle regole. Best-effort: un fallimento non deve
+    // mai disturbare l'uso dell'app.
+    async touchPresence() {
+      const user = authUser();
+      if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
+      const now = new Date().toISOString();
+      try {
+        await profiles().doc(user.uid).set({ lastSeenAt: now }, { merge: true });
+        if (cachedProfile && cachedProfile.id === user.uid) cachedProfile = { ...cachedProfile, lastSeenAt: now };
+        return { ok: true, errors: [] };
+      } catch (error) { return { ok: false, errors: fbAuthError(error) }; }
+    },
+
     async changePassword(input) {
       const user = authUser();
       if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
@@ -356,6 +389,10 @@ const FIRESTORE_VALIDATORS = {
   follows: validateFollow,
   notifications: validateNotification,
   stories: validateStory,
+  storyLikes: validateStoryLike,
+  videoViews: validateVideoView,
+  videoPrizes: validateVideoPrize,
+  chatReactions: validateChatReaction,
   questions: validateQuestion,
   groups: validateGroup,
   shiftSwaps: validateShiftSwap,
@@ -392,6 +429,8 @@ function firestoreValidatorFor(name) {
   if (FIRESTORE_VALIDATORS[name]) return FIRESTORE_VALIDATORS[name];
   if (isChatMessagesCollection(name)) return validateChatMessage;
   if (isAuctionBidsCollection(name)) return validateAuctionBid;
+  if (isMomentCommentsCollection(name)) return validateMomentComment;
+  if (isMomentReactionsCollection(name)) return validateMomentReaction;
   return null;
 }
 
@@ -592,6 +631,10 @@ export function createCloudStoryService(store, options = {}) {
       const errors = [...validateStoryMedia(mediaType, fileMeta || {})];
       if (!String(input?.ownerName ?? '').trim()) errors.push('Manca l’autore della storia.');
       if (String(input?.caption ?? '').length > 200) errors.push('Testo della storia troppo lungo: massimo 200 caratteri.');
+      // Musica della storia (1.5.1): come in locale e come nei
+      // video, la scelta si salva sul documento condiviso.
+      const music = normalizeMusicSelection(input?.musicTrackId);
+      errors.push(...music.errors);
       if (errors.length) return { ok: false, errors };
       const now = new Date();
       return store.insert('stories', {
@@ -605,6 +648,8 @@ export function createCloudStoryService(store, options = {}) {
         sizeBytes: Number(fileMeta?.size || 0),
         durationSec: Number.isFinite(Number(fileMeta?.durationSec)) ? Number(fileMeta.durationSec) : null,
         caption: String(input.caption || '').trim(),
+        musicTrackId: music.musicTrackId,
+        musicTitle: music.musicTitle,
         storage: 'dispositivo',
         remoteUrl: null,
         views: [],
@@ -651,13 +696,31 @@ export function createCloudStoryService(store, options = {}) {
       if (isStoryExpired(story)) return { ok: false, errors: ['Questa storia è scaduta.'] };
       const viewer = String(viewerId || 'anonimo');
       const views = Array.isArray(story.views) ? story.views : [];
+      // L'autore NON conta come spettatore di sé stesso (1.7.0):
+      // il conteggio che vede è quello delle altre persone, e
+      // l'elenco «chi ha visto» torna esatto. Prima aprendo la
+      // propria storia ci si aggiungeva da soli alle viste.
+      if (viewer === String(story.ownerId || '')) return { ok: true, errors: [], item: story, viewCount: views.length };
       if (views.includes(viewer)) return { ok: true, errors: [], item: story, viewCount: views.length };
       const updated = await store.update('stories', storyId, { views: [...views, viewer] });
+      if (!updated.ok) return { ok: false, errors: updated.errors || ['Visualizzazione non registrata.'] };
       return { ok: true, errors: [], item: updated.item, viewCount: views.length + 1 };
     },
 
     storyViewCount(story) {
       return Array.isArray(story?.views) ? story.views.length : 0;
+    },
+
+    // Elenco degli spettatori (1.7.0): gli id salvati sul
+    // documento della storia nel cloud — la schermata li mostra
+    // SOLO all'autore, con i nomi dei profili. È la lettura
+    // vera del dato scritto da viewStory, non un conteggio
+    // locale.
+    async listStoryViewers(storyId) {
+      const story = await store.getById('stories', storyId);
+      if (!story) return [];
+      const views = Array.isArray(story.views) ? story.views : [];
+      return [...new Set(views.map(v => String(v || '')).filter(Boolean))];
     },
 
     async removeStory(storyId) {
@@ -700,6 +763,18 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
         : { applied: false, mode: null };
     },
 
+    // Maschera sul viso (1.6.0): come nel servizio locale,
+    // inoltrata al provider Agora.
+    async applyFaceEffect(effectId) {
+      return typeof provider.setFaceEffect === 'function'
+        ? provider.setFaceEffect(effectId)
+        : { applied: false, mode: 'non-supportato' };
+    },
+
+    getFaceEffect() {
+      return typeof provider.getFaceEffect === 'function' ? provider.getFaceEffect() : { id: 'nessuno', trackingSupported: false };
+    },
+
     getVideoFilterMode() {
       return typeof provider.getVideoFilterMode === 'function' ? provider.getVideoFilterMode() : null;
     },
@@ -718,7 +793,7 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
       const visibility = LIVE_VISIBILITIES.includes(input.visibility) ? input.visibility : 'pubblica';
       const invitedIds = sanitizeLiveIdList(input.invitedIds);
       const inserted = await store.insert('lives', {
-        title: String(input.title).trim(),
+        title: liveTitleOrDefault(input),
         hostId: String(input.hostId || 'locale'),
         hostName: String(input.hostName).trim(),
         occupation: String(input.occupation || ''),
@@ -731,7 +806,19 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
         guestInvites: [],
         guestIds: [],
         onAirGuestIds: [],
+        // Match in diretta (1.4.8): come nel servizio locale.
+        match: null,
         videoFilterId: 'nessuno',
+        // Replay delle dirette (1.5.6): come nel servizio locale.
+        recordLive: input.recordLive === true,
+        recordingStatus: input.recordLive === true ? 'in-attesa' : 'non-attiva',
+        recordingResourceId: null,
+        recordingSid: null,
+        recordingUid: null,
+        recordingUrl: null,
+        recordingVideoId: null,
+        recordingMomentId: null,
+        recordingError: null,
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -739,7 +826,31 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
         endedAt: null
       });
       if (!inserted.ok) return inserted;
-      const stream = await provider.start(inserted.item, joinOptions);
+      // Avvio del video protetto (1.7.0): un'eccezione del
+      // provider (SDK, rete, permessi) NON deve lasciare una
+      // diretta «programmata» appesa e un errore generico: si
+      // tratta come un ripiego dichiarato e si decide sotto.
+      let stream = null;
+      try {
+        stream = await provider.start(inserted.item, joinOptions);
+      } catch {
+        stream = { mode: provider.name, streamId: null, playbackUrl: null, fallback: 'connessione-agora-non-riuscita' };
+      }
+      // NIENTE DIRETTA SIMULATA NELL'APP VERA (1.7.0, ordine di
+      // Ivan dalla prova reale 1.6.1: «nell'app vera non deve
+      // esistere nessuna diretta simulata; se il video non parte,
+      // messaggio semplice e niente finta diretta» — e la finta
+      // diretta restava «in onda» senza chiudersi). Nel cloud,
+      // se il video vero non è partito (ripiego del provider:
+      // token, SDK, permessi, connessione), il documento appena
+      // creato si rimuove e l'avvio fallisce con UN messaggio
+      // semplice: nessuna diretta fantasma nell'elenco. La
+      // modalità simulata resta solo nell'ambiente locale/demo,
+      // dove è dichiarata e non tocca gli iscritti veri.
+      if (stream.fallback) {
+        await store.remove('lives', inserted.item.id).catch(() => null);
+        return { ok: false, errors: [liveFallbackUserMessage(stream.fallback)], streamFallback: stream.fallback };
+      }
       const updated = await store.update('lives', inserted.item.id, {
         state: 'in-diretta',
         streamId: stream.streamId ?? null,
@@ -851,7 +962,10 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
     // Deduplicate per id (1.4.3): la stessa diretta non deve
     // comparire più volte nelle liste di Home e Video.
     async listLivesFor(userId, stateFilter) {
-      const items = dedupeById((await store.list('lives')).filter(live => liveVisibleTo(live, userId)));
+      // Guardia di stantio (1.5.1): le dirette «in-diretta» senza
+      // aggiornamenti da oltre 6 ore (es. dirette di test mai
+      // chiuse) non compaiono più nelle liste di nessuno.
+      const items = dedupeById((await store.list('lives')).filter(live => liveVisibleTo(live, userId) && !isLiveStale(live)));
       return stateFilter ? items.filter(live => live.state === stateFilter) : items;
     },
 
@@ -1039,6 +1153,140 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
         .slice()
         .reverse()
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    },
+
+    // --- Match in diretta (1.4.8) — specchio cloud del servizio
+    // locale in src/live.js: stessa logica pura (sanitizeMatch,
+    // matchScoreFromEvents, matchWinnerId), archivio Firestore.
+    // Il campo match lo scrive il conduttore proprietario del
+    // documento lives: le regole pubblicate lo permettono già.
+    async startMatch(liveId, host, rival) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Il match si avvia solo durante la diretta.'] };
+      if (String(live.hostId) !== String(host?.id || '')) return { ok: false, errors: ['Solo il conduttore può avviare un match.'] };
+      const rivalId = String(rival?.id || '');
+      if (!rivalId) return { ok: false, errors: ['Manca il rivale del match.'] };
+      if (rivalId === String(live.hostId)) return { ok: false, errors: ['Non puoi sfidare te stesso.'] };
+      const current = sanitizeMatch(live.match);
+      if (current && current.state === 'in-corso') return { ok: false, errors: ['C’è già un match in corso in questa diretta.'] };
+      const invite = liveGuestInvite(live, rivalId);
+      const onAir = (Array.isArray(live.onAirGuestIds) ? live.onAirGuestIds : []).map(String).includes(rivalId) || invite?.status === 'in-onda';
+      if (!onAir) return { ok: false, errors: ['Il rivale deve essere in onda con te: prima deve entrare come ospite in diretta.'] };
+      const now = new Date();
+      const match = {
+        hostId: String(live.hostId),
+        hostName: String(live.hostName || ''),
+        rivalId,
+        rivalName: String(rival?.name || invite?.userName || ''),
+        startedAt: now.toISOString(),
+        endsAt: new Date(now.getTime() + MATCH_DURATION_SECONDS * 1000).toISOString(),
+        state: 'in-corso',
+        winnerId: null,
+        finalScores: null,
+        finishedAt: null
+      };
+      const updated = await store.update('lives', liveId, { match });
+      if (!updated.ok) return updated;
+      await store.insert('notifications', {
+        userId: rivalId,
+        type: 'match-diretta',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: `${live.hostName} ti ha sfidato in un match in diretta da ${MATCH_DURATION_SECONDS / 60} minuti: il pubblico decide con regali e like!`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: rivalId,
+            title: 'Mani nel Mondo — match in diretta',
+            body: `${live.hostName} ti ha sfidato in un match in diretta!`,
+            data: { type: 'match-diretta', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item, match };
+    },
+
+    async sendMatchLike(liveId, input) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['I like del match sono aperti solo durante la diretta.'] };
+      const match = sanitizeMatch(live.match);
+      if (!match || match.state !== 'in-corso') return { ok: false, errors: ['Nessun match in corso in questa diretta.'] };
+      if (Date.now() > Date.parse(match.endsAt)) return { ok: false, errors: ['Il match è finito: i like non contano più.'] };
+      const targetId = String(input?.targetId || '');
+      if (targetId !== match.hostId && targetId !== match.rivalId) return { ok: false, errors: ['Parte del match non valida.'] };
+      const fromId = String(input?.fromId || '');
+      if (!fromId) return { ok: false, errors: ['Manca il tuo account per il like.'] };
+      if (fromId === targetId) return { ok: false, errors: ['Non puoi mettere like a te stesso nel match.'] };
+      return store.insert('messages', {
+        fromId,
+        authorName: String(input?.authorName || ''),
+        text: '👍',
+        liveId,
+        kind: 'like-match',
+        targetId
+      });
+    },
+
+    async listMatchLikes(liveId) {
+      return store.query('messages', message => message.liveId === liveId && message.kind === 'like-match');
+    },
+
+    async matchStandings(liveId) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const match = sanitizeMatch(live.match);
+      if (!match) return { ok: true, errors: [], match: null, standings: null, state: null, winnerId: null, remainingSeconds: 0, expired: false };
+      const gifts = await store.query('gifts', g => String(g.liveId) === String(liveId));
+      const likes = await store.query('messages', message => message.liveId === liveId && message.kind === 'like-match');
+      const scores = (match.state === 'finito' && match.finalScores) ? match.finalScores : matchScoreFromEvents(match, gifts, likes);
+      const nowMs = Date.now();
+      const expired = match.state === 'in-corso' && nowMs > Date.parse(match.endsAt);
+      const state = expired ? 'finito' : match.state;
+      const winnerId = match.state === 'finito' ? match.winnerId : (expired ? matchWinnerId(match, scores) : null);
+      const remainingSeconds = match.state === 'in-corso' ? Math.max(0, Math.ceil((Date.parse(match.endsAt) - nowMs) / 1000)) : 0;
+      return {
+        ok: true,
+        errors: [],
+        match,
+        standings: {
+          host: { userId: match.hostId, name: match.hostName, ...scores.host },
+          rival: { userId: match.rivalId, name: match.rivalName, ...scores.rival }
+        },
+        state,
+        winnerId,
+        remainingSeconds,
+        expired
+      };
+    },
+
+    async finishMatch(liveId, byUserId) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const match = sanitizeMatch(live.match);
+      if (!match) return { ok: false, errors: ['Nessun match in questa diretta.'] };
+      if (match.state === 'finito') return { ok: true, errors: [], item: live, match, alreadyFinished: true };
+      const expired = Date.now() >= Date.parse(match.endsAt);
+      if (!expired && String(byUserId || '') !== String(live.hostId)) {
+        return { ok: false, errors: ['Il match si chiude allo scadere del tempo, o prima solo dal conduttore.'] };
+      }
+      const gifts = await store.query('gifts', g => String(g.liveId) === String(liveId));
+      const likes = await store.query('messages', message => message.liveId === liveId && message.kind === 'like-match');
+      const scores = matchScoreFromEvents(match, gifts, likes);
+      const finished = {
+        ...match,
+        state: 'finito',
+        winnerId: matchWinnerId(match, scores),
+        finalScores: scores,
+        finishedAt: new Date().toISOString()
+      };
+      const updated = await store.update('lives', liveId, { match: finished });
+      if (!updated.ok) return updated;
+      return { ok: true, errors: [], item: updated.item, match: finished, winnerId: finished.winnerId };
     }
   };
 }
@@ -1124,6 +1372,9 @@ export const createBackendServices = async (options = {}) => {
     return {
       mode: 'locale',
       accountService: createAccountService(options.storage),
+      // Telefono/contatti (1.7.0): solo cloud — in locale il
+      // servizio è null e le schermate lo dichiarano.
+      phoneService: null,
       dataStore: localStore,
       mediaService: createMediaService(localStore, { storageAdapter }),
       storyService: createStoryService(localStore, { storageAdapter }),
@@ -1144,6 +1395,38 @@ export const createBackendServices = async (options = {}) => {
         mode: 'firebase',
         attempts: attempt,
         accountService: createFirebaseAccountService(backend.auth, backend.db),
+        // Telefono e contatti (1.7.0): Phone Auth + indice hash.
+        // ensureProfile crea il profilo di chi si registra col
+        // telefono (stessa forma della registrazione email);
+        // loadProfile legge il profilo pubblico per uid.
+        phoneService: createFirebasePhoneService({
+          auth: backend.auth,
+          db: backend.db,
+          sdk: backend.sdk,
+          loadProfile: async uid => {
+            const snap = await backend.db.collection('profiles').doc(uid).get();
+            return snap && snap.exists ? fbPublicProfile(uid, snap.data()) : null;
+          },
+          ensureProfile: async (uid, seed = {}) => {
+            const now = new Date().toISOString();
+            const profile = {
+              email: '',
+              name: String(seed.name || '').trim(),
+              occupation: String(seed.occupation || '').trim(),
+              country: String(seed.country || '').trim(),
+              bio: '',
+              photoURL: '',
+              createdAt: now,
+              updatedAt: now
+            };
+            await backend.db.collection('profiles').doc(uid).set(profile);
+            const user = backend.auth.currentUser;
+            if (user && typeof user.updateProfile === 'function' && profile.name) {
+              try { await user.updateProfile({ displayName: profile.name }); } catch { /* nome solo sul profilo */ }
+            }
+            return fbPublicProfile(uid, profile, user);
+          }
+        }),
         dataStore: cloudStore,
         mediaService: createCloudMediaService(cloudStore, { storageAdapter }),
         storyService: createCloudStoryService(cloudStore, { storageAdapter }),

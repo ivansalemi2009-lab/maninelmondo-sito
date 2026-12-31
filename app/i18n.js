@@ -183,7 +183,7 @@ const UI_STRINGS_IT = {
   'register.toLogin': 'Hai già un account? Accedi',
   'create.title': 'Pubblica un momento',
   'create.storyTitle': 'Crea una storia',
-  'create.storyIntro': 'Foto o video breve (massimo 120 secondi): resta visibile 24 ore, poi sparisce. Per ora resta su questo dispositivo.',
+  'create.storyIntro': 'Foto o video breve (massimo 120 secondi): la vedono tutti gli iscritti per 24 ore, poi sparisce.',
   'create.file': 'Foto o video breve',
   'create.caption': 'Testo della storia',
   'create.captionPh': 'Esempio: Si comincia il turno!',

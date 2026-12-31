@@ -175,10 +175,76 @@ export function pushTargetForData(data = {}) {
   if (type === 'collega-in-diretta' || type === 'invito-ospite-diretta') {
     return { view: 'live', liveId: String(data?.liveId || '') };
   }
-  if (type === 'sfida-ricevuta') {
+  if (type === 'sfida-ricevuta' || type === 'sfida-esito' || type === 'sfida-rifiutata') {
     return { view: 'novita', challengeId: String(data?.challengeId || '') };
   }
   return { view: 'notifiche' };
+}
+
+// ------------------------------------------------------------------
+// CANALE ANDROID «CHIAMATE» (correzione prova reale 1.4.6,
+// 2026-12-29 sera): alla videochiamata arrivava la NOTIFICA ma
+// non lo SQUILLO. Motivo: nessun canale dedicato — le push
+// viaggiavano senza channel_id e Android le mostrava sul canale
+// predefinito di riserva (importanza normale, spesso senza suono
+// e senza comparsa improvvisa a schermo), e il server non
+// impostava né priorità né suono. Ora l'app crea un canale
+// dedicato a importanza MASSIMA e il server (token-server) manda
+// le push di chiamata su quel canale con priorità HIGH: la
+// notifica arriva subito, con suono e a comparsa improvvisa,
+// anche a schermo bloccato.
+// Limite dichiarato: la schermata di chiamata a TUTTO SCHERMO
+// con l'app chiusa (stile WhatsApp) richiede codice nativo
+// (intent a tutto schermo da una push di soli dati): il plugin
+// Capacitor delle push non lo espone al codice web. Con questo
+// canale si ottiene il massimo possibile dal perimetro attuale:
+// squillo sonoro + notifica in evidenza; toccandola si entra
+// nell'app e parte lo squillo vero letto da Firestore.
+// ------------------------------------------------------------------
+// Release 1.4.8 — perché «chiamate-v2» e cosa è cambiato:
+// i canali di notifica Android sono IMMUTABILI dopo la creazione:
+// chi ha installato la 1.4.7 ha già il canale «chiamate» creato
+// SENZA vibrazione e col suono di notifica di sistema (il plugin
+// Capacitor crea i canali con vibration=false se non la si passa,
+// e l'app non passava né vibration né sound). Ricrearlo con lo
+// stesso id non cambierebbe nulla su quei telefoni. Nuovo id
+// «chiamate-v2» = canale nuovo per tutti, con:
+// - vibration: true (prima restava false per default del plugin);
+// - sound: 'chiamata_ringtone' — la suoneria vera dell'app
+//   (android/app/src/main/res/raw/chiamata_ringtone.wav, generata
+//   da tools/genera-suoneria.mjs): due toni alternati per ~3,5 s,
+//   non il «bip» breve di sistema;
+// - importance 5 (massima) e visibility 1 (pubblica): restano.
+// Il server (token-server) usa lo stesso id in channel_id: se i
+// due id non coincidono, Android scarta il canale e torna a
+// quello predefinito — un test li confronta.
+// Resta il limite dichiarato sopra: con l'app UCCISA Android
+// suona il file del canale UNA volta (non in loop) e mostra la
+// notifica a evidenza; lo squillo continuo e la schermata di
+// chiamata a tutto schermo richiedono codice nativo che il
+// plugin Capacitor non espone.
+export const CALL_NOTIFICATION_CHANNEL = {
+  id: 'chiamate-v2',
+  name: 'Chiamate in arrivo',
+  description: 'Videochiamate e chiamate in arrivo: priorità massima, con suoneria e vibrazione.',
+  importance: 5,
+  visibility: 1,
+  vibration: true,
+  sound: 'chiamata_ringtone'
+};
+
+// Crea il canale delle chiamate se il plugin lo permette.
+// Best-effort e senza mai lanciare, come il resto del modulo:
+// sul web o senza plugin ritorna { ok:false, reason }.
+export async function ensureCallNotificationChannel(plugin) {
+  const push = plugin || capacitorPushPlugin();
+  if (!push || typeof push.createChannel !== 'function') return { ok: false, reason: 'plugin-assente' };
+  try {
+    await push.createChannel({ ...CALL_NOTIFICATION_CHANNEL });
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: 'canale-fallito' };
+  }
 }
 
 // Listener delle push sul dispositivo: notifica ARRIVATA con app
@@ -191,6 +257,9 @@ export async function initPushListeners({ plugin, onAction, onForeground } = {})
   const push = plugin || capacitorPushPlugin();
   if (!push || typeof push.addListener !== 'function') return { ok: false, reason: 'plugin-assente' };
   try {
+    // Canale «chiamate» pronto prima dei listener: se la creazione
+    // fallisce, le push restano notifiche normali (nessun blocco).
+    await ensureCallNotificationChannel(push);
     if (typeof onAction === 'function') {
       await push.addListener('pushNotificationActionPerformed', action => {
         const data = action?.notification?.data || {};

@@ -20,10 +20,60 @@
       document.documentElement.style.colorScheme = startTheme;
     } catch (e) { document.documentElement.dataset.theme = 'light'; }
   </script>
+  <script>
+    // AGGIORNAMENTO SCHERMATA AL CAMBIO VERSIONE (release 1.4.6).
+    // Prova reale di Ivan sulla 1.4.5: pacchetto nuovo installato
+    // (nel Menù si leggeva la versione nuova, scritta in QUESTA
+    // pagina) ma l'app continuava a mostrare la schermata vecchia:
+    // il service worker della versione precedente serviva dalla sua
+    // cache il codice precedente, e «Svuota cache» di Android non
+    // svuota gli archivi dei service worker. Nessun passo manuale
+    // deve più servire: questa pagina — che arriva sempre nuova —
+    // confronta il marchio della schermata con quello salvato; se
+    // è cambiato, disiscrive i service worker, cancella TUTTE le
+    // cache e ricarica UNA volta (marchio di sessione anti-giro).
+    // Dalla ricarica in poi gira solo il codice del pacchetto
+    // installato, per Ivan e per i tester, col solo aggiornamento.
+    (function () {
+      var SHELL_VERSION = '1.7.0';
+      var KEY = 'mani-nel-mondo-shell';
+      try {
+        var prev = localStorage.getItem(KEY);
+        if (prev === SHELL_VERSION) return;
+        localStorage.setItem(KEY, SHELL_VERSION);
+        if (!prev) return; // prima installazione: niente resti da pulire
+        var guard = 'mani-shell-refresh-' + SHELL_VERSION;
+        if (sessionStorage.getItem(guard)) return;
+        sessionStorage.setItem(guard, '1');
+        var jobs = [];
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+            return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
+          }).catch(function () {}));
+        }
+        if (window.caches && caches.keys) {
+          jobs.push(caches.keys().then(function (keys) {
+            return Promise.all(keys.map(function (name) { return caches.delete(name); }));
+          }).catch(function () {}));
+        }
+        if (jobs.length) Promise.all(jobs).then(function () { location.reload(); });
+      } catch (e) { /* l'auto-aggiornamento non deve mai bloccare l'avvio */ }
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css">
   <title>Mani nel Mondo</title>
 </head>
 <body>
+  <!-- Schermata d'attesa della sessione (1.7.0): se sul telefono
+       c'è una sessione salvata, l'avvio mostra questa attesa
+       invece di far lampeggiare la schermata di accesso — chi è
+       già dentro entra diretto. Viene mostrata solo quando il
+       segnalino «sessione salvata» è presente (impostato da
+       app.js all'accesso) e nascosta al primo disegno utile. -->
+  <div id="session-splash" class="session-splash" hidden>
+    <img class="session-splash-logo" src="assets/logo.webp" alt="" width="72" height="72">
+    <p class="session-splash-text">Accesso in corso…</p>
+  </div>
   <!-- Barra alta da social vero (redesign 2026-12-29, modello
        Facebook/Instagram approvato da Ivan): logo e nome, pillola
        monete, lente per Esplora e campanella Notifiche con badge.
@@ -74,7 +124,7 @@
       <div class="card composer-card">
         <div class="composer-row">
           <span class="avatar-chip" id="composer-avatar" aria-hidden="true">?</span>
-          <button class="composer-input" type="button" data-composer-go="create">A cosa stai pensando?</button>
+          <button class="composer-input" type="button" id="composer-open" data-composer-go="create">A cosa stai pensando?</button>
         </div>
         <div class="composer-actions">
           <button type="button" data-composer-go="live"><span class="dot dot-live"></span>Diretta</button>
@@ -84,18 +134,13 @@
       </div>
       <h3 class="strip-title" id="live-strip-title" hidden>🔴 In diretta ora</h3>
       <div id="live-strip" class="live-strip"></div>
-      <div class="card scopri-card">
-        <div class="scopri-globe" aria-hidden="true">🌍</div>
-        <div class="scopri-text">
-          <h3>Scopri Mani nel Mondo</h3>
-          <p class="muted">Il globo con i video dei lavoratori di tutto il mondo: è la copertina del tuo Profilo.</p>
-          <div class="stats" id="stats"></div>
-        </div>
-        <button class="secondary" type="button" data-goto-profile>Vai al Profilo</button>
-      </div>
-      <label class="search"><span data-i18n="feed.search">Cerca nel feed</span>
-        <input id="feed-search" type="search" placeholder="Mestiere, Paese, città o emozione" data-i18n-ph="feed.searchPh">
-      </label>
+      <!-- Allineamento alla bozza approvata (release 1.4.9): la
+           scheda «Scopri Mani nel Mondo» sta IN FONDO al feed, dopo
+           i post (nel prototipo è l'ultima scheda della Home), e il
+           campo «Cerca nel feed» non esiste né nel prototipo né
+           nella mappa funzioni (la ricerca vive in Esplora e nella
+           barra alta): la scheda la disegna renderFeed in fondo a
+           #feed, il campo è stato tolto. -->
       <div id="feed" class="feed"><p class="muted" id="feed-loading" data-i18n="feed.loading">Caricamento di Mani nel Mondo…</p></div>
     </section>
 
@@ -116,18 +161,21 @@
          (cataloghi persone/mestieri/Paesi) e Mappa dei Mestieri. -->
     <section id="view-esplora" class="view" aria-labelledby="esplora-title">
       <h2 id="esplora-title">Esplora</h2>
-      <label class="search"><span>Cerca persone, mestieri, #hashtag</span>
+      <label class="search esplora-searchbar"><span class="search-ico" aria-hidden="true">🔍</span><span class="sr-only">Cerca persone, mestieri, #hashtag</span>
         <input id="esplora-search" type="search" placeholder="Cerca persone, mestieri, #hashtag…">
       </label>
       <div class="tabs esplora-tabs" role="tablist" aria-label="Sezioni di Esplora">
         <button type="button" data-esplora-tab="grid" class="on">Esplora</button>
         <button type="button" data-esplora-tab="people">Persone</button>
+        <button type="button" data-esplora-tab="gruppi">Gruppi</button>
         <button type="button" data-esplora-tab="mappa">Mappa</button>
       </div>
       <div id="esplora-pane-grid" class="esplora-pane">
+        <div id="esplora-trending" hidden></div>
         <div id="esplora-grid" class="esplora-grid"></div>
       </div>
       <div id="esplora-pane-people" class="esplora-pane" hidden>
+        <p><button type="button" class="primary contacts-open-btn" id="contacts-open-btn">📇 Trova i tuoi contatti già su Mani nel Mondo</button></p>
         <p class="view-guide">👉 Qui trovi le persone iscritte e i cataloghi di mestieri e Paesi. Primo passo: cerca una persona o un mestiere nella casella sotto.</p>
         <p class="muted" data-i18n="people.intro">Cerca tra profili di esempio, mestieri e Paesi. Se il tuo lavoro non c’è, potrai scriverlo in “Altro mestiere”.</p>
         <label class="search"><span data-i18n="people.search">Cerca persone, mestieri o Paesi</span>
@@ -143,14 +191,55 @@
       <div id="esplora-pane-mappa" class="esplora-pane" hidden>
         <div id="esplora-mappa-root"></div>
       </div>
+      <!-- GRUPPI (release 1.5.8): scoperta dei gruppi per
+           mestiere e città, creazione e «I miei gruppi». La
+           bacheca del singolo gruppo sta nella vista Gruppo. -->
+      <div id="esplora-pane-gruppi" class="esplora-pane" hidden>
+        <p class="view-guide">👥 Qui trovi i gruppi di mestiere e di città: entra in quelli che ti interessano, scrivi nella loro bacheca e crea il tuo gruppo.</p>
+        <label class="search"><span class="sr-only">Cerca un gruppo</span>
+          <input id="groups-search" type="search" placeholder="Cerca un gruppo: nome, mestiere o città…">
+        </label>
+        <p><button type="button" class="primary" id="group-create-open">➕ Crea un gruppo</button></p>
+        <form id="group-create-form" class="card" hidden>
+          <h3>Crea il tuo gruppo</h3>
+          <label>Nome del gruppo *
+            <input name="name" maxlength="90" required placeholder="Esempio: Saldatori Italia">
+          </label>
+          <label>Descrizione
+            <textarea name="description" maxlength="500" rows="2" placeholder="Di cosa si parla in questo gruppo?"></textarea>
+          </label>
+          <label>Mestiere
+            <input name="occupation" maxlength="60" placeholder="Esempio: Saldatore (vuoto = tutti i mestieri)">
+          </label>
+          <label>Città o zona
+            <input name="city" maxlength="60" placeholder="Esempio: Siracusa (vuoto = ovunque)">
+          </label>
+          <label>Visibilità
+            <select name="visibility">
+              <option value="pubblico">🌍 Pubblico — tutti lo trovano e possono entrare</option>
+              <option value="privato">🔒 Privato — non compare nelle ricerche e la bacheca la vedono solo i membri</option>
+            </select>
+          </label>
+          <label>Foto di copertina (facoltativa)
+            <input type="file" name="cover" accept="image/*">
+          </label>
+          <p class="error" id="group-create-error" role="alert"></p>
+          <button type="submit" class="primary">Crea il gruppo</button>
+          <button type="button" class="secondary" id="group-create-cancel">Annulla</button>
+        </form>
+        <h3 class="groups-heading">I miei gruppi</h3>
+        <div id="my-groups-list" class="groups-list"></div>
+        <h3 class="groups-heading">Scopri i gruppi</h3>
+        <div id="discover-groups-list" class="groups-list"></div>
+      </div>
     </section>
 
     <section id="view-live" class="view" aria-labelledby="live-title">
       <h2 id="live-title" data-i18n="live.title">Dirette</h2>
-      <p class="view-guide">👉 Qui guardi le dirette degli altri e vai in diretta tu. Primo passo: scrivi un titolo e tocca «Vai in diretta»; se il video non parte, l’app te lo dice qui sotto e perché.</p>
+      <p class="view-guide">👉 Qui guardi le dirette degli altri e vai in diretta tu. Tocca «Vai in diretta» e sei in onda: il titolo è facoltativo. Se il video non parte, l’app te lo dice qui sotto con un messaggio semplice.</p>
       <p class="muted" data-i18n="live.intro">Vai in diretta per i tuoi colleghi: chi ti segue riceve la notifica «collega in diretta». La diretta è vera: video con il provider streaming Agora e i token del generatore Mani nel Mondo, commenti in tempo reale.</p>
       <form id="live-form" class="card form">
-        <label><span data-i18n="live.formTitle">Titolo della diretta</span> <input name="title" maxlength="90" required placeholder="Esempio: Corso rapido di saldatura" data-i18n-ph="live.formTitlePh"></label>
+        <label><span data-i18n="live.formTitle">Titolo della diretta (facoltativo)</span> <input name="title" maxlength="90" placeholder="Esempio: Corso rapido di saldatura" data-i18n-ph="live.formTitlePh"></label>
         <label><span>Visibilità della diretta</span>
           <select name="visibility" id="live-visibility">
             <option value="pubblica">🌍 Pubblica — la vedono tutti gli iscritti</option>
@@ -162,6 +251,15 @@
         </label>
         <div id="sale-live-option" hidden>
           <label class="check"><input type="checkbox" name="saleLive"> 🛍️ Diretta di vendita — Mani nel Mondo Shop: mostro i miei prodotti in vetrina e posso aprire le aste in diretta</label>
+        </div>
+        <!-- Replay delle dirette (1.5.6): il conduttore sceglie se
+             registrare; la registrazione la fa il server (Agora
+             Cloud Recording). Se sul server non è configurata,
+             l'interruttore si spegne e la nota dichiara «Replay
+             non attivo»: la diretta parte comunque. -->
+        <div id="live-record-option">
+          <label class="check"><input type="checkbox" name="recordLive" id="live-record-toggle"> 🎥 Registra questa diretta — a fine diretta il replay resta sul tuo profilo come video</label>
+          <p id="live-record-hint" class="muted" hidden>⚠️ Replay non attivo: la registrazione non è ancora configurata sul server. La diretta parte comunque, senza replay.</p>
         </div>
         <p id="sale-live-hint" class="muted" hidden>🛍️ Vuoi vendere in diretta con Mani nel Mondo Shop? Lo attivi dal tuo profilo, sezione «Mani nel Mondo Shop»: serve la partita IVA, perché vendono solo i commercianti.</p>
         <p id="live-error" class="error" role="alert"></p>
@@ -190,6 +288,26 @@
         <button class="primary" type="submit" data-i18n="login.submit">Accedi</button>
         <button class="secondary" type="button" id="go-register" data-i18n="login.toRegister">Non hai un account? Registrati</button>
       </form>
+      <!-- Accesso con telefono (release 1.7.0): alternativa
+           all'email, stile WhatsApp. Chi ha collegato il numero
+           al proprio account entra nello STESSO account; chi è
+           nuovo crea l'account dalla registrazione con telefono. -->
+      <div class="card phone-auth-card">
+        <h3>📱 Accedi con il telefono</h3>
+        <p class="muted">Inserisci il tuo numero: ti arriva un SMS con un codice di accesso. Niente password da ricordare.</p>
+        <form id="phone-login-form" class="form">
+          <label>Numero di telefono <input name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+39 333 1234567" required></label>
+          <p id="phone-login-error" class="error" role="alert"></p>
+          <button class="primary" type="submit">Invia il codice SMS</button>
+        </form>
+        <form id="phone-login-code-form" class="form" hidden>
+          <label>Codice ricevuto via SMS <input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Esempio: 123456" required></label>
+          <p id="phone-login-code-error" class="error" role="alert"></p>
+          <button class="primary" type="submit">Conferma e accedi</button>
+          <button class="secondary" type="button" id="phone-login-restart">Numero sbagliato? Ricomincia</button>
+        </form>
+        <div id="recaptcha-container"></div>
+      </div>
       <!-- Diagnostica di avvio (1.4.4): resta nascosto se l'app parte
            bene; se un passo di avvio fallisce, qui compare la fase e
            il messaggio tecnico, da leggere a voce per la diagnosi.
@@ -216,6 +334,28 @@
         <button class="primary" type="submit" data-i18n="register.submit">Crea account</button>
         <button class="secondary" type="button" id="go-login" data-i18n="register.toLogin">Hai già un account? Accedi</button>
       </form>
+      <!-- Registrazione con telefono (release 1.7.0): stessi dati
+           della registrazione email, ma l'accesso è il numero di
+           telefono con codice SMS, senza password. -->
+      <div class="card phone-auth-card">
+        <h3>📱 Oppure registrati con il telefono</h3>
+        <p class="muted">Senza email e senza password: compila i tuoi dati, poi conferma il numero con il codice che ti arriva via SMS.</p>
+        <form id="phone-register-form" class="form">
+          <label>Nome e cognome <input name="name" autocomplete="name" maxlength="60" required placeholder="Esempio: Ivan Salemi"></label>
+          <label>Mestiere <input name="occupation" list="occupation-list" maxlength="80" required placeholder="Scegli o scrivi il tuo mestiere"></label>
+          <label>Paese <input name="country" list="country-list" required placeholder="Scegli il tuo Paese"></label>
+          <label>Numero di telefono <input name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+39 333 1234567" required></label>
+          <p id="phone-register-error" class="error" role="alert"></p>
+          <button class="primary" type="submit">Invia il codice SMS</button>
+        </form>
+        <form id="phone-register-code-form" class="form" hidden>
+          <label>Codice ricevuto via SMS <input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Esempio: 123456" required></label>
+          <p id="phone-register-code-error" class="error" role="alert"></p>
+          <button class="primary" type="submit">Conferma e crea l'account</button>
+          <button class="secondary" type="button" id="phone-register-restart">Numero sbagliato? Ricomincia</button>
+        </form>
+        <div id="recaptcha-container-register"></div>
+      </div>
     </section>
 
     <section id="view-create" class="view" aria-labelledby="create-title">
@@ -223,15 +363,27 @@
       <p class="view-guide">👉 Qui pubblichi una storia di 24 ore o un momento del tuo lavoro. Primo passo: compila il modulo del momento e tocca il pulsante di pubblicazione in fondo; il momento compare nel feed.</p>
       <form id="story-form" class="card form">
         <h3 data-i18n="create.storyTitle">Crea una storia</h3>
-        <p class="muted" data-i18n="create.storyIntro">Foto o video breve (massimo 120 secondi): resta visibile 24 ore, poi sparisce. Per ora resta su questo dispositivo.</p>
+        <p class="muted" data-i18n="create.storyIntro">Foto o video breve (massimo 120 secondi): la vedono tutti gli iscritti per 24 ore, poi sparisce.</p>
         <label><span data-i18n="create.file">Foto o video breve</span> <input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/*"></label>
         <img id="story-preview-img" alt="Anteprima foto della storia" hidden>
         <video id="story-preview-video" controls playsinline hidden></video>
+        <label><span>Musica della storia</span>
+          <select id="story-music-select" name="musicTrackId">
+            <option value="">Nessuna musica</option>
+          </select>
+        </label>
+        <audio id="story-music-preview" loop preload="none"></audio>
+        <p id="story-music-selected-credit" class="muted"></p>
         <label><span data-i18n="create.caption">Testo della storia</span> <input name="caption" maxlength="200" placeholder="Esempio: Si comincia il turno!" data-i18n-ph="create.captionPh"></label>
+        <div class="form-tools-row">
+          <button class="secondary" type="button" data-story-emoji>😊 Emoji</button>
+          <button class="secondary" type="button" data-story-gif>🎞️ Cerca una GIF</button>
+        </div>
+        <p class="muted" data-story-gif-note hidden>GIF scelta: <strong data-story-gif-title></strong> <button class="secondary" type="button" data-story-gif-remove>Togli la GIF</button></p>
         <p id="story-error" class="error" role="alert"></p>
         <button class="primary" type="submit" data-i18n="create.publishStory">Pubblica storia (24 ore)</button>
       </form>
-      <p class="muted">In questa base il momento viene salvato localmente. Il video scelto viene solo mostrato in anteprima e non viene caricato online.</p>
+      <p class="muted">Il momento viene pubblicato nel feed: lo vedono tutti gli iscritti. Foto e video scelti vengono caricati online insieme al momento.</p>
       <form id="moment-form" class="card form">
         <label><span data-i18n="create.name">Il tuo nome o soprannome</span> <input name="name" autocomplete="nickname" maxlength="60" placeholder="Esempio: Ivan" data-i18n-ph="create.namePh"></label>
         <label><span data-i18n="form.occupation">Mestiere</span>
@@ -264,6 +416,11 @@
         </label>
         <label><span data-i18n="create.momentTitle">Titolo</span> <input name="title" maxlength="90" required placeholder="Esempio: Ultimo pallet sistemato" data-i18n-ph="create.momentTitlePh"></label>
         <label><span data-i18n="create.story">Racconto breve</span> <textarea name="story" maxlength="500" rows="4" placeholder="Cosa è successo oggi al lavoro?" data-i18n-ph="create.storyPh"></textarea></label>
+        <div class="form-tools-row">
+          <button class="secondary" type="button" data-moment-emoji>😊 Emoji nel testo</button>
+          <button class="secondary" type="button" data-moment-gif>🎞️ Allega una GIF</button>
+        </div>
+        <p class="muted" data-moment-gif-note hidden>GIF allegata: <strong data-moment-gif-title></strong> <button class="secondary" type="button" data-moment-gif-remove>Togli la GIF</button></p>
         <label><span>📷 Foto del momento</span>
           <input id="moment-photo-input" type="file" accept="image/*">
         </label>
@@ -299,21 +456,39 @@
          ordini, Video AI e impostazioni. -->
     <section id="view-novita" class="view" aria-labelledby="novita-title">
       <h2 id="novita-title" data-i18n="novita.title">Menù — Tutte le funzioni</h2>
-      <p class="view-guide">👉 Questo è il menù completo di Mani nel Mondo: i servizi dei mestieri, la mappa del mondo, i giochi con le sfide e lo Shop. Primo passo: tocca una funzione per aprirla.</p>
-      <p class="muted" data-i18n="novita.intro">Mani nel Mondo non è solo video e dirette: qui ci sono i servizi dei mestieri. Tocca una funzione per aprirla; i contenuti che pubblichi sono sincronizzati nel cloud per tutti gli iscritti.</p>
-      <div class="menu-shortcuts">
-        <button type="button" data-menu-go="games"><span class="menu-shortcut-icon" style="background:#7c3aed">🎮</span>Giochi e sfide</button>
-        <button type="button" data-menu-go="shop"><span class="menu-shortcut-icon" style="background:#123c69">🛍️</span>Mani nel Mondo Shop</button>
-        <button type="button" data-menu-go="orders"><span class="menu-shortcut-icon" style="background:#475569">📦</span>I miei ordini</button>
-        <button type="button" data-menu-go="ai"><span class="menu-shortcut-icon" style="background:#0e7490">🎬</span>Video AI</button>
-        <button type="button" data-menu-go="settings"><span class="menu-shortcut-icon" style="background:#475569">⚙️</span>Impostazioni e aiuto</button>
-        <button type="button" data-menu-go="crediti"><span class="menu-shortcut-icon" style="background:#db2777">🎵</span>Crediti musicali</button>
+      <!-- Scheda persona in cima al Menù e funzioni principali in
+           piastrelle a due colonne (bozza approvata, release
+           1.4.9): prima erano una fila orizzontale di scorciatoie,
+           che nel prototipo non c'è. I ganci data-menu-go restano
+           gli stessi. -->
+      <div class="card menu-person">
+        <span class="avatar-chip menu-person-avatar" id="menu-person-avatar" aria-hidden="true">?</span>
+        <div class="menu-person-text">
+          <strong id="menu-person-name">Il tuo profilo</strong>
+          <span class="muted">Vedi il tuo profilo</span>
+        </div>
+        <button class="primary menu-person-open" type="button" data-goto-profile aria-label="Apri il tuo profilo">›</button>
+      </div>
+      <h3 class="novita-group menu-tiles-title">Funzioni principali</h3>
+      <div class="menu-tiles">
+        <button type="button" class="menu-tile" data-menu-go="games"><span class="menu-tile-icon" style="background:#7c3aed">🎮</span><span class="menu-tile-text"><span class="menu-tile-label">Giochi e sfide</span><span class="menu-tile-desc">Sfide di mestiere e premi</span></span></button>
+        <button type="button" class="menu-tile" data-menu-go="gruppi"><span class="menu-tile-icon" style="background:#175cd3">👥</span><span class="menu-tile-text"><span class="menu-tile-label">Gruppi</span><span class="menu-tile-desc">I tuoi gruppi di mestiere</span></span></button>
+        <button type="button" class="menu-tile" data-menu-go="shop"><span class="menu-tile-icon" style="background:#123c69">🛍️</span><span class="menu-tile-text"><span class="menu-tile-label">Mani nel Mondo Shop</span><span class="menu-tile-desc">Compra e vendi tra iscritti</span></span></button>
+        <button type="button" class="menu-tile" data-menu-go="orders"><span class="menu-tile-icon" style="background:#475569">📦</span><span class="menu-tile-text"><span class="menu-tile-label">I miei ordini</span><span class="menu-tile-desc">Acquisti e vendite tue</span></span></button>
+        <button type="button" class="menu-tile" data-menu-go="ai"><span class="menu-tile-icon" style="background:#0e7490">🎬</span><span class="menu-tile-text"><span class="menu-tile-label">Video AI</span><span class="menu-tile-desc">Crea video con l'AI</span></span></button>
+        <button type="button" class="menu-tile" data-menu-go="settings"><span class="menu-tile-icon" style="background:#475569">⚙️</span><span class="menu-tile-text"><span class="menu-tile-label">Impostazioni e aiuto</span><span class="menu-tile-desc">App, aiuto e regole</span></span></button>
+        <button type="button" class="menu-tile" data-menu-go="crediti"><span class="menu-tile-icon" style="background:#db2777">🎵</span><span class="menu-tile-text"><span class="menu-tile-label">Crediti musicali</span><span class="menu-tile-desc">Brani del catalogo e licenze</span></span></button>
       </div>
       <div id="novita-root"><p class="muted" data-i18n="novita.loading">Caricamento delle Novità…</p></div>
       <!-- Versione visibile (release 1.4.5): Ivan la legge a voce per
            dire quale versione ha sul telefono. Aggiornarla a ogni
-           release: il test release-145 la confronta con package.json. -->
-      <p class="muted app-version">Versione 1.4.5</p>
+           release: il test della release corrente la confronta con
+           package.json. Dalla 1.4.6 sotto c'è anche la riga di
+           diagnostica (stato del backend e versione della
+           schermata): si compila da sola a ogni avvio, così la
+           prova su telefono vero si legge a colpo d'occhio. -->
+      <p class="muted app-version">Versione 1.7.0</p>
+      <p class="muted" id="backend-diagnostics">Stato: controllo in corso…</p>
     </section>
 
     <!-- CREDITI MUSICALI (release 1.4.5): tutte le attribuzioni e le
@@ -328,17 +503,41 @@
     </section>
 
     <section id="view-messages" class="view" aria-labelledby="messages-title">
-      <h2 id="messages-title">Messaggi</h2>
-      <p class="view-guide">👉 Qui parli in privato con le persone: scegli una persona e scrivi.</p>
-      <p class="muted">Le videochiamate suonano solo se l'altra persona ha l'app aperta in quel momento.</p>
+      <!-- Testata come nella bozza approvata (1.5.1): titolo e
+           pulsante «nuovo messaggio»; la lista parte subito, senza
+           box-guida e senza il paragrafo sulle push (non sono nel
+           prototipo). Il pulsante porta a Esplora → Persone, dove
+           si sceglie la persona e si tocca «Scrivi». -->
+      <div class="view-head-row">
+        <h2 id="messages-title">Messaggi</h2>
+        <button class="icon-btn" type="button" id="messages-new-btn" aria-label="Nuovo messaggio">✏️</button>
+      </div>
       <div id="messages-root"><p class="muted">Caricamento delle conversazioni…</p></div>
+    </section>
+
+    <!-- CONTATTI (release 1.7.0): «contatti già su Mani nel
+         Mondo», stile WhatsApp. La rubrica resta sul telefono:
+         i numeri vengono cifrati (hash SHA-256) sul dispositivo
+         e solo gli hash vengono confrontati col server. -->
+    <section id="view-contatti" class="view" aria-labelledby="contatti-title">
+      <h2 id="contatti-title">I tuoi contatti</h2>
+      <div id="contatti-root"><p class="muted">Caricamento…</p></div>
+    </section>
+
+    <!-- MAPPA A SCHERMO INTERO (1.7.0): la mappa piccola in
+         Esplora non si allargava (prova reale 1.6.1). Schermata
+         dedicata: mappa grande con zoom (+/−/tutto il mondo),
+         trascinamento e pizzico; i segnaposto si toccano come
+         nella mappa piccola e sotto compare chi c'è in zona. -->
+    <section id="view-mappa" class="view" aria-labelledby="mappa-full-title">
+      <h2 id="mappa-full-title">Mappa dei lavoratori</h2>
+      <div id="mappa-full-root"><p class="muted">Caricamento…</p></div>
     </section>
 
     <!-- NOTIFICHE: si aprono dalla campanella nella barra alta. -->
     <section id="view-notifiche" class="view" aria-labelledby="notifiche-title">
       <h2 id="notifiche-title">Notifiche</h2>
       <div class="card" id="notifications-card">
-        <h3><span data-i18n="profile.notifications">Notifiche</span> <span id="notification-badge" class="badge" hidden></span></h3>
         <div id="notifications-list"></div>
       </div>
     </section>
@@ -349,36 +548,53 @@
          Menù completo si apre da «☰ Tutte le funzioni». -->
     <section id="view-profile" class="view" aria-labelledby="profile-title">
       <h2 id="profile-title" class="sr-only" data-i18n="profile.title">Io e sicurezza</h2>
-      <div class="profile-cover">
-        <div id="vetrina-strip" class="vetrina" aria-label="Vetrina dei video ufficiali"></div>
-      </div>
+      <!-- Copertina (bozza approvata): banda gradiente blu con il
+           globo, 150px — la Vetrina-globo scelta da Ivan come
+           copertina. Fino alla 1.5.0 la copertina era la striscia
+           video verticale altissima: la scheda personale finiva
+           sopra le anteprime. La striscia dei video ufficiali
+           resta nel Profilo, sotto la scheda personale. -->
+      <div class="profile-cover" aria-hidden="true"><span class="profile-cover-globe">🌍</span></div>
       <div class="card profile-head-card">
         <!-- Foto profilo (release 1.4.5): l'avatar è un pulsante —
              al tocco si sceglie la foto dalla galleria o dalla
              fotocamera (capture NON forzato: sceglie l'utente) e
              parte il caricamento sullo spazio esterno; l'URL finisce
              sul documento profilo, visibile a tutti gli iscritti. -->
-        <button type="button" class="profile-avatar-btn" id="profile-avatar-btn" aria-label="Cambia foto profilo">
-          <span class="profile-avatar" id="profile-avatar" aria-hidden="true">?</span>
-        </button>
+        <div class="profile-photo-wrap">
+          <button type="button" class="profile-avatar-btn" id="profile-avatar-btn" aria-label="Apri la tua foto profilo a schermo intero">
+            <span class="profile-avatar" id="profile-avatar" aria-hidden="true">?</span>
+          </button>
+          <button class="secondary" type="button" id="profile-photo-change-btn" aria-label="Cambia foto profilo" title="Cambia foto"><span aria-hidden="true">📷</span><span class="sr-only">Cambia foto</span></button>
+        </div>
         <input type="file" id="profile-photo-input" accept="image/*" hidden>
-        <p class="muted profile-photo-hint">Tocca la foto per cambiarla</p>
         <p id="profile-photo-status" class="muted" role="status"></p>
         <h3 id="profile-display-name">Il tuo profilo</h3>
         <p class="muted" id="profile-display-sub"></p>
         <p id="profile-display-bio"></p>
         <div class="profile-stats">
           <div><strong id="profile-posts-count">0</strong><span>Post</span></div>
-          <div><strong id="profile-coins-count">…</strong><span>Monete</span></div>
+          <div><strong id="profile-following-count">0</strong><span>Seguiti</span></div>
+          <div><strong id="profile-followers-count">0</strong><span>Seguaci</span></div>
         </div>
         <div class="actions profile-actions">
           <button class="primary" type="button" id="profile-edit-btn">Modifica profilo</button>
           <button class="secondary" type="button" id="profile-cv-btn">📄 CV del Lavoratore</button>
         </div>
+        <!-- Riga monete come nella bozza approvata (1.4.9): le
+             monete NON sono una quarta statistica, sono una riga a
+             sé sotto i pulsanti; il dettaglio regali e guadagni
+             resta nella scheda «Regali ricevuti» più sotto. -->
+        <button class="profile-muro-row" type="button" id="profile-muro-row">🏅 <span><strong>Muro degli Anni:</strong> la tua esperienza di mestiere, anno dopo anno</span></button>
+        <div class="profile-duo">
+          <button class="profile-coins-row" type="button" id="profile-coins-row"><span>🪙 <strong id="profile-coins-count">…</strong> monete ·</span><span>Compra monete</span></button>
+          <button class="profile-gifts-row" type="button" id="profile-gifts-row">🎁 Regali ricevuti</button>
+        </div>
         <div class="actions profile-actions">
           <button class="secondary profile-menu-wide" type="button" id="profile-menu-btn">☰ Tutte le funzioni</button>
         </div>
       </div>
+      <div id="vetrina-strip" class="vetrina" aria-label="Vetrina dei video ufficiali"></div>
       <h3 class="strip-title">I tuoi contenuti</h3>
       <div id="profile-grid" class="esplora-grid"></div>
 
@@ -404,10 +620,23 @@
         <p class="muted">Al primo avvio l’app segue l’impostazione del telefono (chiara o scura). Qui puoi scegliere tu: la scelta resta salvata e vale a ogni apertura.</p>
       </div>
 
+      <!-- DUETTI (release 1.5.9): impostazione predefinita del
+           profilo. Il singolo video si può vietare o consentire
+           dai suoi comandi nel feed («Duetto» nella scheda). -->
+      <div class="card" id="duets-card">
+        <h3>🎤 Duetti</h3>
+        <label class="theme-toggle-row">
+          <span>Consenti i duetti sui miei video</span>
+          <input type="checkbox" id="duets-default-toggle" aria-label="Consenti o vieta i duetti sui tuoi video come impostazione predefinita">
+        </label>
+        <p class="muted">Vale come impostazione predefinita per i video che pubblichi: gli altri iscritti possono registrare un duetto a fianco dei tuoi video. Su ogni singolo video puoi cambiare la scelta dalla sua scheda nel feed.</p>
+      </div>
+
       <div class="card" id="profile-gifts-card">
         <h3>🎁 Regali ricevuti</h3>
         <p><strong>Portafoglio monete:</strong> <span id="profile-coin-balance">…</span></p>
         <div id="profile-gifts"><p class="muted">Registro dei regali in caricamento…</p></div>
+        <div id="profile-earnings"><p class="muted">Guadagni in caricamento…</p></div>
       </div>
 
       <div class="card" id="shop-card">
@@ -442,7 +671,55 @@
         <a href="termini.html" data-i18n="profile.terms">Termini e regole community, bozza</a>
       </nav>
     </section>
+
+    <!-- PROFILO DI UN'ALTRA PERSONA (release 1.4.8, difetto 4
+         della prova reale 1.4.7: «i profili non si aprono a
+         vicenda»). Prima questa vista NON esisteva: le schede
+         persona avevano solo «Scrivi» e «Videochiama». Ora nome e
+         avatar aprono qui: copertina, presenza, storie attive e
+         post della persona, come la pagina profilo del prototipo
+         approvato. Il contenuto lo disegna renderPersonProfile. -->
+    <section id="view-person" class="view" aria-labelledby="person-title">
+      <h2 id="person-title" class="sr-only">Profilo</h2>
+      <div id="person-root"><p class="muted">Caricamento del profilo…</p></div>
+    </section>
+
+    <!-- GRUPPO (release 1.5.8): testata del gruppo, membri con
+         ruoli e bacheca con post, Mi piace e commenti. La
+         riempie renderGroupDetail in app.js. -->
+    <section id="view-gruppo" class="view" aria-labelledby="gruppo-title">
+      <h2 id="gruppo-title" class="sr-only">Gruppo</h2>
+      <div id="group-root"><p class="muted">Caricamento del gruppo…</p></div>
+    </section>
+
+    <!-- STUDIO DUETTO (release 1.5.9): a sinistra il video
+         originale che scorre, a destra l'anteprima della
+         fotocamera; si registra la propria parte guardandolo.
+         Il duetto pubblicato mostra i due video affiancati e
+         sincronizzati (due file separati, nessun file unito). -->
+    <section id="view-duetto" class="view" aria-labelledby="duetto-title">
+      <h2 id="duetto-title">🎤 Registra un duetto</h2>
+      <div id="duet-root"><p class="muted">Caricamento dello studio…</p></div>
+    </section>
   </main>
+
+  <!-- VISUALIZZATORE FOTO a schermo intero (release 1.4.8,
+       difetto 6 della prova reale 1.4.7: «le foto non si aprono
+       e non si scorrono, tipo Facebook»). Overlay unico: lo
+       riempie openPhotoViewer con l'elenco foto del contesto
+       (feed, profilo, profilo di una persona) e si scorre con
+       frecce, tastiera o dito. -->
+  <div id="photo-viewer" class="photo-viewer" hidden>
+    <button class="story-close" type="button" id="photo-close" aria-label="Chiudi foto">✕</button>
+    <button class="story-nav prev" type="button" id="photo-prev" aria-label="Foto precedente">‹</button>
+    <img id="photo-img" alt="Foto a schermo intero">
+    <button class="story-nav next" type="button" id="photo-next" aria-label="Foto successiva">›</button>
+    <div class="photo-meta">
+      <strong id="photo-owner"></strong>
+      <span id="photo-caption"></span>
+      <span id="photo-counter" class="photo-counter"></span>
+    </div>
+  </div>
 
   <!-- Barra bassa da social vero: Home, Video, «+» centrale che
        apre il foglio Crea, Esplora, Messaggi (con badge), Profilo.
@@ -506,9 +783,12 @@
       </div>
       <div id="call-local" class="call-local"></div>
       <p id="call-note" role="alert"></p>
+      <div id="call-filters" class="live-filters call-filters" role="group" aria-label="Filtri video della chiamata" hidden></div>
       <div class="call-actions-bar">
         <button class="secondary" type="button" id="call-mute">🔇 Spegni il microfono</button>
         <button class="secondary" type="button" id="call-camera">📷 Spegni la camera</button>
+        <button class="secondary" type="button" id="call-switch-camera">🔄 Gira fotocamera</button>
+        <button class="secondary" type="button" id="call-effects" aria-label="Filtri e maschere">✨ Effetti</button>
         <button class="secondary" type="button" id="call-add" hidden>➕ Aggiungi persone</button>
         <button class="primary" type="button" id="call-end">📞 Chiudi la chiamata</button>
       </div>
@@ -547,6 +827,31 @@
     </form>
   </dialog>
 
+  <!-- Selettore emoji completo + GIF con ricerca (1.5.5): un solo
+       pannello per chat, commenti, storie, post, dirette e
+       reazioni. Lo riempie e lo governa src/app.js. -->
+  <div id="emoji-picker" class="emoji-picker" hidden>
+    <div class="emoji-picker-sheet">
+      <div class="emoji-picker-head">
+        <div class="emoji-picker-tabs" role="tablist">
+          <button type="button" class="emoji-tab active" data-picker-tab="emoji">😊 Emoji</button>
+          <button type="button" class="emoji-tab" data-picker-tab="gif">🎞️ GIF</button>
+        </div>
+        <button type="button" class="emoji-picker-close" data-picker-close aria-label="Chiudi il selettore">✕</button>
+      </div>
+      <div class="emoji-picker-pane" data-picker-pane="emoji">
+        <input type="search" class="emoji-search" data-picker-search placeholder="Cerca un'emoji… (es. cuore, cane, pizza)" aria-label="Cerca un'emoji per nome">
+        <div class="emoji-cats" data-picker-cats></div>
+        <div class="emoji-grid" data-picker-grid></div>
+      </div>
+      <div class="emoji-picker-pane" data-picker-pane="gif" hidden>
+        <input type="search" class="emoji-search" data-gif-search placeholder="Cerca una GIF…" aria-label="Cerca una GIF">
+        <p class="muted emoji-gif-note" data-gif-note hidden>GIF in arrivo: la ricerca GIF si accende appena il servizio viene attivato.</p>
+        <div class="gif-grid" data-gif-grid></div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" role="status" aria-live="polite"></div>
   <!-- SDK Firebase ufficiale (build compat 10.12.5) INCLUSO nell'app:
        si carica dai file locali in vendor/ PRIMA del bundle, così
@@ -555,6 +860,7 @@
   <script src="vendor/firebase-app-compat.js"></script>
   <script src="vendor/firebase-auth-compat.js"></script>
   <script src="vendor/firebase-firestore-compat.js"></script>
+  <script src="vendor/pico.js"></script>
   <script defer src="app.bundle.js"></script>
 </body>
 </html>

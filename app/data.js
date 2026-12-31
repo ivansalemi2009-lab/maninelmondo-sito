@@ -1827,6 +1827,41 @@ export function toggleWorldMapSelection(selectedKey, tappedKey) {
   return selectedKey === tappedKey ? null : tappedKey;
 }
 
+// — Mappa a schermo intero (1.7.0) —
+// La mappa piccola in Esplora non si allargava (prova reale
+// 1.6.1): ora ha una schermata dedicata con zoom e spostamento.
+// Queste tre funzioni pure calcolano il riquadro visibile
+// (viewBox) tenendolo sempre dentro il mondo 1000×500: larghezza
+// tra 120 (zoom massimo) e 1000 (mondo intero).
+export const WORLD_MAP_W = 1000;
+export const WORLD_MAP_H = 500;
+export const MAP_MIN_VIEW_W = 120;
+
+export function clampMapView(view) {
+  const w = Math.min(WORLD_MAP_W, Math.max(MAP_MIN_VIEW_W, Number(view?.w) || WORLD_MAP_W));
+  const h = w / 2;
+  const x = Math.min(WORLD_MAP_W - w, Math.max(0, Number(view?.x) || 0));
+  const y = Math.min(WORLD_MAP_H - h, Math.max(0, Number(view?.y) || 0));
+  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10 };
+}
+
+// Zoom attorno a un centro (in coordinate mondo): factor < 1
+// avvicina, > 1 allontana.
+export function zoomMapView(view, factor, center) {
+  const current = clampMapView(view);
+  const cx = Number.isFinite(center?.x) ? center.x : current.x + current.w / 2;
+  const cy = Number.isFinite(center?.y) ? center.y : current.y + current.h / 2;
+  const nextW = current.w * (Number(factor) > 0 ? Number(factor) : 1);
+  const ratio = nextW / current.w;
+  return clampMapView({ x: cx - (cx - current.x) * ratio, y: cy - (cy - current.y) * ratio, w: nextW });
+}
+
+// Spostamento del riquadro di dx/dy unità mondo.
+export function panMapView(view, dx, dy) {
+  const current = clampMapView(view);
+  return clampMapView({ x: current.x + (Number(dx) || 0), y: current.y + (Number(dy) || 0), w: current.w });
+}
+
 // Profili della zona di un segnaposto: [] se la chiave non è tra i
 // segnaposto correnti (per esempio la ricerca l'ha filtrata via: in
 // quel caso il dettaglio va chiuso).

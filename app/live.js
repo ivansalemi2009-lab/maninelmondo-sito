@@ -17,8 +17,31 @@
 
 import { AGORA_CONFIG, agoraTokenMode, isAgoraConfigured } from './agora-config.js';
 import { dedupeById } from './core.js';
+import { createFaceDetector, createFaceOverlayPainter, createFaceTracker, faceEffectById, isFaceTrackingSupported } from './effetti-viso.js';
 
 export const LIVE_STATES = ['programmata', 'in-diretta', 'conclusa'];
+
+// Qualità video HD (1.5.3, richiesta di Ivan: «stile
+// WhatsApp»): UNA sola configurazione per TUTTE le tracce
+// fotocamera, chiamate e dirette: 1280×720 a 30 fps, bitrate
+// massimo 2500 kbps. Prima di questa release le tracce
+// nascevano senza encoderConfig, col profilo base di Agora.
+// La costante si passa come encoderConfig a ogni
+// createCameraVideoTrack; se un dispositivo debole la rifiuta,
+// la creazione si ripete senza (createCameraTrackWithFallback):
+// la chiamata parte comunque, in qualità base.
+export const VIDEO_HD = { width: 1280, height: 720, frameRate: 30, bitrateMax: 2500 };
+
+// Creazione di una traccia fotocamera con ripiego HD (1.5.3):
+// prima con l'encoderConfig HD INSIEME alle altre opzioni
+// (facingMode o cameraId: il giro fotocamera non si rompe), se
+// l'SDK rifiuta si ripete senza encoderConfig tenendo le altre
+// opzioni. Se anche così fallisce, l'errore sale a chi chiama,
+// che dichiara il fallimento come ha sempre fatto.
+async function createCameraTrackWithFallback(sdk, extra = {}) {
+  try { return await sdk.createCameraVideoTrack({ ...extra, encoderConfig: VIDEO_HD }); }
+  catch { return sdk.createCameraVideoTrack({ ...extra }); }
+}
 
 // Visibilità della diretta (release 1.4.2, decisione di Ivan:
 // dirette anche PRIVATE). «pubblica» = la vedono tutti gli iscritti;
@@ -32,10 +55,21 @@ export function sanitizeLiveIdList(value) {
   return [...new Set(value.map(v => String(v || '').trim()).filter(Boolean))].slice(0, 200);
 }
 
+// Titolo della diretta (1.7.0, ordine di Ivan dalla prova reale
+// 1.6.1): NON è più obbligatorio — si parte in diretta anche
+// senza titolo. Se manca, il titolo diventa «Diretta di <nome>»
+// così elenchi e notifiche restano leggibili senza bloccare mai
+// l'avvio.
+export function liveTitleOrDefault(input) {
+  const title = String(input?.title ?? '').trim();
+  if (title) return title.slice(0, 90);
+  const host = String(input?.hostName ?? '').trim();
+  return host ? `Diretta di ${host}` : 'Diretta';
+}
+
 export function validateLive(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
-  if (!String(data.title ?? '').trim()) errors.push('Dai un titolo alla diretta.');
   if (String(data.title ?? '').length > 90) errors.push('Titolo troppo lungo: massimo 90 caratteri.');
   if (!String(data.hostName ?? '').trim()) errors.push('Indica chi tiene la diretta.');
   if (data.state !== undefined && !LIVE_STATES.includes(data.state)) errors.push('Stato diretta non valido.');
@@ -43,12 +77,35 @@ export function validateLive(input) {
   if (data.showcaseProductId !== undefined && (typeof data.showcaseProductId !== 'string' || data.showcaseProductId.length > 200)) errors.push('Prodotto in vetrina non valido.');
   if (data.visibility !== undefined && !LIVE_VISIBILITIES.includes(data.visibility)) errors.push('Visibilità della diretta non valida: pubblica o privata.');
   if (data.invitedIds !== undefined && (!Array.isArray(data.invitedIds) || data.invitedIds.some(v => typeof v !== 'string' || !v.trim() || v.length > 200))) errors.push('Elenco degli invitati alla diretta privata non valido.');
+  // Replay delle dirette (1.5.6): la scelta di registrare è un
+  // booleano; gli stati di registrazione li scrive solo il
+  // servizio replay (src/replay.js), mai il modulo di avvio.
+  if (data.recordLive !== undefined && typeof data.recordLive !== 'boolean') errors.push('Scelta di registrazione della diretta non valida.');
   return errors;
 }
 
 // Chi può vedere (e quindi raggiungere) questa diretta: le pubbliche
 // sono di tutti gli iscritti; le private solo del conduttore e degli
 // invitati. Funzione pura, usata da elenchi e schermate.
+// Guardia di stantio delle dirette (1.5.1): una diretta rimasta
+// «in-diretta» senza più aggiornamenti (es. diretta di test mai
+// chiusa, app chiusa di colpo) restava nella striscia di TUTTI
+// per sempre, perché listLivesFor filtrava solo per stato. Il
+// campo affidabile è updatedAt (l'adapter lo timbra a ogni
+// scrittura: avvio, ospiti, filtro, match, chiusura), con
+// ripiego su startedAt e createdAt. Tetto: 6 ore dall'ultimo
+// aggiornamento. Limite dichiarato: non esiste un battito sul
+// documento durante la diretta, quindi anche una diretta vera
+// ma «silenziosa» sparisce dopo 6 ore dall'avvio.
+export const STALE_LIVE_MS = 6 * 60 * 60 * 1000;
+
+export function isLiveStale(live, nowMs = Date.now()) {
+  if (!live || live.state !== 'in-diretta') return false;
+  const ts = Date.parse(live.updatedAt || live.startedAt || live.createdAt || '');
+  if (!Number.isFinite(ts)) return true;
+  return nowMs - ts > STALE_LIVE_MS;
+}
+
 export function liveVisibleTo(live, userId) {
   if (!live) return false;
   if (live.visibility !== 'privata') return true;
@@ -68,7 +125,11 @@ export function liveVisibleTo(live, userId) {
 // Agora col ruolo broadcaster (vedi joinAsGuest del provider); quando
 // esce, esce solo lui: la diretta del conduttore continua.
 // ---------------------------------------------------------------------
-export const LIVE_GUEST_STATUSES = ['invitato', 'accettato', 'rifiutato', 'in-onda', 'uscito', 'rimosso'];
+// 'richiesta' aggiunta nella 1.4.8: lo SPETTATORE chiede di
+// entrare in diretta (stile TikTok); fino alla 1.4.7 esisteva
+// solo l'invito del conduttore, lo spettatore non aveva nessun
+// modo di proporsi.
+export const LIVE_GUEST_STATUSES = ['invitato', 'accettato', 'rifiutato', 'in-onda', 'uscito', 'rimosso', 'richiesta'];
 
 export function liveGuestInvite(live, userId) {
   const invites = Array.isArray(live?.guestInvites) ? live.guestInvites : [];
@@ -94,6 +155,17 @@ export function liveReactionKind(kindId) {
   return LIVE_REACTION_KINDS.find(k => k.id === kindId) || null;
 }
 
+// Simbolo dell'animazione volante per un tipo di reazione
+// (release 1.4.6): OGNI reazione fa volare il SUO simbolo —
+// applauso 👏, stella ⭐, fuoco 🔥, cuore ❤️. Fino alla 1.4.5
+// l'animazione era costruita solo coi cuori e anche toccando
+// «Applauso» volavano cuori (prova reale di Ivan in diretta).
+// Tipo sconosciuto: si ripiega sul cuore, il simbolo storico.
+export function liveReactionIcon(kindId) {
+  const kind = liveReactionKind(kindId);
+  return kind ? kind.icon : '❤️';
+}
+
 export function liveReactionCounts(reactions) {
   const counts = { totale: 0 };
   for (const kind of LIVE_REACTION_KINDS) counts[kind.id] = 0;
@@ -104,6 +176,86 @@ export function liveReactionCounts(reactions) {
     counts.totale += 1;
   }
   return counts;
+}
+
+// ---------------------------------------------------------------------
+// MATCH IN DIRETTA (release 1.4.8, richiesta di Ivan del 2026-12-30:
+// «su TikTok la gente ci guadagna anche con i match con i regali»).
+// Due conduttori in diretta INSIEME (il secondo è un ospite in onda,
+// meccanismo ospiti della 1.4.2/1.4.8) si sfidano per
+// MATCH_DURATION_SECONDS secondi: il pubblico sostiene una parte
+// con i REGALI (punti = monete del regalo, stessi regali e stesso
+// registro «gifts» delle dirette normali) e con i LIKE del match
+// (eventi condivisi «like-match» nella collezione messages, 1 punto
+// l'uno). Il match vive sul documento della diretta (campo match,
+// lo scrive il conduttore proprietario: le regole Firestore lo
+// permettono già, nessuna modifica); punteggi e vincitore si
+// CALCOLANO dagli eventi condivisi, uguali su ogni dispositivo —
+// in cloud sono Firestore veri, non stato locale.
+// ---------------------------------------------------------------------
+export const MATCH_DURATION_SECONDS = 300;
+export const MATCH_LIKE_POINTS = 1;
+export const MATCH_STATES = ['in-corso', 'finito'];
+
+export function sanitizeMatch(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const hostId = String(raw.hostId || '');
+  const rivalId = String(raw.rivalId || '');
+  if (!hostId || !rivalId || hostId === rivalId) return null;
+  const startedAt = String(raw.startedAt || '');
+  const endsAt = String(raw.endsAt || '');
+  if (!startedAt || !endsAt) return null;
+  return {
+    hostId,
+    hostName: String(raw.hostName || ''),
+    rivalId,
+    rivalName: String(raw.rivalName || ''),
+    startedAt,
+    endsAt,
+    state: MATCH_STATES.includes(raw.state) ? raw.state : 'in-corso',
+    winnerId: raw.winnerId ? String(raw.winnerId) : null,
+    finalScores: (raw.finalScores && typeof raw.finalScores === 'object') ? raw.finalScores : null,
+    finishedAt: raw.finishedAt ? String(raw.finishedAt) : null
+  };
+}
+
+// Punteggio del match dagli eventi condivisi: regali (collezione
+// gifts, campo coins) e like del match (messages kind «like-match»,
+// campo targetId) DENTRO la finestra [startedAt, endsAt] e solo
+// verso una delle due parti. Funzione pura: la usano il servizio
+// locale, quello cloud e i test, con gli stessi numeri.
+export function matchScoreFromEvents(match, gifts, likeEvents) {
+  const empty = () => ({ giftCoins: 0, likes: 0, points: 0 });
+  const scores = { host: empty(), rival: empty() };
+  const m = sanitizeMatch(match);
+  if (!m) return scores;
+  const from = Date.parse(m.startedAt);
+  const to = Date.parse(m.endsAt);
+  const inWindow = ts => {
+    const t = Date.parse(ts || '');
+    return Number.isFinite(t) && t >= from && t <= to;
+  };
+  for (const gift of Array.isArray(gifts) ? gifts : []) {
+    if (!inWindow(gift?.createdAt)) continue;
+    const coins = Number(gift?.coins) || 0;
+    if (String(gift?.toId || '') === m.hostId) { scores.host.giftCoins += coins; scores.host.points += coins; }
+    else if (String(gift?.toId || '') === m.rivalId) { scores.rival.giftCoins += coins; scores.rival.points += coins; }
+  }
+  for (const event of Array.isArray(likeEvents) ? likeEvents : []) {
+    if (!inWindow(event?.createdAt)) continue;
+    if (String(event?.targetId || '') === m.hostId) { scores.host.likes += 1; scores.host.points += MATCH_LIKE_POINTS; }
+    else if (String(event?.targetId || '') === m.rivalId) { scores.rival.likes += 1; scores.rival.points += MATCH_LIKE_POINTS; }
+  }
+  return scores;
+}
+
+// Vincitore dagli scores: id della parte con più punti, «pari» a
+// parità, null se il match non è valido.
+export function matchWinnerId(match, scores) {
+  const m = sanitizeMatch(match);
+  if (!m || !scores) return null;
+  if (scores.host.points === scores.rival.points) return 'pari';
+  return scores.host.points > scores.rival.points ? m.hostId : m.rivalId;
 }
 
 export function createLocalStreamingProvider() {
@@ -119,12 +271,19 @@ export function createLocalStreamingProvider() {
     async joinAsGuest() {
       return { streamId: null, playbackUrl: null, mode: 'locale-simulato', role: 'ospite' };
     },
+    // Spettatore nella simulazione: dichiarato, nessun flusso.
+    async joinAsViewer() {
+      return { streamId: null, playbackUrl: null, mode: 'locale-simulato', role: 'spettatore' };
+    },
     // Nessun video locale da mostrare o filtrare nella simulazione.
     playLocalPreview() { return false; },
     setVideoFilter() { return false; },
     // Nessun flusso pubblicato da filtrare nella simulazione.
     async applyStreamFilter() { return { applied: false, mode: null }; },
-    getVideoFilterMode() { return null; }
+    getVideoFilterMode() { return null; },
+    // Maschere (1.6.0): nella simulazione locale non c'è video.
+    async setFaceEffect() { return { applied: false, mode: 'non-supportato' }; },
+    getFaceEffect() { return { id: 'nessuno', trackingSupported: false }; }
   };
 }
 
@@ -226,6 +385,29 @@ export function coinPackById(productId) {
 // prima di decidere se comprare un pacchetto.
 export const COIN_WELCOME_BONUS = 100;
 
+// ---------------------------------------------------------------------
+// GUADAGNI DI CHI RICEVE REGALI (release 1.4.8, decisione di Ivan
+// del 2026-12-30): ogni moneta ricevuta in regalo (dirette e match)
+// vale EARNINGS_EUR_PER_COIN euro nel saldo «Guadagni» del creator.
+// Il saldo si CALCOLA dal registro condiviso dei regali ricevuti
+// (collezione gifts: in cloud è Firestore, la stessa contabilità
+// dei regali) — nessuna seconda contabilità che possa divergere.
+// Soglia di pagamento: EARNINGS_PAYOUT_THRESHOLD_EUR euro.
+// IL PAGAMENTO VERO NON È ATTIVO: mancano la verifica del documento
+// e le chiavi Stripe di Ivan. In app lo stato è dichiarato
+// «in-attivazione», senza date promesse.
+// ---------------------------------------------------------------------
+export const EARNINGS_EUR_PER_COIN = 0.004;
+export const EARNINGS_PAYOUT_THRESHOLD_EUR = 25;
+
+// Euro per un totale di monete ricevute, arrotondati al centesimo
+// (1000 monete = 4,00 €; 10000 monete = 40,00 €). Aritmetica in
+// millesimi di centesimo per non trascinare errori di virgola.
+export function earningsEurForCoins(coins) {
+  const total = Math.max(0, Math.floor(Number(coins) || 0));
+  return Math.round(total * EARNINGS_EUR_PER_COIN * 100) / 100;
+}
+
 // Servizio regali e portafoglio monete sull'archivio dati unico
 // (collezioni gifts e coinLedger; i validatori sono in src/store.js).
 export function createGiftService(dataStore) {
@@ -285,6 +467,27 @@ export function createGiftService(dataStore) {
     },
 
     listGiftsReceived,
+
+    // Saldo «Guadagni» del creator (1.4.8): monete ricevute in
+    // regalo (dirette e match, stesso registro gifts) convertite
+    // in euro a EARNINGS_EUR_PER_COIN. payoutActive resta false
+    // finché Ivan non completa verifica documento e chiavi Stripe:
+    // lo stato dichiarato è «in-attivazione», mai una data.
+    async earningsSummary(userId) {
+      const received = await listGiftsReceived(userId);
+      const coinsReceived = received.reduce((sum, g) => sum + (Number(g.coins) || 0), 0);
+      const earningsEur = earningsEurForCoins(coinsReceived);
+      const remainingEur = Math.round(Math.max(0, EARNINGS_PAYOUT_THRESHOLD_EUR - earningsEur) * 100) / 100;
+      return {
+        coinsReceived,
+        earningsEur,
+        thresholdEur: EARNINGS_PAYOUT_THRESHOLD_EUR,
+        remainingEur,
+        thresholdReached: earningsEur >= EARNINGS_PAYOUT_THRESHOLD_EUR,
+        payoutActive: false,
+        payoutState: 'in-attivazione'
+      };
+    },
 
     async listGiftsForLive(liveId) {
       const all = await store.list('gifts');
@@ -384,16 +587,27 @@ function agoraSdkPresent() {
 // Caricamento pigro dell'SDK dallo script ufficiale. Restituisce null
 // se non c'è un documento (ambiente di prova), se la rete manca o se
 // lo script fallisce: chi chiama ripiega sul locale dichiarato.
-export function loadAgoraSdk(doc = agoraDefaultDocument()) {
+export function loadAgoraSdk(doc = agoraDefaultDocument(), timeoutMs = 15000) {
   const present = agoraSdkPresent();
   if (present) return Promise.resolve(present);
   if (!doc || typeof doc.createElement !== 'function') return Promise.resolve(null);
   return new Promise(resolve => {
+    // Tetto di attesa (1.7.0): senza, uno script CDN che resta
+    // appeso (rete lenta, server che non risponde) teneva
+    // l'avvio della diretta bloccato per sempre, senza messaggi
+    // — uno dei blocchi della prova reale 1.6.1 («le dirette non
+    // le fa mettere»). Scaduto il tempo: SDK non raggiunto e
+    // ripiego dichiarato, come per l'errore di caricamento.
+    let settled = false;
+    const done = value => { if (!settled) { settled = true; resolve(value); } };
+    const timer = setTimeout(() => done(null), Math.max(0, timeoutMs));
+    if (timer && typeof timer.unref === 'function') timer.unref();
     const script = doc.createElement('script');
     script.src = AGORA_SDK_URL;
-    script.onload = () => resolve(agoraSdkPresent());
-    script.onerror = () => resolve(null);
-    (doc.head || doc.documentElement).appendChild(script);
+    script.onload = () => { clearTimeout(timer); done(agoraSdkPresent()); };
+    script.onerror = () => { clearTimeout(timer); done(null); };
+    try { (doc.head || doc.documentElement).appendChild(script); }
+    catch { clearTimeout(timer); done(null); }
   }).catch(() => null);
 }
 
@@ -423,6 +637,28 @@ export function mediaPermissionsDeniedMessage() {
   return 'Fotocamera o microfono negati: consenti Fotocamera e Microfono per Mani nel Mondo nelle Impostazioni del telefono, poi riprova.';
 }
 
+// Messaggio SEMPLICE per l'utente quando il video della diretta
+// (o della chiamata) non parte (1.7.0, ordine di Ivan: niente
+// avvisi tecnici — «Il server del video non ha dato i permessi…»
+// non si deve più vedere). Una frase sola, col rimedio quando
+// c'è: i motivi tecnici restano nei log e nella diagnostica.
+export function liveFallbackUserMessage(reason) {
+  switch (reason) {
+    case 'permessi-camera-microfono-negati':
+      return 'Fotocamera o microfono non autorizzati: autorizzali nelle Impostazioni del telefono per Mani nel Mondo, poi riprova.';
+    case 'camera-microfono-non-disponibili':
+      return 'Il video non è partito: questo dispositivo non dà accesso a fotocamera e microfono dall’app. Riprova.';
+    case 'token-mancante':
+      return 'Il video non è partito: il servizio video non ha risposto. L’app ha già riprovato da sola: riprova tra poco.';
+    case 'sdk-non-raggiungibile':
+      return 'Il video non è partito: servizio video non raggiungibile. Controlla la connessione e riprova.';
+    case 'agora-non-configurato':
+      return 'Il video non è partito: il servizio video non è pronto. Riprova più tardi.';
+    default:
+      return 'Il video non è partito: controlla la connessione e riprova.';
+  }
+}
+
 // Nome del canale di una diretta: quello fissato in configurazione,
 // altrimenti ricavato dall'identificativo della diretta. Agora accetta
 // lettere, cifre e pochi simboli, massimo 64 caratteri: gli altri
@@ -447,19 +683,50 @@ async function resolveAgoraToken(config, request, fetchImpl) {
   if (mode === 'statico') return { ok: true, token: String(config.token).trim() };
   if (mode === 'non-richiesto') return { ok: true, token: null };
   if (mode === 'provider') {
-    try {
-      const response = await fetchImpl(String(config.tokenProviderUrl).trim(), {
+    // Tentativi automatici (1.7.0, ordine di Ivan: «se il token
+    // fallisce, l'app deve riprovare da sola»): il generatore su
+    // Render si addormenta e mentre si sveglia risponde 503
+    // senza token o non risponde affatto — NON è un no
+    // definitivo. Si ritenta fino a 3 volte con attese crescenti;
+    // ogni tentativo ha un tetto di tempo (tokenTimeoutMs,
+    // predefinito 12 secondi): una richiesta appesa non deve
+    // tenere l'avvio bloccato per minuti. Definitivo solo un 4xx
+    // con errore dichiarato dal generatore sveglio.
+    const timeoutMs = Math.max(0, Number(config.tokenTimeoutMs ?? 12000) || 0);
+    const fetchWithTimeout = async () => {
+      const call = fetchImpl(String(config.tokenProviderUrl).trim(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // «channelName» è il nome atteso dal generatore in
         // token-server/; «channel» resta per compatibilità.
         body: JSON.stringify({ ...request, channelName: request.channel })
       });
-      const payload = response && typeof response.json === 'function' ? await response.json().catch(() => null) : null;
-      if (response && response.ok && payload && typeof payload.token === 'string' && payload.token.trim()) {
-        return { ok: true, token: payload.token.trim() };
+      if (!timeoutMs) return call;
+      let timer = null;
+      try {
+        return await Promise.race([
+          call,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('token-timeout')), timeoutMs);
+            if (timer && typeof timer.unref === 'function') timer.unref();
+          })
+        ]);
+      } finally { if (timer) clearTimeout(timer); }
+    };
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const response = await fetchWithTimeout();
+        const payload = response && typeof response.json === 'function' ? await response.json().catch(() => null) : null;
+        if (response && response.ok && payload && typeof payload.token === 'string' && payload.token.trim()) {
+          return { ok: true, token: payload.token.trim() };
+        }
+        const status = response && typeof response.status === 'number' ? response.status : 0;
+        if (status >= 400 && status < 500 && payload && typeof payload.error === 'string' && payload.error) break;
+        if (attempt < 3) await new Promise(resolve => setTimeout(resolve, attempt === 1 ? 1500 : 3000));
+      } catch {
+        if (attempt < 3) await new Promise(resolve => setTimeout(resolve, attempt === 1 ? 1500 : 3000));
       }
-    } catch { /* generatore non raggiungibile: trattato come token mancante */ }
+    }
   }
   return { ok: false, token: null };
 }
@@ -482,6 +749,20 @@ function agoraMediaEnvironment(options) {
   };
 }
 
+// Verso di una fotocamera dalla sua etichetta (1.5.3): le
+// etichette dei device video su Android/WebView contengono
+// «front»/«back» (o «facing front/back», «anteriore»/
+// «posteriore»). Ritorna 'user' (anteriore), 'environment'
+// (posteriore) o '' se l'etichetta non dice niente — in quel
+// caso decide il deviceId confrontato con la traccia corrente.
+export function cameraKindFromLabel(label) {
+  const text = String(label || '').toLowerCase();
+  if (!text) return '';
+  if (/front|anteriore|user|selfie/.test(text)) return 'user';
+  if (/back|posteriore|environment|rear/.test(text)) return 'environment';
+  return '';
+}
+
 // TRACCIA VIDEO FILTRATA (release 1.4.2): costruisce la traccia da
 // pubblicare nel canale Agora passandola per un canvas che
 // ridisegna la telecamera applicando il CSS `filter` scelto dal
@@ -491,13 +772,17 @@ function agoraMediaEnvironment(options) {
 // createCustomVideoTrack o l'ambiente non dà telecamera/canvas:
 // chi chiama ripiega sulla telecamera normale e dichiara il
 // filtro «solo anteprima».
-async function createFilteredVideoTrack(sdk, css, options) {
+async function createFilteredVideoTrack(sdk, css, options, facingMode = '', deviceId = '') {
   const env = agoraMediaEnvironment(options);
   if (!env || !sdk || typeof sdk.createCustomVideoTrack !== 'function') return null;
   let stream = null;
   let timer = null;
   try {
-    stream = await env.getUserMedia({ video: true, audio: false });
+    // Sorgente del canvas: col deviceId esatto (giro fotocamera
+    // 1.5.3) il vincolo è sul dispositivo preciso; altrimenti col
+    // facingMode scelto (1.5.1); altrimenti la fotocamera libera.
+    const videoConstraint = deviceId ? { deviceId: { exact: deviceId } } : (facingMode ? { facingMode } : true);
+    stream = await env.getUserMedia({ video: videoConstraint, audio: false });
     const video = env.createElement('video');
     video.muted = true;
     video.playsInline = true;
@@ -509,10 +794,18 @@ async function createFilteredVideoTrack(sdk, css, options) {
     const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
     if (!ctx || typeof canvas.captureStream !== 'function') throw new Error('canvas-non-supportato');
     let currentCss = String(css || '');
+    // Maschere sul viso (1.6.0): pittore opzionale disegnato
+    // SOPRA il fotogramma (senza il filtro colore, così gli
+    // accessori restano nitidi) a ogni giro del canvas.
+    let overlayPainter = null;
     const draw = () => {
       try {
         ctx.filter = currentCss;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        if (overlayPainter) {
+          ctx.filter = 'none';
+          try { overlayPainter(ctx, video, canvas.width, canvas.height); } catch { /* maschera saltata: il video continua */ }
+        }
       } catch { /* fotogramma saltato: il giro continua */ }
     };
     draw();
@@ -524,10 +817,18 @@ async function createFilteredVideoTrack(sdk, css, options) {
     if (!track) throw new Error('traccia-personalizzata-rifiutata');
     return {
       track,
+      // Identità della fotocamera sorgente (1.5.3): il giro
+      // fotocamera verifica da qui che la camera sia cambiata
+      // davvero anche con la traccia filtrata attiva.
+      deviceId() { try { return stream?.getVideoTracks?.()[0]?.getSettings?.().deviceId || ''; } catch { return ''; } },
+      label() { try { return stream?.getVideoTracks?.()[0]?.label || ''; } catch { return ''; } },
       // Cambio filtro a diretta in corso: basta aggiornare il CSS
       // usato dal giro di disegno, il flusso pubblicato cambia da
       // solo, senza ripubblicare la traccia.
       setFilter(nextCss) { currentCss = String(nextCss || ''); },
+      // Maschera sul viso (1.6.0): il pittore riceve contesto,
+      // video sorgente e dimensioni del canvas a ogni fotogramma.
+      setFaceOverlay(painter) { overlayPainter = typeof painter === 'function' ? painter : null; },
       stop() {
         if (timer !== null) { try { env.clearInterval(timer); } catch { /* già fermo */ } timer = null; }
         try { stream?.getTracks?.().forEach(t => t.stop?.()); } catch { /* già chiuse */ }
@@ -552,6 +853,22 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
   // questo dispositivo). Vedi LIVE_VIDEO_FILTERS per il limite
   // tecnico dichiarato (rendering locale, non flusso codificato).
   let videoFilterCss = '';
+  // Maschere sul viso (1.6.0): effetto scelto e pittore attivo.
+  // Il pittore è indipendente dalla traccia: a ogni ricostruzione
+  // della traccia filtrata (giro fotocamera, filtri, ingresso)
+  // viene riagganciato al nuovo canvas.
+  let faceEffectId = 'nessuno';
+  let facePainter = null;
+  function buildFacePainter() {
+    const detector = createFaceDetector(globalThis);
+    if (!detector) return null;
+    const tracker = createFaceTracker({ detect: video => detector.detect(video) });
+    return createFaceOverlayPainter({ effectId: faceEffectId, tracker });
+  }
+  // Fotocamera attiva (1.5.1): 'user' = anteriore, 'environment'
+  // = posteriore. Le tracce nuove (giro fotocamera, filtri) si
+  // costruiscono con questo facingMode.
+  let cameraFacing = 'user';
   const videoElements = { local: null, remote: null };
   function applyVideoFilter(element) {
     if (element && element.style) element.style.filter = videoFilterCss;
@@ -579,36 +896,32 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     if (!session) return;
     const current = session;
     session = null;
+    // A sessione chiusa il contenitore remoto torna al segnaposto
+    // (1.5.3): niente classe «has-remote-video» residua.
+    try { current.remoteElement?.classList?.remove?.('has-remote-video'); } catch { /* contenitore senza classi */ }
     try { current.filteredSource?.stop?.(); } catch { /* sorgente già fermata */ }
     await closeTracks(current);
     try { await current.client.leave(); } catch { /* uscita già avvenuta */ }
   }
 
-  // Cambio della traccia video pubblicata a sessione in corso
-  // (filtro acceso/spento dal conduttore): si costruisce la traccia
-  // nuova, si toglie la vecchia dalla pubblicazione, si pubblica
-  // la nuova e si chiude la vecchia. Se qualcosa fallisce la
-  // sessione resta com'era e l'esito è false.
-  async function switchPublishedVideoTrack(toFiltered, css) {
+  // Sostituzione della traccia video pubblicata con una già
+  // costruita (1.5.3, estratta da switchPublishedVideoTrack):
+  // toglie la vecchia dalla pubblicazione, pubblica la nuova,
+  // chiude la vecchia e rimette l'anteprima locale. Se qualcosa
+  // fallisce la sessione resta com'era e l'esito è false.
+  async function replacePublishedVideoTrack(newTrack, newFiltered) {
     const current = session;
-    if (!current || current.role !== 'host' || !current.sdk) return false;
+    if (!current || !newTrack) return false;
     try {
-      let newTrack = null;
-      let newFiltered = null;
-      if (toFiltered) {
-        newFiltered = await createFilteredVideoTrack(current.sdk, css, options);
-        if (!newFiltered) return false;
-        newTrack = newFiltered.track;
-      } else {
-        newTrack = await current.sdk.createCameraVideoTrack();
-      }
       const oldTrack = current.localVideoTrack;
       const oldFiltered = current.filteredSource;
       if (oldTrack) { try { await current.client.unpublish([oldTrack]); } catch { /* non era pubblicata */ } }
       await current.client.publish([newTrack]);
       current.localVideoTrack = newTrack;
-      current.filteredSource = newFiltered;
-      current.filterMode = toFiltered ? 'flusso' : (css ? 'anteprima' : null);
+      current.filteredSource = newFiltered || null;
+      // Maschera (1.6.0): il pittore segue la traccia filtrata
+      // nuova, qualunque giro l'abbia ricostruita.
+      if (newFiltered && facePainter) { try { newFiltered.setFaceOverlay(facePainter); } catch { /* canvas senza aggancio: video normale */ } }
       try { oldFiltered?.stop?.(); } catch { /* già fermata */ }
       if (oldTrack && oldTrack !== newTrack) {
         try { oldTrack.stop?.(); } catch { /* già ferma */ }
@@ -619,6 +932,183 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
       }
       return true;
     } catch { return false; }
+  }
+
+  // Cambio della traccia video pubblicata a sessione in corso
+  // (filtro acceso/spento dal conduttore): si costruisce la traccia
+  // nuova e la si sostituisce con replacePublishedVideoTrack.
+  async function switchPublishedVideoTrack(toFiltered, css) {
+    const current = session;
+    if (!current || current.role !== 'host' || !current.sdk) return false;
+    let newTrack = null;
+    let newFiltered = null;
+    try {
+      if (toFiltered) {
+        newFiltered = await createFilteredVideoTrack(current.sdk, css, options, cameraFacing);
+        if (!newFiltered) return false;
+        newTrack = newFiltered.track;
+      } else {
+        // La traccia nuova nasce sulla fotocamera scelta e in
+        // HD (1.5.3): encoderConfig insieme al facingMode, con
+        // ripiego senza HD; se l'SDK rifiuta anche il vincolo
+        // facingMode, ripiego sulla creazione semplice
+        // (fotocamera predefinita).
+        try { newTrack = await createCameraTrackWithFallback(current.sdk, { facingMode: cameraFacing }); }
+        catch { newTrack = await current.sdk.createCameraVideoTrack(); }
+      }
+    } catch { return false; }
+    if (!newTrack) return false;
+    const replaced = await replacePublishedVideoTrack(newTrack, newFiltered);
+    if (!replaced) {
+      try { newFiltered?.stop?.(); } catch { /* già fermata */ }
+      if (newTrack !== current.localVideoTrack) {
+        try { newTrack.stop?.(); } catch { /* già ferma */ }
+        try { newTrack.close?.(); } catch { /* già chiusa */ }
+      }
+      return false;
+    }
+    current.filterMode = toFiltered ? 'flusso' : (css ? 'anteprima' : null);
+    return true;
+  }
+
+  // Elenco delle fotocamere del dispositivo (1.5.3): la strada
+  // affidabile su WebView Android è enumerateDevices, che dà il
+  // deviceId ESATTO di ogni camera; ripiego su sdk.getCameras().
+  // Nei test si inietta con options.enumerateDevices.
+  async function listCameras() {
+    try {
+      const enumerate = typeof options.enumerateDevices === 'function'
+        ? options.enumerateDevices
+        : (typeof globalThis.navigator?.mediaDevices?.enumerateDevices === 'function'
+          ? () => globalThis.navigator.mediaDevices.enumerateDevices()
+          : null);
+      if (enumerate) {
+        const devices = await enumerate();
+        const videos = (Array.isArray(devices) ? devices : [])
+          .filter(d => d && (d.kind === 'videoinput' || d.kind === undefined) && d.deviceId)
+          .map(d => ({ deviceId: d.deviceId, label: d.label || '' }));
+        if (videos.length) return videos;
+      }
+    } catch { /* ripiego su getCameras */ }
+    try {
+      if (typeof session?.sdk?.getCameras === 'function') {
+        const cams = await session.sdk.getCameras();
+        return (Array.isArray(cams) ? cams : [])
+          .filter(c => c?.deviceId)
+          .map(c => ({ deviceId: c.deviceId, label: c.label || '' }));
+      }
+    } catch { /* nessuna lista leggibile */ }
+    return [];
+  }
+
+  // Identità della fotocamera attiva ORA: deviceId ed etichetta
+  // della traccia pubblicata (o della sorgente del canvas, con la
+  // traccia filtrata). Stringhe vuote se non leggibili.
+  function currentCameraInfo() {
+    let deviceId = '';
+    let label = '';
+    if (session?.filteredSource) {
+      deviceId = session.filteredSource.deviceId?.() || '';
+      label = session.filteredSource.label?.() || '';
+    }
+    if (!deviceId && !label) {
+      const mst = session?.localVideoTrack?.getMediaStreamTrack?.();
+      try { deviceId = mst?.getSettings?.().deviceId || ''; } catch { /* non leggibile */ }
+      try { label = mst?.label || ''; } catch { /* non leggibile */ }
+    }
+    return { deviceId, label };
+  }
+
+  // --- Sottoscrizione ai flussi remoti (correzione 1.4.9) --------
+  // Difetto dalla prova reale 1.4.8 (videochiamata di gruppo
+  // Ivan–Laura–Gaia): Gaia sentiva Ivan e Ivan sentiva Laura, ma
+  // LAURA NON SENTIVA IVAN — il ramo rotto era la sottoscrizione
+  // audio di Ivan sul telefono di Laura. Nel codice precedente la
+  // sottoscrizione era UN tentativo unico dentro «user-published»
+  // con l'errore inghiottito in silenzio: se il subscribe falliva
+  // (caso tipico: audio e video dello stesso utente pubblicati
+  // quasi nello stesso istante, con le due sottoscrizioni
+  // concorrenti sullo stesso utente che si disturbano), quel
+  // flusso non veniva agganciato MAI PIÙ — l'evento non si ripete
+  // e nessuno ritentava. Ora:
+  //  - le sottoscrizioni sono SERIALIZZATE per utente (una coda
+  //    per uid: mai due subscribe concorrenti sulla stessa persona);
+  //  - ogni sottoscrizione si ritenta fino a 3 volte;
+  //  - lo stato audio/video di ogni partecipante vive nella
+  //    sessione (mediaState) ed è leggibile con
+  //    getRemoteMediaState() — la schermata di chiamata lo mostra;
+  //  - ensureRemoteMedia() riaggancia ciò che manca quando l'app
+  //    riallinea la sessione (griglia e giro di controllo), invece
+  //    di aspettare un evento che non arriverà più.
+  const SUBSCRIBE_ATTEMPTS = 3;
+  const waitMs = ms => new Promise(resolve => {
+    const timer = setTimeout(resolve, ms);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  });
+
+  function mediaStateFor(joined, uid) {
+    const key = String(uid);
+    if (!joined.mediaState.has(key)) {
+      joined.mediaState.set(key, {
+        audio: { published: false, subscribed: false, playing: false },
+        video: { published: false, subscribed: false, playing: false }
+      });
+    }
+    return joined.mediaState.get(key);
+  }
+
+  async function playRemoteTrack(joined, user, mediaType, state) {
+    try {
+      if (mediaType === 'audio' && user?.audioTrack) {
+        await user.audioTrack.play();
+        state.playing = true;
+      } else if (mediaType === 'video' && joined.remoteElement && user?.videoTrack) {
+        // A tutto schermo (1.5.3): fit «cover» esplicito e classe
+        // «has-remote-video» sul contenitore — il CSS mette il
+        // player in assoluto su tutto lo stage e nasconde il
+        // segnaposto «Video dell'altra persona…». Senza, il
+        // contenitore a griglia divideva l'altezza col segnaposto
+        // e il video si vedeva a metà con l'altra metà nera
+        // (prova reale 1.5.1 di Ivan).
+        user.videoTrack.play(joined.remoteElement, { fit: 'cover' });
+        try { joined.remoteElement.classList?.add?.('has-remote-video'); } catch { /* contenitore senza classi: il CSS di base resta */ }
+        videoElements.remote = joined.remoteElement;
+        applyVideoFilter(joined.remoteElement);
+        state.playing = true;
+      }
+    } catch { state.playing = false; }
+  }
+
+  async function subscribeRemoteWithRetry(joined, user, mediaType) {
+    const state = mediaStateFor(joined, user?.uid)?.[mediaType];
+    if (!state || !user) return false;
+    state.published = true;
+    if (!state.subscribed) {
+      for (let attempt = 1; attempt <= SUBSCRIBE_ATTEMPTS; attempt += 1) {
+        try {
+          await joined.client.subscribe(user, mediaType);
+          state.subscribed = true;
+          break;
+        } catch {
+          state.subscribed = false;
+          if (attempt < SUBSCRIBE_ATTEMPTS) await waitMs(300 * attempt);
+        }
+      }
+    }
+    if (!state.subscribed) {
+      emit('remote-media-error', { user, mediaType, channel: joined.channel });
+      return false;
+    }
+    await playRemoteTrack(joined, user, mediaType, state);
+    return true;
+  }
+
+  function enqueueSubscribe(joined, user, mediaType) {
+    const key = String(user?.uid);
+    const previous = joined.subscribeChains.get(key) || Promise.resolve();
+    const next = previous.then(() => subscribeRemoteWithRetry(joined, user, mediaType)).catch(() => false);
+    joined.subscribeChains.set(key, next);
+    return next;
   }
 
   async function joinSession(diretta, joinOptions = {}) {
@@ -635,27 +1125,36 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     let joined = null;
     try {
       const client = sdk.createClient({ mode: 'live', codec: 'vp8' });
-      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, remoteUsers: new Map() };
+      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, remoteUsers: new Map(), mediaState: new Map(), subscribeChains: new Map(), remoteElement: joinOptions.remoteElement || null };
       client.on('user-joined', user => {
         joined.remoteUsers.set(user?.uid, user);
         emit('user-joined', { user, channel });
       });
       client.on('user-left', user => {
         joined.remoteUsers.delete(user?.uid);
+        joined.mediaState.delete(String(user?.uid));
         emit('user-left', { user, channel });
       });
       client.on('user-published', async (user, mediaType) => {
         joined.remoteUsers.set(user?.uid, user);
-        try { await client.subscribe(user, mediaType); } catch { /* flusso non disponibile */ }
-        if (mediaType === 'video' && joinOptions.remoteElement && user?.videoTrack) {
-          try { user.videoTrack.play(joinOptions.remoteElement); videoElements.remote = joinOptions.remoteElement; applyVideoFilter(joinOptions.remoteElement); } catch { /* anteprima non disponibile */ }
-        }
-        if (mediaType === 'audio' && user?.audioTrack) {
-          try { user.audioTrack.play(); } catch { /* audio non disponibile */ }
-        }
+        // Sottoscrizione serializzata per utente e con ritentativi
+        // (1.4.9): mai più un flusso perso in silenzio perché il
+        // subscribe è fallito una volta — vedi subscribeRemoteWithRetry.
+        await enqueueSubscribe(joined, user, mediaType);
         emit('user-published', { user, mediaType, channel });
       });
       client.on('user-unpublished', (user, mediaType) => {
+        const state = joined.mediaState.get(String(user?.uid));
+        if (state && state[mediaType]) {
+          state[mediaType].published = false;
+          state[mediaType].subscribed = false;
+          state[mediaType].playing = false;
+        }
+        // Video remoto finito (1.5.3): il segnaposto torna
+        // visibile togliendo la classe dal contenitore.
+        if (mediaType === 'video' && joined.remoteElement) {
+          try { joined.remoteElement.classList?.remove?.('has-remote-video'); } catch { /* contenitore senza classi */ }
+        }
         emit('user-unpublished', { user, mediaType, channel });
       });
       if (typeof client.setClientRole === 'function') await client.setClientRole(role);
@@ -683,14 +1182,21 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         // l'esito viaggia nel risultato, mai nascosto.
         const wantedCss = String(joinOptions.videoFilterCss ?? videoFilterCss ?? '');
         let filtered = null;
-        if (wantedCss && !joined.asGuest) filtered = await createFilteredVideoTrack(sdk, wantedCss, options);
+        // Con una maschera scelta (1.6.0) la traccia nasce dal
+        // canvas anche senza filtro colore: è il solo modo per
+        // disegnare l'accessorio DENTRO il flusso pubblicato.
+        if ((wantedCss || facePainter) && !joined.asGuest) filtered = await createFilteredVideoTrack(sdk, wantedCss, options);
         if (filtered) {
+          if (facePainter) { try { filtered.setFaceOverlay(facePainter); } catch { /* aggancio fallito: video filtrato senza maschera */ } }
           joined.localVideoTrack = filtered.track;
           joined.filteredSource = filtered;
           joined.filterMode = 'flusso';
         } else {
           try {
-            joined.localVideoTrack = await sdk.createCameraVideoTrack();
+            // Traccia fotocamera in HD (1.5.3): con ripiego
+            // automatico senza encoderConfig se il dispositivo
+            // la rifiuta — la chiamata parte comunque.
+            joined.localVideoTrack = await createCameraTrackWithFallback(sdk);
           } catch (trackError) {
             const reason = agoraMediaErrorReason(trackError);
             try { joined.filteredSource?.stop?.(); } catch { /* non presente */ }
@@ -728,6 +1234,54 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     getSession() {
       if (!session) return null;
       return { channel: session.channel, uid: session.uid, role: session.asGuest ? 'ospite' : session.role, videoFilterMode: session.filterMode, remoteUsers: [...session.remoteUsers.values()] };
+    },
+
+    // Stato audio/video per partecipante remoto (1.4.9): per ogni
+    // persona nel canale dice se il suo audio è «collegato» (si
+    // sente), «in-attesa» (pubblicato ma sottoscrizione o
+    // riproduzione non riuscita) o «assente» (non pubblicato).
+    // La schermata di chiamata lo mostra: un ramo audio rotto si
+    // VEDE, invece di restare un silenzio senza spiegazioni.
+    getRemoteMediaState() {
+      if (!session) return [];
+      return [...session.mediaState.entries()].map(([uid, media]) => ({
+        uid,
+        audio: !media.audio.published ? 'assente' : (media.audio.subscribed && media.audio.playing ? 'collegato' : 'in-attesa'),
+        video: !media.video.published ? 'assente' : (media.video.subscribed ? 'collegato' : 'in-attesa')
+      }));
+    },
+
+    // Riaggancio dei flussi remoti (1.4.9, video aggiunto in
+    // 1.5.3): per ogni persona che l'SDK vede nel canale,
+    // sottoscrive (con ritentativi) i flussi pubblicati ma non
+    // ancora agganciati e riavvia le riproduzioni audio/video
+    // ferme. L'app lo chiama quando riallinea la sessione
+    // (griglia di gruppo, giro di controllo della chiamata —
+    // dalla 1.5.3 anche per le chiamate uno-a-uno).
+    async ensureRemoteMedia() {
+      if (!session || !session.client) return { ok: false, reason: 'nessuna-sessione' };
+      const sdkUsers = session.client.remoteUsers ? Object.values(session.client.remoteUsers) : [];
+      let fixed = 0;
+      for (const user of sdkUsers) {
+        if (!user) continue;
+        session.remoteUsers.set(user?.uid, user);
+        const state = mediaStateFor(session, user?.uid);
+        if (user.hasAudio) {
+          state.audio.published = true;
+          if (!state.audio.subscribed) { if (await enqueueSubscribe(session, user, 'audio')) fixed += 1; }
+          else if (!state.audio.playing) await playRemoteTrack(session, user, 'audio', state.audio);
+        }
+        if (user.hasVideo) {
+          state.video.published = true;
+          if (!state.video.subscribed) { if (await enqueueSubscribe(session, user, 'video')) fixed += 1; }
+          // Video sottoscritto ma mai partito (1.5.3): si ritenta
+          // la riproduzione, come per l'audio — è il ramo del
+          // «video a metà / segnaposto che resta» delle chiamate
+          // uno-a-uno.
+          else if (!state.video.playing) await playRemoteTrack(session, user, 'video', state.video);
+        }
+      }
+      return { ok: true, fixed };
     },
 
     // Filtro video corrente (CSS) sugli elementi video di questa
@@ -774,6 +1328,14 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
           session.filterMode = 'flusso';
           return { applied: true, mode: 'flusso' };
         }
+        // Maschera attiva (1.6.0): il canvas resta vivo anche
+        // senza filtro colore, altrimenti la maschera sparirebbe
+        // insieme alla traccia filtrata.
+        if (facePainter) {
+          session.filteredSource.setFilter('');
+          session.filterMode = 'flusso';
+          return { applied: true, mode: 'flusso' };
+        }
         const switched = await switchPublishedVideoTrack(false, '');
         return switched ? { applied: true, mode: null } : { applied: false, mode: 'flusso' };
       }
@@ -782,6 +1344,45 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
       if (switched) return { applied: true, mode: 'flusso' };
       session.filterMode = 'anteprima';
       return { applied: false, mode: 'anteprima' };
+    },
+
+    // Maschere sul viso (1.6.0): l'accessorio si disegna nel
+    // canvas della traccia filtrata, quindi DENTRO il flusso che
+    // gli altri ricevono. Esiti dichiarati: «flusso» = attiva nel
+    // video pubblicato; «in-attesa» = scelta salvata, si attiva
+    // alla prossima sessione da conduttore; «non-supportato» =
+    // questo dispositivo non offre il tracciamento del viso
+    // (né FaceDetector né pico.js): restano i filtri colore;
+    // «non-disponibile» = la traccia da canvas non è costruibile
+    // su questo dispositivo.
+    async setFaceEffect(effectId) {
+      const effect = faceEffectById(effectId);
+      if (effect.id === 'nessuno') {
+        faceEffectId = 'nessuno';
+        facePainter = null;
+        try { session?.filteredSource?.setFaceOverlay(null); } catch { /* nessuna traccia filtrata */ }
+        return { applied: true, mode: 'off' };
+      }
+      if (!isFaceTrackingSupported(globalThis)) return { applied: false, mode: 'non-supportato' };
+      faceEffectId = effect.id;
+      facePainter = buildFacePainter();
+      if (!facePainter) return { applied: false, mode: 'non-supportato' };
+      if (!session || session.role !== 'host' || session.asGuest) return { applied: false, mode: 'in-attesa' };
+      if (session.filteredSource) {
+        try { session.filteredSource.setFaceOverlay(facePainter); } catch { /* aggancio fallito */ return { applied: false, mode: 'non-disponibile' }; }
+        session.filterMode = 'flusso';
+        return { applied: true, mode: 'flusso' };
+      }
+      const switched = await switchPublishedVideoTrack(true, videoFilterCss);
+      if (switched && session.filteredSource) {
+        session.filterMode = 'flusso';
+        return { applied: true, mode: 'flusso' };
+      }
+      return { applied: false, mode: 'non-disponibile' };
+    },
+
+    getFaceEffect() {
+      return { id: faceEffectId, trackingSupported: isFaceTrackingSupported(globalThis) };
     },
 
     // Microfono e camera locali (videochiamate uno-a-uno, 1.3.0):
@@ -796,12 +1397,94 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
       try { await session.localVideoTrack.setEnabled(Boolean(enabled)); return true; } catch { return false; }
     },
 
+    // Giro della fotocamera (rifatto in 1.5.3, videochiamate e
+    // dirette): anteriore ↔ posteriore. La versione 1.5.1 (cambio
+    // device sulla stessa traccia o ricreazione con facingMode)
+    // sui test finti riusciva ma sul telefono vero di Ivan NON
+    // cambiava fotocamera («No gira telecamera. Non fa.»). Ora:
+    //  - le fotocamere si elencano con enumerateDevices (ripiego
+    //    sdk.getCameras), che dà il deviceId ESATTO di ognuna;
+    //  - il bersaglio è la fotocamera col verso opposto, decisa
+    //    dalle etichette (front/back/anteriore/posteriore) e, a
+    //    parità, dal deviceId diverso da quello della traccia
+    //    corrente;
+    //  - la traccia nuova nasce con createCameraVideoTrack({
+    //    cameraId }) sul deviceId esatto (con la traccia filtrata
+    //    attiva: sorgente canvas vincolata allo stesso deviceId)
+    //    e sostituisce la pubblicata;
+    //  - DOPO il cambio si verifica che la traccia attiva abbia
+    //    deviceId o etichetta DIVERSI da prima: se sono identici
+    //    il giro è dichiarato FALLITO ({ ok: false }), mai
+    //    «Fotocamera posteriore attiva» a vuoto. Se l'identità
+    //    non è leggibile né prima né dopo, l'esito è ok con
+    //    via 'device-non-verificato' dichiarato nel risultato.
+    // Esito sempre dichiarato: { ok, facing }.
+    getCameraFacing() { return cameraFacing; },
+
+    async switchCamera() {
+      if (!session || session.role !== 'host' || !session.sdk) return { ok: false, facing: cameraFacing };
+      const cameras = await listCameras();
+      if (cameras.length < 2) return { ok: false, facing: cameraFacing };
+      const before = currentCameraInfo();
+      const wanted = cameraFacing === 'user' ? 'environment' : 'user';
+      let target = cameras.find(c => cameraKindFromLabel(c.label) === wanted) || null;
+      if (target && before.deviceId && target.deviceId === before.deviceId) target = null;
+      if (!target) {
+        target = cameras.find(c => (before.deviceId ? c.deviceId !== before.deviceId : (before.label ? c.label !== before.label : true))) || null;
+      }
+      if (!target) return { ok: false, facing: cameraFacing };
+      let newTrack = null;
+      let newFiltered = null;
+      try {
+        if (session.filteredSource) {
+          newFiltered = await createFilteredVideoTrack(session.sdk, videoFilterCss, options, '', target.deviceId);
+          if (!newFiltered) return { ok: false, facing: cameraFacing };
+          newTrack = newFiltered.track;
+        } else {
+          // HD (1.5.3): encoderConfig insieme al cameraId
+          // esatto; il ripiego toglie solo la HD, mai il
+          // deviceId — il giro fotocamera non si rompe.
+          newTrack = await createCameraTrackWithFallback(session.sdk, { cameraId: target.deviceId });
+        }
+      } catch { return { ok: false, facing: cameraFacing }; }
+      if (!newTrack) return { ok: false, facing: cameraFacing };
+      const replaced = await replacePublishedVideoTrack(newTrack, newFiltered);
+      if (!replaced) {
+        try { newFiltered?.stop?.(); } catch { /* già fermata */ }
+        if (newTrack !== session.localVideoTrack) {
+          try { newTrack.stop?.(); } catch { /* già ferma */ }
+          try { newTrack.close?.(); } catch { /* già chiusa */ }
+        }
+        return { ok: false, facing: cameraFacing };
+      }
+      if (newFiltered) session.filterMode = 'flusso';
+      // Verifica post-cambio: la fotocamera attiva deve essere
+      // un'altra. Il deviceId è l'identità forte; l'etichetta da
+      // sola non basta a bocciare (due fotocamere possono avere
+      // la stessa etichetta: decide il deviceId).
+      const after = currentCameraInfo();
+      const deviceChanged = Boolean(before.deviceId && after.deviceId && before.deviceId !== after.deviceId);
+      const deviceSame = Boolean(before.deviceId && after.deviceId && before.deviceId === after.deviceId);
+      const labelChanged = Boolean(before.label && after.label && before.label !== after.label);
+      const labelSame = Boolean(before.label && after.label && before.label === after.label);
+      const readable = deviceChanged || deviceSame || labelChanged || labelSame;
+      if ((deviceSame && !labelChanged) || (labelSame && !deviceChanged)) {
+        return { ok: false, facing: cameraFacing };
+      }
+      cameraFacing = cameraKindFromLabel(target.label) || wanted;
+      return { ok: true, facing: cameraFacing, via: readable ? 'device' : 'device-non-verificato' };
+    },
+
     // Mostra (o rimostra) l'anteprima della telecamera del
     // conduttore nell'elemento dato, col filtro corrente applicato.
+    // Fit «cover» esplicito (1.6.1): il palco della diretta è a
+    // tutto schermo e l'anteprima lo deve coprire bordo a bordo,
+    // senza bande e senza deformare — come già il video remoto
+    // dello spettatore (playRemoteTrack, fit «cover»).
     playLocalPreview(element) {
       if (!session?.localVideoTrack || !element) return false;
       try {
-        session.localVideoTrack.play(element);
+        session.localVideoTrack.play(element, { fit: 'cover' });
         videoElements.local = element;
         applyVideoFilter(element);
         return true;
@@ -865,6 +1548,18 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
         : { applied: false, mode: null };
     },
 
+    // Maschera sul viso (1.6.0): inoltrata al provider, stesso
+    // canale dei filtri; l'esito dichiarato arriva alla schermata.
+    async applyFaceEffect(effectId) {
+      return typeof provider.setFaceEffect === 'function'
+        ? provider.setFaceEffect(effectId)
+        : { applied: false, mode: 'non-supportato' };
+    },
+
+    getFaceEffect() {
+      return typeof provider.getFaceEffect === 'function' ? provider.getFaceEffect() : { id: 'nessuno', trackingSupported: false };
+    },
+
     getVideoFilterMode() {
       return typeof provider.getVideoFilterMode === 'function' ? provider.getVideoFilterMode() : null;
     },
@@ -890,7 +1585,7 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       const visibility = LIVE_VISIBILITIES.includes(input.visibility) ? input.visibility : 'pubblica';
       const invitedIds = sanitizeLiveIdList(input.invitedIds);
       const inserted = dataStore.insert('lives', {
-        title: String(input.title).trim(),
+        title: liveTitleOrDefault(input),
         hostId: String(input.hostId || 'locale'),
         hostName: String(input.hostName).trim(),
         occupation: String(input.occupation || ''),
@@ -906,7 +1601,22 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
         guestInvites: [],
         guestIds: [],
         onAirGuestIds: [],
+        // Match in diretta (1.4.8): null finché il conduttore non
+        // sfida un ospite in onda; poi oggetto di sanitizeMatch.
+        match: null,
         videoFilterId: 'nessuno',
+        // Replay delle dirette (1.5.6): scelta del conduttore e
+        // stato della registrazione cloud (li aggiorna solo il
+        // servizio replay, src/replay.js).
+        recordLive: input.recordLive === true,
+        recordingStatus: input.recordLive === true ? 'in-attesa' : 'non-attiva',
+        recordingResourceId: null,
+        recordingSid: null,
+        recordingUid: null,
+        recordingUrl: null,
+        recordingVideoId: null,
+        recordingMomentId: null,
+        recordingError: null,
         streamId: null,
         playbackUrl: null,
         streamMode: provider.name,
@@ -974,6 +1684,39 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       return dataStore.getById('lives', liveId);
     },
 
+    // Lo SPETTATORE entra nel canale video come pubblico
+    // (release 1.4.8 — buco trovato nella verifica dirette
+    // TikTok): il provider Agora aveva già joinAsViewer (ruolo
+    // audience, il video del conduttore si aggancia a
+    // joinOptions.remoteElement), ma il SERVIZIO non lo esponeva
+    // e la schermata non lo chiamava mai: chi guardava una
+    // diretta vedeva il palco VUOTO, a meno di essere conduttore
+    // o ospite in onda. Ora la visione è un ingresso vero; se il
+    // provider ripiega (Agora non configurato, token mancante,
+    // SDK non raggiungibile) l'esito dichiara il motivo
+    // (streamFallback) e la schermata lo mostra, mai un palco
+    // vuoto senza spiegazioni.
+    async watchLive(liveId, user, joinOptions = {}) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      if (String(live.hostId) === String(user?.id || '')) return { ok: false, errors: ['Sei il conduttore: il tuo video è già sul palco.'] };
+      if (typeof provider.joinAsViewer !== 'function') return { ok: false, errors: ['Il servizio video non supporta la visione delle dirette.'] };
+      const stream = await provider.joinAsViewer(live, { ...joinOptions, uid: user?.id });
+      if (stream?.fallback) {
+        return { ok: false, errors: ['Il video della diretta non è partito su questo dispositivo.'], streamFallback: stream.fallback, streamMode: stream.mode || provider.name };
+      }
+      return { ok: true, errors: [], item: live, streamMode: stream?.mode || provider.name, role: 'spettatore' };
+    },
+
+    // Lo spettatore smette di guardare: chiude la SUA sessione di
+    // visione (il provider lascia il canale); la diretta del
+    // conduttore non viene toccata.
+    async stopWatchingLive() {
+      try { await provider.stop(); } catch { /* sessione già chiusa */ }
+      return { ok: true, errors: [] };
+    },
+
     followColleague(followerId, followedId) {
       const existing = dataStore.query('follows', f => f.followerId === followerId && f.followedId === followedId);
       if (existing.length) return { ok: true, errors: [], item: existing[0], alreadyFollowing: true };
@@ -1026,7 +1769,7 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
     // usano questa, non listLives, per non far trapelare le private.
     // Deduplicate per id (1.4.3): mai la stessa diretta due volte.
     listLivesFor(userId, stateFilter) {
-      const items = dedupeById(dataStore.list('lives').filter(live => liveVisibleTo(live, userId)));
+      const items = dedupeById(dataStore.list('lives').filter(live => liveVisibleTo(live, userId) && !isLiveStale(live)));
       return stateFilter ? items.filter(live => live.state === stateFilter) : items;
     },
 
@@ -1066,6 +1809,97 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
             title: 'Mani nel Mondo — invito in diretta',
             body: `${live.hostName} ti invita a trasmettere con lui: «${live.title}».`,
             data: { type: 'invito-ospite-diretta', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    // Lo SPETTATORE chiede di entrare in diretta (release 1.4.8,
+    // stile TikTok): crea il suo record ospite con stato
+    // «richiesta» sul documento della diretta e avvisa il
+    // conduttore (notifica in app + push best-effort). Le regole
+    // Firestore pubblicate permettono già a ogni iscritto di
+    // aggiornare SOLO i campi ospiti (guestInvites, guestIds,
+    // onAirGuestIds) dei documenti lives: nessuna modifica alle
+    // regole. Il conduttore risponde con respondLiveGuestRequest:
+    // accettata → stato «accettato» e lo spettatore va in onda
+    // con joinLiveGuest, come un invitato.
+    async requestLiveGuest(liveId, user) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Puoi chiedere di entrare solo durante la diretta.'] };
+      const userId = String(user?.id || '');
+      if (!userId) return { ok: false, errors: ['Manca il tuo account per la richiesta.'] };
+      if (userId === String(live.hostId)) return { ok: false, errors: ['Sei il conduttore di questa diretta: sei già in onda.'] };
+      const invites = Array.isArray(live.guestInvites) ? [...live.guestInvites] : [];
+      const existing = invites.find(g => String(g.userId) === userId);
+      if (existing && ['invitato', 'accettato', 'in-onda', 'richiesta'].includes(existing.status)) {
+        return { ok: true, errors: [], item: live, alreadyStatus: existing.status };
+      }
+      const now = new Date().toISOString();
+      const record = { userId, userName: String(user?.name || ''), status: 'richiesta', invitedAt: now, requestedAt: now, respondedAt: null };
+      const next = existing ? invites.map(g => (String(g.userId) === userId ? record : g)) : [...invites, record];
+      const updated = dataStore.update('lives', liveId, { guestInvites: next, guestIds: [...new Set([...(live.guestIds || []), userId])] });
+      dataStore.insert('notifications', {
+        userId: live.hostId,
+        type: 'richiesta-ospite-diretta',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: `${record.userName || 'Uno spettatore'} chiede di entrare in diretta con te in «${live.title}»: apri la diretta per accettare o rifiutare.`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: live.hostId,
+            title: 'Mani nel Mondo — richiesta ospite',
+            body: `${record.userName || 'Uno spettatore'} chiede di entrare nella tua diretta «${live.title}».`,
+            data: { type: 'richiesta-ospite-diretta', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    // Il conduttore risponde a una RICHIESTA di uno spettatore:
+    // accetta → lo spettatore diventa ospite «accettato» (può
+    // andare in onda con joinLiveGuest) e riceve la notifica;
+    // rifiuta → stato «rifiutato», la richiesta è chiusa (lo
+    // spettatore può chiederla di nuovo più avanti).
+    async respondLiveGuestRequest(liveId, hostId, userId, accept) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può rispondere alle richieste.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Nessuna richiesta da questo spettatore.'] };
+      if (invite.status !== 'richiesta') return { ok: false, errors: ['Hai già risposto a questa richiesta.'] };
+      const now = new Date().toISOString();
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId)
+        ? { ...g, status: accept ? 'accettato' : 'rifiutato', respondedAt: now }
+        : g);
+      const updated = dataStore.update('lives', liveId, { guestInvites: next });
+      dataStore.insert('notifications', {
+        userId: String(userId),
+        type: 'risposta-richiesta-ospite',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: accept
+          ? `${live.hostName} ha accettato la tua richiesta: apri la diretta «${live.title}» e tocca «Vai in onda come ospite».`
+          : `${live.hostName} non ha accettato la tua richiesta di entrare in diretta in «${live.title}».`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: String(userId),
+            title: 'Mani nel Mondo — richiesta ospite',
+            body: accept
+              ? `${live.hostName} ha accettato la tua richiesta: puoi entrare in diretta.`
+              : `${live.hostName} non ha accettato la tua richiesta di entrare in diretta.`,
+            data: { type: 'risposta-richiesta-ospite', liveId: live.id }
           });
         } catch { /* push mancata: la notifica in app resta */ }
       }
@@ -1145,6 +1979,15 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
     liveGuestInvitesFor(userId) {
       return dataStore.query('lives', live => live.state === 'in-diretta'
         && (live.guestInvites || []).some(g => String(g.userId) === String(userId || '') && g.status === 'invitato'));
+    },
+
+    // Richieste ospite in attesa sulle dirette CONDOTTE
+    // dall'utente (release 1.4.8): la schermata del conduttore le
+    // elenca con Accetta/Rifiuta.
+    liveGuestRequestsFor(hostId) {
+      return dataStore.query('lives', live => live.state === 'in-diretta'
+        && String(live.hostId) === String(hostId || '')
+        && (live.guestInvites || []).some(g => g.status === 'richiesta'));
     },
 
     // --- Reazioni condivise (1.4.2) -------------------------------
@@ -1233,6 +2076,143 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
         .slice()
         .reverse()
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    },
+
+    // --- Match in diretta (1.4.8) ---------------------------------
+    // Il conduttore sfida un ospite IN ONDA (meccanismo ospiti):
+    // il match dura MATCH_DURATION_SECONDS e vive sul documento
+    // della diretta. I punti NON si scrivono sul documento: si
+    // calcolano dagli eventi condivisi (regali della diretta +
+    // like del match), così ogni dispositivo vede gli stessi
+    // numeri in tempo reale e nessuno può gonfiare il proprio
+    // punteggio scrivendolo da sé.
+
+    startMatch(liveId, host, rival) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Il match si avvia solo durante la diretta.'] };
+      if (String(live.hostId) !== String(host?.id || '')) return { ok: false, errors: ['Solo il conduttore può avviare un match.'] };
+      const rivalId = String(rival?.id || '');
+      if (!rivalId) return { ok: false, errors: ['Manca il rivale del match.'] };
+      if (rivalId === String(live.hostId)) return { ok: false, errors: ['Non puoi sfidare te stesso.'] };
+      const current = sanitizeMatch(live.match);
+      if (current && current.state === 'in-corso') return { ok: false, errors: ['C’è già un match in corso in questa diretta.'] };
+      const invite = liveGuestInvite(live, rivalId);
+      const onAir = (Array.isArray(live.onAirGuestIds) ? live.onAirGuestIds : []).map(String).includes(rivalId) || invite?.status === 'in-onda';
+      if (!onAir) return { ok: false, errors: ['Il rivale deve essere in onda con te: prima deve entrare come ospite in diretta.'] };
+      const now = new Date();
+      const match = {
+        hostId: String(live.hostId),
+        hostName: String(live.hostName || ''),
+        rivalId,
+        rivalName: String(rival?.name || invite?.userName || ''),
+        startedAt: now.toISOString(),
+        endsAt: new Date(now.getTime() + MATCH_DURATION_SECONDS * 1000).toISOString(),
+        state: 'in-corso',
+        winnerId: null,
+        finalScores: null,
+        finishedAt: null
+      };
+      const updated = dataStore.update('lives', liveId, { match });
+      if (!updated.ok) return updated;
+      dataStore.insert('notifications', {
+        userId: rivalId,
+        type: 'match-diretta',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: `${live.hostName} ti ha sfidato in un match in diretta da ${MATCH_DURATION_SECONDS / 60} minuti: il pubblico decide con regali e like!`,
+        read: false
+      });
+      return { ok: true, errors: [], item: updated.item, match };
+    },
+
+    // Like del match: evento condiviso (messages, kind
+    // «like-match», targetId = parte sostenuta), 1 punto.
+    sendMatchLike(liveId, input) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['I like del match sono aperti solo durante la diretta.'] };
+      const match = sanitizeMatch(live.match);
+      if (!match || match.state !== 'in-corso') return { ok: false, errors: ['Nessun match in corso in questa diretta.'] };
+      if (Date.now() > Date.parse(match.endsAt)) return { ok: false, errors: ['Il match è finito: i like non contano più.'] };
+      const targetId = String(input?.targetId || '');
+      if (targetId !== match.hostId && targetId !== match.rivalId) return { ok: false, errors: ['Parte del match non valida.'] };
+      const fromId = String(input?.fromId || '');
+      if (!fromId) return { ok: false, errors: ['Manca il tuo account per il like.'] };
+      if (fromId === targetId) return { ok: false, errors: ['Non puoi mettere like a te stesso nel match.'] };
+      return dataStore.insert('messages', {
+        fromId,
+        authorName: String(input?.authorName || ''),
+        text: '👍',
+        liveId,
+        kind: 'like-match',
+        targetId
+      });
+    },
+
+    listMatchLikes(liveId) {
+      return dataStore.query('messages', message => message.liveId === liveId && message.kind === 'like-match');
+    },
+
+    // Classifica del match calcolata ORA dagli eventi condivisi:
+    // punti, secondi rimasti, stato effettivo (un match scaduto
+    // risulta «finito» con vincitore calcolato anche prima che il
+    // conduttore lo chiuda con finishMatch).
+    matchStandings(liveId) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const match = sanitizeMatch(live.match);
+      if (!match) return { ok: true, errors: [], match: null, standings: null, state: null, winnerId: null, remainingSeconds: 0, expired: false };
+      const gifts = dataStore.query('gifts', g => String(g.liveId) === String(liveId));
+      const likes = dataStore.query('messages', message => message.liveId === liveId && message.kind === 'like-match');
+      const scores = (match.state === 'finito' && match.finalScores) ? match.finalScores : matchScoreFromEvents(match, gifts, likes);
+      const nowMs = Date.now();
+      const expired = match.state === 'in-corso' && nowMs > Date.parse(match.endsAt);
+      const state = expired ? 'finito' : match.state;
+      const winnerId = match.state === 'finito' ? match.winnerId : (expired ? matchWinnerId(match, scores) : null);
+      const remainingSeconds = match.state === 'in-corso' ? Math.max(0, Math.ceil((Date.parse(match.endsAt) - nowMs) / 1000)) : 0;
+      return {
+        ok: true,
+        errors: [],
+        match,
+        standings: {
+          host: { userId: match.hostId, name: match.hostName, ...scores.host },
+          rival: { userId: match.rivalId, name: match.rivalName, ...scores.rival }
+        },
+        state,
+        winnerId,
+        remainingSeconds,
+        expired
+      };
+    },
+
+    // Chiusura del match: allo scadere (chiunque lo chieda) o
+    // prima, solo dal conduttore. Congela punteggi e vincitore
+    // sul documento. Idempotente: un match già finito resta com'è.
+    finishMatch(liveId, byUserId) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      const match = sanitizeMatch(live.match);
+      if (!match) return { ok: false, errors: ['Nessun match in questa diretta.'] };
+      if (match.state === 'finito') return { ok: true, errors: [], item: live, match, alreadyFinished: true };
+      const expired = Date.now() >= Date.parse(match.endsAt);
+      if (!expired && String(byUserId || '') !== String(live.hostId)) {
+        return { ok: false, errors: ['Il match si chiude allo scadere del tempo, o prima solo dal conduttore.'] };
+      }
+      const gifts = dataStore.query('gifts', g => String(g.liveId) === String(liveId));
+      const likes = dataStore.query('messages', message => message.liveId === liveId && message.kind === 'like-match');
+      const scores = matchScoreFromEvents(match, gifts, likes);
+      const finished = {
+        ...match,
+        state: 'finito',
+        winnerId: matchWinnerId(match, scores),
+        finalScores: scores,
+        finishedAt: new Date().toISOString()
+      };
+      const updated = dataStore.update('lives', liveId, { match: finished });
+      if (!updated.ok) return updated;
+      return { ok: true, errors: [], item: updated.item, match: finished, winnerId: finished.winnerId };
     }
   };
 }

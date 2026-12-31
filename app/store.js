@@ -20,6 +20,10 @@ export const DATA_COLLECTIONS = ['profiles', 'jobPosts', 'marketItems', 'reviews
   // (punti classifica), regali virtuali delle dirette e registro
   // monete del portafoglio interno.
   'gameResults', 'gifts', 'coinLedger',
+  // Gruppi social (release 1.5.8): post delle bacheche dei
+  // gruppi e loro commenti (i gruppi stanno nella collezione
+  // «groups» condivisa con le Novità).
+  'groupPosts', 'groupComments',
   // Sfide tra persone ai giochi (release 1.2.6): sfide asincrone
   // con sfidante, sfidato, gioco, mestiere e punteggi.
   'gameChallenges',
@@ -37,7 +41,20 @@ export const DATA_COLLECTIONS = ['profiles', 'jobPosts', 'marketItems', 'reviews
   'liveProducts', 'liveAuctions',
   // Pagamenti veloci Stripe Connect (blocco F): ordini Shop con
   // commissione piattaforma 6%, stato e scadenza di pagamento.
-  'orders'];
+  'orders',
+  // Like alle storie (release 1.4.9): un documento per storia e
+  // persona (id «{storyId}__{uid}», campo fromId = chi mette like).
+  // Commenti e reazioni ai momenti NON sono qui: vivono nelle
+  // sottocollezioni dinamiche moments/{id}/comments e
+  // moments/{id}/reactions (pattern sotto, come i messaggi chat).
+  'storyLikes',
+  // Premio video visti (release 1.5.4): visualizzazioni uniche
+  // dei video pubblicati (videoViews, un documento per video e
+  // spettatore, id «{videoId}__{uid}») e premio una tantum
+  // accreditato (videoPrizes, un documento per utente, id = uid).
+  'videoViews', 'videoPrizes',
+  // Reazioni emoji ai messaggi di chat (1.5.5).
+  'chatReactions'];
 
 // I messaggi di una conversazione privata stanno nella
 // sottocollezione Firestore conversations/{id}/messages: il nome
@@ -51,6 +68,21 @@ export function isChatMessagesCollection(name) {
 export const AUCTION_BIDS_PATTERN = /^liveAuctions\/[^/]+\/bids$/;
 export function isAuctionBidsCollection(name) {
   return typeof name === 'string' && AUCTION_BIDS_PATTERN.test(name);
+}
+
+// Commenti e reazioni ai momenti/post (release 1.4.9): vivono nelle
+// sottocollezioni Firestore moments/{id}/comments e
+// moments/{id}/reactions, nomi dinamici come i messaggi delle chat.
+// Prima della 1.4.9 commenti e reazioni erano SOLO locali (stato sul
+// dispositivo): gli altri telefoni non li vedevano mai.
+export const MOMENT_COMMENTS_PATTERN = /^moments\/[^/]+\/comments$/;
+export function isMomentCommentsCollection(name) {
+  return typeof name === 'string' && MOMENT_COMMENTS_PATTERN.test(name);
+}
+
+export const MOMENT_REACTIONS_PATTERN = /^moments\/[^/]+\/reactions$/;
+export function isMomentReactionsCollection(name) {
+  return typeof name === 'string' && MOMENT_REACTIONS_PATTERN.test(name);
 }
 
 function dataRandomHex(bytes) {
@@ -138,6 +170,112 @@ export function validateStory(input) {
   if (!['foto', 'video'].includes(data.mediaType)) errors.push('La storia deve essere una foto o un video.');
   if (data.mediaType === 'video' && Number.isFinite(Number(data.durationSec)) && Number(data.durationSec) > 120) errors.push('Video troppo lungo per una storia: massimo 120 secondi.');
   if (String(data.caption ?? '').length > 200) errors.push('Testo della storia troppo lungo: massimo 200 caratteri.');
+  return errors;
+}
+
+// --- Commenti, reazioni ai momenti e like alle storie (1.4.9) --------
+// Tipi di reazione ai momenti: «like» è il «Mi emoziona» del feed,
+// «complimenti» è la reazione tipica di Mani nel Mondo. Un documento
+// per persona, momento e tipo (id «{tipo}__{uid}»): mettere e
+// togliere la reazione è creare o cancellare il PROPRIO documento.
+export const MOMENT_REACTION_KINDS = ['like', 'complimenti'];
+
+// Reazioni libere (1.5.5): oltre a like/complimenti, una reazione
+// può essere QUALSIASI singola emoji scelta dal selettore
+// completo (es. 🔥, ❤️, 👨‍🔧 ZWJ, 🇮🇹 bandiera, 1️⃣ keycap).
+// Testo libero NON è una reazione: niente lettere, niente spazi,
+// serve almeno un pittogramma (o una coppia di indicatori
+// regionali, o una sequenza keycap).
+const EMOJI_KIND_PATTERN = /^(?:\p{Regional_Indicator}{2}|[0-9#*]️?\u20E3|(?:\p{Extended_Pictographic}|️|‍|[\u{1F3FB}-\u{1F3FF}])+)$/u;
+
+export function isFreeEmojiKind(kind) {
+  const value = String(kind || '');
+  if (!value || value.length > 16) return false;
+  if (/\s/u.test(value)) return false;
+  return EMOJI_KIND_PATTERN.test(value);
+}
+
+export function validateMomentComment(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.authorId ?? '').trim()) errors.push('Commento senza autore.');
+  if (!String(data.authorName ?? '').trim()) errors.push('Commento senza nome dell’autore.');
+  const text = String(data.text ?? '').trim();
+  if (!text) errors.push('Scrivi il commento prima di inviarlo.');
+  if (text.length > 500) errors.push('Commento troppo lungo: massimo 500 caratteri.');
+  return errors;
+}
+
+export function validateMomentReaction(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.fromId ?? '').trim()) errors.push('Reazione senza autore.');
+  // Tipi classici oppure una singola emoji libera (1.5.5).
+  if (!MOMENT_REACTION_KINDS.includes(data.kind) && !isFreeEmojiKind(data.kind)) errors.push('Tipo di reazione non valido.');
+  return errors;
+}
+
+// Reazione emoji a un MESSAGGIO di chat (1.5.5): un documento per
+// messaggio e persona (id «{messageId}__{uid}»): la persona ha UNA
+// reazione per messaggio; cambiarla aggiorna il doc, ritoccare la
+// stessa la toglie (lo decide il servizio in src/chat.js). kind è
+// sempre una singola emoji libera.
+export function validateChatReaction(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.messageId ?? '').trim()) errors.push('Reazione senza messaggio.');
+  if (!String(data.conversationId ?? '').trim()) errors.push('Reazione senza conversazione.');
+  if (!String(data.fromId ?? '').trim()) errors.push('Reazione senza autore.');
+  if (!isFreeEmojiKind(data.kind)) errors.push('Reazione non valida: serve una singola emoji.');
+  return errors;
+}
+
+export function validateStoryLike(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.storyId ?? '').trim()) errors.push('Like senza storia.');
+  if (!String(data.fromId ?? '').trim()) errors.push('Like senza autore.');
+  // Like multipli (1.5.2): il documento porta «count», quanti
+  // like ha dato quella persona a quella storia. Se presente
+  // deve essere un intero tra 1 e 100; i documenti nati prima
+  // della 1.5.2 non lo hanno e valgono 1 (assenza accettata).
+  if (data.count !== undefined && data.count !== null) {
+    if (!Number.isInteger(data.count) || data.count < 1 || data.count > 100) {
+      errors.push('Conteggio like non valido: deve essere un intero tra 1 e 100.');
+    }
+  }
+  return errors;
+}
+
+// Visualizzazione unica di un video pubblicato (release 1.5.4,
+// Premio video): un documento per video e spettatore. L'autore
+// del video non conta MAI come visualizzazione di se stesso.
+export function validateVideoView(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.videoId ?? '').trim()) errors.push('Visualizzazione senza video.');
+  if (!String(data.viewerId ?? '').trim()) errors.push('Visualizzazione senza spettatore.');
+  if (!String(data.authorId ?? '').trim()) errors.push('Visualizzazione senza autore del video.');
+  if (String(data.viewerId || '') && String(data.viewerId || '') === String(data.authorId || '')) {
+    errors.push('L’autore non conta come visualizzazione del proprio video.');
+  }
+  return errors;
+}
+
+// Premio video visti (release 1.5.4): un solo documento per
+// utente (id = uid), accredito una tantum di 250 monete a 100
+// video qualificati. Importo e traguardo sono quelli decisi da
+// Ivan: il validatore li fissa, un documento diverso è rifiutato.
+export function validateVideoPrize(input) {
+  const data = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  if (!String(data.userId ?? '').trim()) errors.push('Premio senza utente.');
+  if (!Number.isInteger(data.coins) || data.coins !== 250) errors.push('Importo del premio non valido: deve essere 250 monete.');
+  if (data.qualifiedCount !== undefined && data.qualifiedCount !== null) {
+    if (!Number.isInteger(data.qualifiedCount) || data.qualifiedCount < 100) {
+      errors.push('Conteggio video qualificati non valido per il premio: minimo 100.');
+    }
+  }
   return errors;
 }
 
@@ -352,8 +490,9 @@ export function validateGameResult(input) {
 // Novità «Sfida tra Nazioni»). Forma del record: sfidante e sfidato
 // (id e nome), gioco, mestiere scelto, punteggio dello sfidante,
 // punteggio dello sfidato (null finché non gioca) e stato
-// ('in-attesa' | 'completata'). Niente auto-sfide; punteggi interi
-// entro il tetto del gioco.
+// ('in-attesa' | 'completata' | 'rifiutata' — il rifiuto è della
+// release 1.5.0). Niente auto-sfide; punteggi interi entro il
+// tetto del gioco.
 export function validateGameChallenge(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
@@ -384,7 +523,7 @@ export function validateGameChallenge(input) {
     errors.push('Punteggio dello sfidante non valido.');
   }
   const status = String(data.status || '');
-  if (!['in-attesa', 'completata'].includes(status)) errors.push('Stato della sfida non valido.');
+  if (!['in-attesa', 'completata', 'rifiutata'].includes(status)) errors.push('Stato della sfida non valido.');
   if (status === 'completata') {
     const opponentScore = Number(data.opponentScore);
     if (data.opponentScore === null || data.opponentScore === undefined || data.opponentScore === ''
@@ -392,7 +531,12 @@ export function validateGameChallenge(input) {
       errors.push('Punteggio dello sfidato non valido.');
     }
   } else if (data.opponentScore !== null && data.opponentScore !== undefined) {
-    errors.push('La sfida in attesa non può avere il punteggio dello sfidato.');
+    // 'in-attesa' e 'rifiutata' (release 1.5.0): chi non ha
+    // giocato — perché non ha ancora giocato o perché ha
+    // rifiutato — non ha un punteggio.
+    errors.push(status === 'rifiutata'
+      ? 'La sfida rifiutata non può avere il punteggio dello sfidato.'
+      : 'La sfida in attesa non può avere il punteggio dello sfidato.');
   }
   if (data.trade !== undefined && String(data.trade).length > 80) errors.push('Mestiere della sfida troppo lungo.');
   return errors;
@@ -447,7 +591,11 @@ export function validateConversation(input) {
 // (può essere vuoto: conta il media). Almeno uno dei due deve
 // esserci: un messaggio senza testo e senza media è vuoto.
 export const CHAT_MESSAGE_MAX = 1000;
-export const CHAT_MEDIA_TYPES = ['foto', 'video', 'audio'];
+// 'gif' aggiunta nella 1.4.8 (richiesta di Ivan: emoticon e
+// tante GIF nei messaggi): la GIF è un tipo a sé, così in chat si
+// rende sempre come immagine animata e nell'elenco conversazioni
+// l'anteprima dice «GIF», non «Foto».
+export const CHAT_MEDIA_TYPES = ['foto', 'video', 'audio', 'gif'];
 export function validateChatMessage(input) {
   const data = input && typeof input === 'object' ? input : {};
   const errors = [];
@@ -568,7 +716,7 @@ export function validateCoinEntry(input) {
   novitaRequired(data, 'userId', 'Manca il proprietario delle monete.', errors);
   const delta = Number(data.delta);
   if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1000000) errors.push('Movimento monete non valido.');
-  const reasons = ['bonus-benvenuto', 'acquisto', 'regalo-inviato', 'regalo-ricevuto', 'ai-video', 'ai-rimborso'];
+  const reasons = ['bonus-benvenuto', 'acquisto', 'regalo-inviato', 'regalo-ricevuto', 'ai-video', 'ai-rimborso', 'premio-video'];
   if (!reasons.includes(String(data.reason || ''))) errors.push('Motivo del movimento monete non valido.');
   return errors;
 }
@@ -635,7 +783,7 @@ export function validateAuctionBid(input) {
   return errors;
 }
 
-const DATA_VALIDATORS = { jobPosts: validateJobPost, marketItems: validateMarketItem, reviews: validateReview, messages: validateMessage, follows: validateFollow, notifications: validateNotification, stories: validateStory,
+const DATA_VALIDATORS = { jobPosts: validateJobPost, marketItems: validateMarketItem, reviews: validateReview, messages: validateMessage, follows: validateFollow, notifications: validateNotification, stories: validateStory, storyLikes: validateStoryLike, videoViews: validateVideoView, videoPrizes: validateVideoPrize, chatReactions: validateChatReaction,
   questions: validateQuestion, groups: validateGroup, shiftSwaps: validateShiftSwap, sosRequests: validateSosRequest, priceItems: validatePriceItem, colleagueSearches: validateColleagueSearch, mentorOffers: validateMentorOffer, nightPosts: validateNightPost, challenges: validateChallenge, radioPosts: validateRadioPost, lessons: validateLesson, familyStories: validateFamilyStory, fairEvents: validateFairEvent, beforeAfter: validateBeforeAfter, tricks: validateTrick, badges: validateBadge, referrals: validateReferral, photoVotes: validatePhotoVote,
   gameResults: validateGameResult, gifts: validateGift, coinLedger: validateCoinEntry, gameChallenges: validateGameChallenge, aiVideos: validateAiVideo,
   conversations: validateConversation, calls: validateCall, liveProducts: validateLiveProduct, liveAuctions: validateLiveAuction, orders: validateOrder };
@@ -646,10 +794,13 @@ export function dataValidatorFor(name) {
   if (DATA_VALIDATORS[name]) return DATA_VALIDATORS[name];
   if (isChatMessagesCollection(name)) return validateChatMessage;
   if (isAuctionBidsCollection(name)) return validateAuctionBid;
+  if (isMomentCommentsCollection(name)) return validateMomentComment;
+  if (isMomentReactionsCollection(name)) return validateMomentReaction;
   return null;
 }
 export function isKnownCollection(name) {
-  return DATA_COLLECTIONS.includes(name) || isChatMessagesCollection(name) || isAuctionBidsCollection(name);
+  return DATA_COLLECTIONS.includes(name) || isChatMessagesCollection(name) || isAuctionBidsCollection(name)
+    || isMomentCommentsCollection(name) || isMomentReactionsCollection(name);
 }
 
 export function sanitizeDataStore(value) {
@@ -659,10 +810,12 @@ export function sanitizeDataStore(value) {
     const items = Array.isArray(source[name]) ? source[name] : [];
     clean[name] = items.filter(item => item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string' && item.id);
   }
-  // Sottocollezioni dinamiche (messaggi delle chat private): si
-  // conservano le chiavi riconosciute dallo schema dedicato.
+  // Sottocollezioni dinamiche (messaggi delle chat private,
+  // commenti e reazioni ai momenti): si conservano le chiavi
+  // riconosciute dagli schemi dedicati.
   for (const name of Object.keys(source)) {
-    if (isChatMessagesCollection(name) || isAuctionBidsCollection(name)) {
+    if (isChatMessagesCollection(name) || isAuctionBidsCollection(name)
+      || isMomentCommentsCollection(name) || isMomentReactionsCollection(name)) {
       const items = Array.isArray(source[name]) ? source[name] : [];
       clean[name] = items.filter(item => item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string' && item.id);
     }

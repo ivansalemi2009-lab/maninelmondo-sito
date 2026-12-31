@@ -8,7 +8,7 @@
 // creare due conversazioni diverse. Solo i due partecipanti
 // possono leggere e scrivere (regole Firestore dedicate).
 // ------------------------------------------------------------------
-import { CHAT_MEDIA_TYPES, CHAT_MESSAGE_MAX } from './store.js';
+import { CHAT_MEDIA_TYPES, CHAT_MESSAGE_MAX, isFreeEmojiKind } from './store.js';
 
 export function chatConversationIdFor(userA, userB) {
   return [String(userA || ''), String(userB || '')].sort().join('__');
@@ -31,6 +31,23 @@ export function chatUnreadFor(conversation, userId) {
 
 export function chatTotalUnread(conversations, userId) {
   return (conversations || []).reduce((sum, conv) => sum + chatUnreadFor(conv, userId), 0);
+}
+
+// Riepilogo delle reazioni di UN messaggio di chat (1.5.5): per
+// ogni emoji, conteggio e se è la mia. Puro, per i test e la
+// schermata (chip sotto la bolla).
+export function summarizeMessageReactions(reactions, messageId, myId) {
+  const byKind = new Map();
+  for (const reaction of reactions || []) {
+    if (String(reaction?.messageId || '') !== String(messageId || '')) continue;
+    const kind = String(reaction.kind || '');
+    if (!isFreeEmojiKind(kind)) continue;
+    const entry = byKind.get(kind) || { kind, count: 0, mine: false };
+    entry.count += 1;
+    if (String(reaction.fromId || '') === String(myId || '')) entry.mine = true;
+    byKind.set(kind, entry);
+  }
+  return [...byKind.values()].sort((a, b) => b.count - a.count);
 }
 
 let chatSeq = 0;
@@ -171,8 +188,46 @@ export function createChatService(store) {
       }
       const text = String(media?.text ?? '').trim();
       if (text.length > CHAT_MESSAGE_MAX) return { ok: false, errors: [`Didascalia troppo lunga: massimo ${CHAT_MESSAGE_MAX} caratteri.`] };
-      const labels = { foto: '📷 Foto', video: '🎥 Video', audio: '🎤 Messaggio vocale' };
+      const labels = { foto: '📷 Foto', video: '🎥 Video', audio: '🎤 Messaggio vocale', gif: '🎞️ GIF animata' };
       return appendMessage(conv, sender, { text, mediaUrl, mediaType }, text || labels[mediaType]);
+    },
+
+    // Reazioni emoji ai messaggi (1.5.5): un documento per
+    // messaggio e persona nella collezione «chatReactions» (id
+    // «{messageId}__{uid}»). Toccare un'emoji la mette; ritoccare
+    // la stessa la toglie; toccarne un'altra la sostituisce.
+    async toggleMessageReaction(conversationId, messageId, user, kind) {
+      const conv = await getConversation(conversationId);
+      const notAllowed = participantError(conv, String(user?.id || ''));
+      if (notAllowed) return { ok: false, errors: [notAllowed] };
+      if (!isFreeEmojiKind(kind)) return { ok: false, errors: ['Reazione non valida: serve una singola emoji.'] };
+      const id = `${String(messageId || '')}__${String(user?.id || '')}`;
+      const existing = await store.getById('chatReactions', id);
+      if (existing && String(existing.kind) === String(kind)) {
+        const removed = await store.remove('chatReactions', id);
+        if (!removed.ok) return { ok: false, errors: removed.errors || ['Reazione non rimossa.'] };
+        return { ok: true, errors: [], active: false, kind };
+      }
+      if (existing) {
+        const updated = await store.update('chatReactions', id, { kind });
+        if (!updated.ok) return { ok: false, errors: updated.errors || ['Reazione non salvata.'] };
+        return { ok: true, errors: [], active: true, kind };
+      }
+      const inserted = await store.insert('chatReactions', {
+        id,
+        messageId: String(messageId || ''),
+        conversationId: String(conversationId || ''),
+        fromId: String(user?.id || ''),
+        fromName: String(user?.name || ''),
+        kind
+      });
+      if (!inserted.ok) return { ok: false, errors: inserted.errors || ['Reazione non salvata.'] };
+      return { ok: true, errors: [], active: true, kind };
+    },
+
+    async listMessageReactions(conversationId) {
+      const all = await store.list('chatReactions');
+      return all.filter(r => String(r.conversationId || '') === String(conversationId || ''));
     },
 
     async markConversationRead(conversationId, userId) {

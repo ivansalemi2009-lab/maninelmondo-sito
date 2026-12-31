@@ -1,12 +1,24 @@
-:root{color-scheme:light;--ink:#17212b;--muted:#5b6b7a;--blue:#123c69;--sky:#e8f2fb;--orange:#f59e0b;--card:#fff;--line:#d8e2ec;--danger:#b42318}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f7fa;color:var(--ink);padding-bottom:82px}
-.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:8px 12px;background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(18,60,105,.12)}.topbar-title{flex:1;min-width:0}.back-button{flex:0 0 auto;min-height:40px;padding:8px 11px;border:1px solid var(--line);background:var(--sky);color:var(--blue);font-weight:800;border-radius:999px}.back-button:disabled{opacity:.42;cursor:default}
+:root{color-scheme:light;--ink:#17212b;--muted:#5b6b7a;--blue:#123c69;--blue2:#1d6f8e;--sky:#e8f2fb;--orange:#f59e0b;--card:#fff;--line:#d8e2ec;--danger:#b42318}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f0f2f5;color:var(--ink);padding-bottom:82px}
+/* Distacco dalla barra di stato del telefono (1.7.0, prova
+   reale 1.6.1): l'app disegna a tutto schermo (edge-to-edge) e
+   barra alta, tasto Indietro e ricerca finivano SOTTO
+   l'orologio del telefono — toccando «Indietro» si colpiva la
+   barra di stato. Ora la barra alta lascia sempre almeno 14px
+   sopra, più l'eventuale spazio di sicurezza del telefono:
+   ogni comando in alto sta sotto l'orologio e si tocca senza
+   errori, impaginazione ordinata stile Facebook. */
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:max(14px,calc(env(safe-area-inset-top, 0px) + 8px)) 14px 10px;background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(18,60,105,.12)}
+/* Tasti che rispondono SUBITO (1.7.0): «manipulation» toglie il
+   ritardo del doppio tocco che i telefoni mettono sui comandi
+   web — al tocco, l'azione parte, senza attese. */
+button,a,[role="button"]{touch-action:manipulation}.topbar-title{flex:1;min-width:0}.back-button{flex:0 0 auto;min-height:40px;padding:8px 11px;border:1px solid var(--line);background:var(--sky);color:var(--blue);font-weight:800;border-radius:999px}.back-button:disabled{opacity:.42;cursor:default}
 .topbar h1{margin:0;font-size:1.18rem;color:var(--blue);white-space:nowrap}.eyebrow{margin:0 0 2px;font-size:.78rem;opacity:.86}.badge{background:var(--sky);color:var(--blue);border-radius:999px;padding:5px 10px;font-weight:700;font-size:.78rem}
 main{max-width:760px;margin:auto;padding:16px}.view{display:none}.view.active{display:block}.hero{background:linear-gradient(135deg,var(--blue),#1d6f8e);color:white;border-radius:22px;padding:22px;margin-bottom:16px}
 .hero h2{font-size:2rem;margin:0 0 8px}.stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.stats span{background:rgba(255,255,255,.16);padding:8px 11px;border-radius:999px}
 .search,.form label{display:grid;gap:6px;font-weight:650;margin:14px 0}input,select,textarea{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;background:white;color:var(--ink)}
 .pw-field{position:relative;display:block}.pw-field input{padding-right:52px}.pw-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:transparent;padding:8px;font-size:1.15rem;line-height:1;border-radius:50%}.pw-toggle[aria-pressed="true"]{background:var(--sky)}
-.feed{display:grid;gap:16px}.moment,.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:0 4px 18px rgba(18,60,105,.06)}
+.feed{display:grid;gap:16px}.moment,.card{background:var(--card);border:0;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(18,60,105,.08)}
 .video-sim{aspect-ratio:9/12;max-height:560px;border-radius:18px;background:linear-gradient(160deg,#123c69,#168aad 55%,#f59e0b);color:white;display:grid;place-items:center;text-align:center;padding:24px;position:relative;overflow:hidden}
 .video-sim:before{content:"";position:absolute;width:260px;height:260px;border:32px solid rgba(255,255,255,.13);border-radius:50%;right:-110px;top:-90px}
 .play{width:76px;height:76px;border-radius:50%;border:0;background:white;color:var(--blue);font-size:2rem;z-index:1}.video-sim h3,.video-sim p{z-index:1}.simulated{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.45);padding:5px 9px;border-radius:999px;font-size:.78rem}
@@ -18,14 +30,14 @@ button.primary{background:var(--blue);color:white;border-color:var(--blue);font-
 .catalog{display:grid;gap:10px;margin-top:14px}.catalog-item{background:white;border:1px solid var(--line);border-radius:16px;padding:13px}.catalog-item strong{display:block}.catalog-item span{color:var(--muted)}
 .form fieldset{border:1px solid var(--line);border-radius:16px}.check{display:flex!important;grid-template-columns:auto 1fr;align-items:start}.check input{width:auto;margin-top:3px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 video{width:100%;max-height:480px;border-radius:16px;background:black}.error{color:var(--danger);font-weight:700}.boot-diagnostics{margin:10px 4px 0;padding:8px 10px;border:1px dashed var(--danger);border-radius:10px;color:var(--danger);font-size:.82rem;line-height:1.45;word-break:break-word}.links{display:flex;gap:14px;flex-wrap:wrap;margin:18px 0}.links a{color:var(--blue);font-weight:700}
-.bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;align-items:end;padding:6px max(8px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -2px 14px rgba(18,60,105,.08)}
-.bottom-nav .nav-btn{position:relative;border:0;background:transparent;min-width:0;padding:6px 2px 2px;font-size:.72rem;font-weight:650;line-height:1.15;color:var(--muted);display:grid;justify-items:center;gap:3px;border-radius:14px}
+.bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;align-items:end;padding:4px max(8px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -2px 14px rgba(18,60,105,.08)}
+.bottom-nav .nav-btn{position:relative;border:0;background:transparent;min-width:0;padding:3px 2px 1px;font-size:.75rem;font-weight:700;line-height:1.15;color:#7b8a99;display:grid;justify-items:center;gap:2px;border-radius:14px}
 .bottom-nav .nav-btn svg{width:26px;height:26px;fill:currentColor}
-.bottom-nav .nav-btn .nav-badge{position:absolute;top:0;right:calc(50% - 24px)}
+.bottom-nav .nav-btn .nav-badge{position:absolute;top:0;right:calc(50% - 21px)}
 .bottom-nav .selected{background:transparent;font-weight:850;color:var(--blue)}
-.create-btn{width:56px;height:56px;margin:-26px auto 0;border-radius:50%;border:4px solid #f4f7fa;background:linear-gradient(140deg,var(--orange),#f97316);color:#fff;font-size:32px;font-weight:800;line-height:1;display:grid;place-items:center;box-shadow:0 8px 20px rgba(245,158,11,.45);cursor:pointer;padding:0}
+.create-btn{width:56px;height:56px;margin:-24px auto 0;border-radius:50%;border:4px solid #f0f2f5;background:linear-gradient(140deg,var(--orange),#f97316);color:#fff;font-size:30px;font-weight:800;line-height:1;display:grid;place-items:center;box-shadow:0 8px 20px rgba(245,158,11,.45);cursor:pointer;padding:0}
 dialog{border:0;border-radius:20px;max-width:min(92vw,460px);padding:20px}dialog::backdrop{background:rgba(0,0,0,.45)}
-#toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(20px);opacity:0;pointer-events:none;background:#17212b;color:white;padding:11px 15px;border-radius:999px;transition:.2s;z-index:10;max-width:92vw;text-align:center}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%) translateY(20px);opacity:0;pointer-events:none;background:#17212b;color:white;padding:11px 15px;border-radius:999px;transition:.2s;z-index:10;max-width:92vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%)}
 @media(max-width:560px){.grid2{grid-template-columns:1fr}.hero h2{font-size:1.65rem}.video-sim{aspect-ratio:4/5}}
 
@@ -36,10 +48,56 @@ dialog{border:0;border-radius:20px;max-width:min(92vw,460px);padding:20px}dialog
 .story-avatar.add{background:white;color:var(--blue);box-shadow:0 0 0 3px var(--line);font-size:1.7rem}
 .story-name{font-size:.74rem;color:var(--muted);text-align:center;line-height:1.15;overflow:hidden}
 .story-ring.active .story-avatar{box-shadow:0 0 0 4px var(--blue)}
-.story-viewer{flex-basis:100%;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px}
-.story-viewer img{width:100%;max-height:480px;object-fit:cover;border-radius:16px}
-.story-sim{aspect-ratio:9/12;max-height:420px}
-.story-meta{display:grid;gap:6px;margin-top:10px}
+/* Visualizzatore STORIE a schermo intero (release 1.4.8,
+   difetto 3 della prova reale 1.4.7: «clicco sulla storia, vedo
+   la storia piccola»). Prima .story-viewer era una scheda nel
+   flusso della striscia (flex-basis:100%, img max-height 480px):
+   ora è un overlay fisso a tutto schermo, media verticale
+   contenuta, meta in basso su gradiente, X per chiudere e
+   frecce ‹ › per scorrere tra le storie. */
+.story-viewer{position:fixed;inset:0;z-index:1300;background:#000;display:flex;flex-direction:column}
+.story-viewer[hidden]{display:none}
+.story-viewer .story-media{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.story-viewer .story-media img{width:100%;height:100%;max-height:100%;object-fit:contain;background:#000;border-radius:0}
+.story-viewer .story-media video{width:100%;height:100%;max-height:100%;object-fit:contain;background:#000;border-radius:0}
+.story-viewer .story-sim{color:#fff;text-align:center;padding:20px;aspect-ratio:auto;max-height:none}
+.story-viewer .story-media .video-sim{width:100%;height:100%;max-height:none;aspect-ratio:auto;border-radius:0}
+.story-viewer .video-sim .simulated{top:calc(64px + env(safe-area-inset-top));left:14px}
+.story-close{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;z-index:3;width:42px;height:42px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:1.15rem;cursor:pointer}
+.story-back{position:absolute;top:calc(24px + env(safe-area-inset-top));right:62px;z-index:3;min-height:38px;border:0;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:.92rem;font-weight:700;padding:7px 13px;cursor:pointer}
+.story-close{top:calc(24px + env(safe-area-inset-top))}
+/* Striscia di avanzamento e riga autore in alto, come nelle
+   storie dei social grandi (bozza approvata): segmenti sottili
+   su tutta la larghezza, sotto avatar e nome dell'autore. */
+.story-segs{position:absolute;top:calc(8px + env(safe-area-inset-top));left:12px;right:12px;z-index:4;display:flex;gap:4px;pointer-events:none}
+.story-seg{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.35)}
+.story-seg.done{background:rgba(255,255,255,.75)}
+.story-seg.current{background:#fff}
+.story-author{position:absolute;top:calc(24px + env(safe-area-inset-top));left:12px;z-index:3;display:flex;align-items:center;gap:8px;color:#fff;font-weight:700;font-size:.95rem;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.story-author .avatar-chip{width:34px;height:34px;font-size:.85rem;flex:0 0 auto}
+.story-author-time{font-weight:600;font-size:.82rem;opacity:.85}
+.story-like-fab{position:absolute;right:12px;bottom:calc(118px + env(safe-area-inset-bottom));z-index:3;display:flex;align-items:center;gap:6px;min-height:48px;border:0;border-radius:999px;background:#fff;color:#b42318;font-size:1.05rem;font-weight:700;padding:10px 18px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.story-like-fab.liked{background:#d21f3c;color:#fff}
+.story-like-fab.bump{animation:story-like-bump .35s ease}
+@keyframes story-like-bump{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+.stories-local-note{align-self:center;border:1px dashed var(--muted);color:var(--muted);border-radius:999px;padding:10px 14px;font-weight:700;white-space:nowrap}
+.story-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:44px;height:64px;border:0;background:rgba(0,0,0,.35);color:#fff;font-size:2rem;cursor:pointer}
+.story-nav.prev{left:0;border-radius:0 14px 14px 0}
+.story-nav.next{right:0;border-radius:14px 0 0 14px}
+.story-viewer .story-meta{position:absolute;left:0;right:0;bottom:0;padding:26px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.78));color:#fff;display:grid;gap:4px;margin-top:0}
+.story-viewer .story-meta p{margin:2px 0}
+/* Anello storie come nella bozza approvata (1.5.1): gradiente
+   arancione → rosa intorno all'avatar con bordo interno #f0f2f5;
+   per le storie già viste si ingrigisce SOLO l'anello (fino alla
+   1.5.0 l'anello era arancione pieno e a ingrigire era l'avatar).
+   «La tua storia»: avatar proprio con il «+» blu in basso a
+   destra, come nella bozza (prima era un cerchio bianco col ＋). */
+.story-ring-wrap{position:relative;width:68px;height:68px;border-radius:50%;padding:3px;background:linear-gradient(140deg,var(--orange),#e0245e);display:grid;place-items:center;flex:none}
+.story-ring-wrap.seen{background:#c3cedb}
+.story-ring-wrap .story-avatar{width:100%;height:100%;border:3px solid #f0f2f5;box-shadow:none}
+.story-ring.active .story-ring-wrap{box-shadow:0 0 0 3px var(--blue)}
+.story-plus{position:absolute;bottom:-2px;right:-2px;width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff;font-size:18px;font-weight:800;line-height:1;display:grid;place-items:center;border:3px solid #f0f2f5}
+.stories-error{align-self:center;border:1px dashed #d21f3c;color:#d21f3c;background:var(--card);border-radius:999px;padding:10px 14px;font-weight:700;cursor:pointer;white-space:nowrap}
 .feed{display:grid;gap:16px;scroll-snap-type:y proximity}
 .moment.reel{scroll-snap-align:start;overflow:hidden}
 /* Feed stile Facebook (richiesta di Ivan del 2026-12-28): il media del
@@ -62,6 +120,44 @@ dialog{border:0;border-radius:20px;max-width:min(92vw,460px);padding:20px}dialog
 .reel-rail .rail-complimenti{background:var(--orange);color:#231600;font-size:1.5rem;padding:12px 8px}
 .reel-rail .rail-complimenti.given{background:#ffd166;box-shadow:0 0 0 3px white}
 .live-badge{background:#b42318;color:white;border-radius:999px;padding:6px 12px;font-weight:800}
+/* Replay delle dirette (1.5.6): badge del momento video nato da
+   una registrazione cloud, nelle schede del feed e del profilo. */
+.replay-badge-row{margin:4px 0 8px}
+.replay-badge{background:#175cd3;color:white;border-radius:999px;padding:5px 11px;font-weight:800;font-size:.85rem}
+/* Visualizzazioni e algoritmo (1.5.7): marcatore dei post
+   suggeriti in Home, contatore nel rullo e titolo tendenza. */
+.suggested-tag{color:var(--blue);font-weight:700;font-size:.85rem;margin:2px 0 4px}
+.vviews{color:#fff;font-weight:700;font-size:.9rem;text-shadow:0 1px 4px rgba(0,0,0,.6);margin:2px 0}
+.trending-title{margin:14px 0 8px;font-size:1.05rem}
+.trending-grid{margin-bottom:14px}
+/* Gruppi (1.5.8): schede nella scoperta, testata del gruppo,
+   elenco membri e bacheca. */
+.groups-heading{margin:18px 0 8px}
+.groups-list{display:grid;gap:12px}
+.group-cover{width:100%;height:110px;object-fit:cover;border-radius:12px;margin-bottom:8px}
+.group-cover-big{width:100%;height:170px;object-fit:cover;border-radius:16px;margin-bottom:12px}
+.group-members{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.group-members li{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.group-member-actions{display:inline-flex;gap:6px}
+.group-post video{width:100%;border-radius:12px;margin:8px 0}
+/* Duetti (1.5.9): due video affiancati e sincronizzati nel
+   feed e nel rullo; studio di registrazione a due pannelli. */
+.duet-stage{display:flex;gap:4px;margin:6px 0}
+.duet-stage video{width:50%;min-width:0;border-radius:10px;background:#000}
+.duet-stage.reel-duet{position:absolute;inset:0;height:100%}
+.duet-stage.reel-duet video{position:relative;inset:auto;width:50%;height:100%;object-fit:cover;border-radius:0}
+.duet-credit{font-weight:700;color:var(--blue);margin:4px 0}
+.duet-credit .linklike{color:var(--blue);text-decoration:underline;background:none;border:0;font:inherit;cursor:pointer}
+.vduet{color:#fff;font-weight:700;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.duet-studio-stage{display:flex;gap:8px;margin:10px 0}
+.duet-studio-stage figure{flex:1;min-width:0;margin:0}
+.duet-studio-stage video{width:100%;border-radius:12px;background:#000;aspect-ratio:3/4;object-fit:cover}
+.duet-studio-stage figcaption{text-align:center;font-weight:700;margin-top:4px}
+.duet-controls{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#duet-preview{width:100%;border-radius:12px;background:#000}
+.filters-label{display:block;width:100%;font-weight:700;margin:8px 0 2px}
+.duet-masks{margin:8px 0}
+.duet-masks .chip{margin:2px}
 .comment.unread{border:1px solid var(--orange);background:#fff7e8}
 .back-link{display:inline-flex;align-items:center;min-height:44px;padding:10px 14px;border:1px solid var(--line);border-radius:999px;background:white;color:var(--blue);font-weight:800;text-decoration:none;margin-bottom:16px}
 /* Accesso solo con iscrizione (decisione di Ivan del 2026-12-26): da
@@ -168,9 +264,32 @@ body.auth-locked .bottom-nav{display:none}
 @keyframes game-medal{0%{transform:scale(.3) rotate(-14deg);opacity:0}60%{transform:scale(1.25) rotate(4deg)}100%{transform:scale(1) rotate(0);opacity:1}}
 
 /* Completamento 2026-12-28 — dirette: video, filtri, cuori, regali */
-.live-stage-wrap{position:relative;margin:10px 0;border-radius:16px;overflow:hidden;background:#0b1622}
-.live-video-stage{width:100%;aspect-ratio:16/9;background:#0b1622}
-.live-video-stage video{width:100%;height:100%;object-fit:cover}
+/* Release 1.6.1 — diretta A TUTTO SCHERMO (prova reale 1.6.0 di
+   Ivan, 2026-12-31: «le dirette il quadro è troppo piccolo,
+   dobbiamo farlo a sistema intero»). Causa del quadro piccolo:
+   il palco era `width:100%; aspect-ratio:16/9` dentro una scheda
+   della pagina, con margini e angoli arrotondati: su un telefono
+   verticale il video era una striscia in mezzo allo schermo.
+   Ora la schermata della diretta è uno strato fisso che copre
+   TUTTO lo schermo (stesso schema della schermata di chiamata
+   1.5.3), il video riempie bordo a bordo e i comandi stanno
+   SOPRA il video: titolo/chiusura in alto, pannello comandi
+   scorrevole in basso. */
+.live-screen{position:fixed;inset:0;height:100dvh;background:#000;z-index:60;overflow:hidden}
+.live-stage-wrap{position:absolute;inset:0;margin:0;border-radius:0;overflow:hidden;background:#000}
+.live-video-stage{position:absolute;inset:0;width:100%;height:100%;background:#000}
+.live-video-stage video{width:100%;height:100%;max-height:none;object-fit:cover;border-radius:0}
+.live-video-stage .live-stage-note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0}
+.live-topbar{position:absolute;top:0;left:0;right:0;z-index:3;display:flex;align-items:flex-start;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 28px;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent);color:#fff}
+.live-topbar-main{flex:1;min-width:0}
+.live-topbar h3{margin:2px 0;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.live-topbar p{margin:2px 0}
+.live-host-meta{color:#dbe6f2;font-size:.9rem;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.live-close-btn{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;font-size:1.15rem;font-weight:800;cursor:pointer}
+.live-ui{position:absolute;left:0;right:0;bottom:0;z-index:3;max-height:64dvh;overflow-y:auto;padding:30px 14px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(0deg,rgba(4,12,20,.88) 55%,transparent);color:#fff}
+.live-ui .muted{color:#cfdff0}
+.live-ui .live-guests,.live-ui .live-match{background:rgba(6,17,28,.55)}
+.live-ui #live-comments-list{max-height:26dvh;overflow-y:auto}
 .live-stage-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .live-overlay-symbol{position:absolute;top:-30px;font-size:22px;animation:overlay-fall 5s linear infinite}
 @keyframes overlay-fall{to{transform:translateY(340px) rotate(40deg);opacity:.15}}
@@ -251,6 +370,12 @@ body.auth-locked .bottom-nav{display:none}
 
 /* Release 1.3.0 — chat private, videochiamate, badge non letti */
 .nav-badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:999px;background:#c0392b;color:#fff;font-size:.72rem;font-weight:800;text-align:center;vertical-align:top}
+.nav-badge[hidden]{display:none}
+/* Schermate principali (le cinque schede della barra bassa):
+   niente pulsante «Indietro» nella barra alta, come nella bozza
+   approvata e nei social grandi — l'Indietro resta nelle
+   sotto-schermate (persona, gruppo, notifiche, menù…). */
+body.on-tab-view #back-button{display:none}
 .chat-messages{display:grid;gap:8px;max-height:46vh;overflow:auto;padding:6px 2px;margin:10px 0}
 .chat-bubble{max-width:82%;padding:9px 12px;border-radius:14px;background:var(--sky);border:1px solid var(--line);justify-self:start}
 .chat-bubble.mine{justify-self:end;background:#d9ecff}
@@ -275,16 +400,45 @@ body.auth-locked .bottom-nav{display:none}
 .call-stage{position:absolute;inset:0;background:#000}
 .call-remote{position:absolute;inset:0;display:grid;place-items:center;color:#cfe3f5;background:#0d1b29}
 .call-remote[hidden]{display:none}
-.call-remote>div,.call-remote video,.call-grid-cell>div,.call-grid-cell video{width:100%!important;height:100%!important;object-fit:cover}
+.call-remote>div,.call-remote video,.call-grid-cell>div,.call-grid-cell video{width:100%!important;height:100%!important;max-height:none!important;object-fit:cover;border-radius:0}
+/* Video remoto a tutto schermo (1.5.3): il player creato da
+   Agora dentro #call-remote esce dal flusso della griglia e
+   copre l'intero stage; col segnaposto in griglia prendeva
+   metà altezza e l'altra metà restava nera (prova reale 1.5.1).
+   Quando il video remoto parte davvero (classe has-remote-video
+   messa dal provider), il segnaposto si nasconde. */
+/* CAUSA VERA del «video a metà» rimasto sul telefono vero
+   (1.6.1, prova reale 1.6.0 di Ivan: «siete sempre a metà»):
+   la regola globale `video{max-height:480px}` in testa a questo
+   file (nata per i video dei post) tagliava l'elemento <video>
+   a 480px ANCHE con height:100%!important — max-height è una
+   proprietà separata e la 1.5.3 non l'aveva mai annullata.
+   Misurato in Chromium headless con la struttura vera del
+   player Agora 4.22 e un flusso 640×360: prima della correzione
+   il video rendeva 412×480 su schermo 412×915 (metà alta
+   video, metà bassa nera); con `max-height:none` sulle regole
+   dei video in tempo reale rende 412×915, tutto schermo.
+   Stesso annullamento sulle regole video di diretta e rullo. */
+.call-remote>div{position:absolute!important;inset:0!important}
+.call-remote.has-remote-video>span{display:none}
+/* Comandi a scomparsa (1.5.3): barra alta, riga filtri e barra
+   dei pulsanti svaniscono da soli dopo ~3 s senza tocchi
+   (classe chrome-hidden sulla schermata); l'anteprima di sé
+   resta sempre visibile. */
+.call-topbar,.call-filters,.call-actions-bar{transition:opacity .25s ease}
+.call-screen.chrome-hidden .call-topbar,.call-screen.chrome-hidden .call-filters,.call-screen.chrome-hidden .call-actions-bar{opacity:0;pointer-events:none}
 .call-topbar{position:absolute;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top)) 16px 26px;background:linear-gradient(rgba(0,0,0,.62),transparent);color:#fff;text-align:center;z-index:3}
 .call-topbar h3{margin:0;color:#fff}
 .call-topbar p{margin:4px 0 0;color:#e6f0fa}
 .call-local{position:absolute;right:12px;bottom:196px;width:30%;max-width:140px;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#274b66;border:2px solid #fff;z-index:3}
 .call-local>div,.call-local video{width:100%!important;height:100%!important;object-fit:cover}
-#call-note{position:absolute;left:16px;right:16px;bottom:188px;margin:0;text-align:center;color:#ffd9d9;text-shadow:0 1px 3px rgba(0,0,0,.8);z-index:3}
+#call-note{position:absolute;left:16px;right:16px;bottom:192px;margin:0;text-align:center;color:#ffd9d9;text-shadow:0 1px 3px rgba(0,0,0,.8);z-index:3}
 #call-note:empty{display:none}
 .call-actions-bar{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.72));z-index:3}
-.call-actions-bar button{flex:1 1 40%;max-width:240px;padding:14px 10px;font-size:16px;border-radius:14px}
+.call-actions-bar button{flex:1 1 30%;max-width:240px;padding:14px 10px;font-size:16px;border-radius:14px}
+.call-filters{position:absolute;left:0;right:0;bottom:148px;justify-content:center;padding:0 12px;margin:0;z-index:3}
+.call-filters .chip{background:rgba(0,0,0,.55);color:#fff;border-color:rgba(255,255,255,.4)}
+.call-filters .chip.selected{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:750}
 .call-grid{position:absolute;inset:0;display:grid;gap:4px;padding:4px;background:#000;z-index:1}
 .call-grid[hidden]{display:none}
 .call-grid-cell{position:relative;border-radius:10px;overflow:hidden;background:#12283d;display:grid;place-items:center;color:#cfe3f5;min-height:0}
@@ -315,6 +469,18 @@ body.auth-locked .bottom-nav{display:none}
    nasconde e quella bassa diventa scura: immersione totale.
    ================================================================ */
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* Testata di vista con azione a destra (Messaggi, 1.5.1) e barra
+   di ricerca a pillola di Esplora con la lente DENTRO il campo,
+   come nella bozza approvata. */
+.view-head-row{display:flex;align-items:center;gap:10px}
+.view-head-row h2{flex:1;margin:0}
+.view-head-row .icon-btn{width:42px;height:42px;border-radius:50%;border:0;background:#eef3f8;display:grid;place-items:center;font-size:1.05rem;cursor:pointer}
+.esplora-searchbar{display:flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:4px 16px;box-shadow:0 1px 3px rgba(18,60,105,.08);margin:12px 0}
+.esplora-searchbar .search-ico{font-size:1rem}
+.esplora-searchbar input{border:0;flex:1;padding:10px 0;background:transparent}
+:root[data-theme="dark"] .esplora-searchbar{background:var(--card)}
+:root[data-theme="dark"] .esplora-searchbar input{background:transparent}
+:root[data-theme="dark"] .view-head-row .icon-btn{background:#1a2c3f}
 .topbar-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
 body.auth-locked .topbar-actions{display:none}
 .coins-pill{display:flex;align-items:center;gap:4px;background:#fff7e0;border:1.5px solid var(--orange);color:#7c4a03;border-radius:999px;padding:8px 12px;font-weight:800;font-size:.95rem;cursor:pointer}
@@ -327,7 +493,7 @@ body.auth-locked .topbar-actions{display:none}
 /* Home: compositore, striscia dirette, scheda Scopri */
 .composer-card{padding:14px 16px;margin:12px 0}
 .composer-row{display:flex;align-items:center;gap:11px}
-.avatar-chip{width:44px;height:44px;border-radius:50%;background:linear-gradient(140deg,var(--blue),#1d6f8e);color:#fff;font-weight:800;font-size:1.05rem;display:grid;place-items:center;flex:0 0 auto}
+.avatar-chip{width:46px;height:46px;border-radius:50%;background:linear-gradient(140deg,var(--blue),#1d6f8e);color:#fff;font-weight:800;font-size:1.05rem;display:grid;place-items:center;flex:0 0 auto}
 .composer-input{flex:1;text-align:left;background:#f0f2f5;border:0;border-radius:999px;padding:13px 17px;font-size:1rem;color:var(--muted);cursor:pointer}
 .composer-actions{display:flex;gap:6px;margin-top:11px;border-top:1px solid var(--line);padding-top:10px}
 .composer-actions button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;background:none;border:0;font-weight:700;font-size:.92rem;color:var(--ink);padding:8px 4px;cursor:pointer}
@@ -340,12 +506,14 @@ body.auth-locked .topbar-actions{display:none}
 .live-card-thumb .live-badge{position:absolute;top:8px;left:8px;background:#d21f3c;font-size:.7rem;padding:3px 8px}
 .live-card-title{position:absolute;left:10px;right:10px;bottom:9px;font-weight:800;font-size:.92rem;line-height:1.25;text-shadow:0 1px 6px rgba(0,0,0,.6)}
 .live-card-meta{display:block;padding:9px 11px;font-size:.84rem;color:var(--muted);line-height:1.3}
-.scopri-card{display:flex;gap:14px;align-items:center;margin:12px 0}
-.scopri-globe{font-size:2.6rem;flex:0 0 auto}
-.scopri-text{flex:1;min-width:0}
-.scopri-text h3{margin:0 0 4px}
-.scopri-text .stats{margin-top:8px}
-.scopri-text .stats span{background:var(--sky);color:var(--blue)}
+/* Scheda «Scopri» in fondo al feed: forma della bozza approvata
+   (1.5.1) — blocco gradiente blu della Vetrina, globo centrato,
+   testo bianco. Fino alla 1.5.0 era una scheda bianca orizzontale
+   con chip statistiche e pulsante: diversa dalla bozza. */
+.scopri-card{margin:12px 0;padding:20px 16px;text-align:center;color:#fff;background:radial-gradient(circle at 78% 18%,#2b7fb8 0,transparent 42%),linear-gradient(135deg,var(--blue),var(--blue2));cursor:pointer}
+.scopri-globe{font-size:44px;line-height:1}
+.scopri-card h3{margin:8px 0 4px;font-size:20px;color:#fff}
+.scopri-card p{margin:0;font-size:15px;opacity:.92}
 
 /* Video verticali a tutto schermo */
 #view-video{position:relative}
@@ -358,6 +526,32 @@ body.in-video main{padding:8px 8px 0;max-width:860px}
 .video-feed{height:calc(100dvh - 108px);min-height:420px;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;border-radius:18px;background:#000}
 .video-feed::-webkit-scrollbar{display:none}
 .vslide{height:100%;scroll-snap-align:start;position:relative;display:flex;align-items:center;justify-content:center;color:#fff;overflow:hidden;background:linear-gradient(165deg,#123c69,#168aad 55%,#0b1622)}
+/* Diretta dentro il rullo (1.4.8): la slide in visione ha il
+   palco video in alto e il pannello di partecipazione in basso,
+   tutto dentro la slide a schermo intero. */
+.vslide.watching{flex-direction:column;align-items:stretch;justify-content:flex-start}
+/* Release 1.6.1: anche nel rullo il video della diretta copre
+   TUTTA la slide, bordo a bordo — prima il palco prendeva solo
+   lo spazio sopra il pannello dei comandi e il video era in
+   «contain», con le bande nere sopra e sotto. Ora il palco è
+   assoluto su tutta la slide, il video è in «cover» e il
+   pannello dei comandi sta SOPRA il video, in basso. */
+.reel-live-stage{position:absolute;inset:0;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.reel-live-stage video{width:100%;height:100%;max-height:none;object-fit:cover;border-radius:0}
+.reel-live-ui{position:absolute;left:0;right:0;bottom:0;z-index:3;padding:26px 14px calc(10px + env(safe-area-inset-bottom));display:grid;gap:8px;background:linear-gradient(180deg,transparent,rgba(6,17,28,.88) 34%)}
+.reel-comments{max-height:22dvh;overflow-y:auto;display:grid;gap:2px;font-size:.92rem}
+.reel-comments p{margin:0}
+.reel-comment-form{display:flex;gap:8px}
+.reel-comment-form input{flex:1;border-radius:999px;border:0;padding:10px 14px;background:rgba(255,255,255,.14);color:#fff}
+.reel-comment-form input::placeholder{color:#cfe3f5}
+.reel-live-actions{display:flex;flex-wrap:wrap;gap:8px}
+.reel-live-actions button{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:999px;padding:9px 14px;font-weight:700;cursor:pointer}
+.reel-live-actions button:disabled{opacity:.55;cursor:default}
+.reel-gifts{display:flex;flex-wrap:wrap;gap:8px}
+.reel-gifts[hidden]{display:none}
+.reel-guest-note{margin:0;font-size:.9rem;color:#ffe9a8}
+.live-stage-note{padding:18px;color:#fff;text-align:center}
+.vslide .live-hearts-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .vslide video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;max-height:none;border-radius:0;background:#000}
 .vscene{text-align:center;padding:30px;text-shadow:0 2px 14px rgba(0,0,0,.5);z-index:1}
 .vscene-big{font-size:1.5rem;font-weight:800}
@@ -367,7 +561,9 @@ body.in-video main{padding:8px 8px 0;max-width:860px}
 .vrail button span{font-size:.72rem;font-weight:700}
 .vrail button strong{font-size:.8rem}
 .vrail button.given{color:#ffd166}
-.vavatar{width:48px;height:48px;border-radius:50%;border:2.5px solid #fff;display:grid;place-items:center;font-weight:800;font-size:1.05rem;background:linear-gradient(140deg,var(--blue),#168aad);color:#fff}
+.vavatar{position:relative;width:48px;height:48px;border-radius:50%;border:2.5px solid #fff;display:grid;place-items:center;font-weight:800;font-size:1.05rem;background:linear-gradient(140deg,var(--blue),#168aad);color:#fff}
+.vavatar-plus{position:absolute;bottom:-4px;right:-4px;width:19px;height:19px;border-radius:50%;background:#d21f3c;color:#fff;font-size:14px;font-weight:800;line-height:1;display:grid;place-items:center;border:2px solid #000}
+.vcaption .hashtag{color:#7fc4e8}
 .vrail .disc{width:46px;height:46px;border-radius:50%;background:conic-gradient(#111 0 25%,#2b2b2b 0 50%,#111 0 75%,#2b2b2b 0);border:3px solid #333;display:grid;place-items:center;font-size:1.05rem;animation:disc-spin 3.2s linear infinite}
 .vrail .disc.muted{animation:none;opacity:.55}
 @keyframes disc-spin{to{transform:rotate(360deg)}}
@@ -393,18 +589,27 @@ body.in-video .bottom-nav .selected{color:#fff}
 .etile-plays{position:absolute;left:7px;bottom:6px;font-size:.76rem;font-weight:700;text-shadow:0 1px 5px rgba(0,0,0,.6)}
 
 /* Profilo: copertina Vetrina, testata, scorciatoie Menù */
-.profile-cover{margin:0 0 6px}
-.profile-cover .vetrina-video{width:min(300px,88vw)}
+/* Copertina del Profilo come nella bozza approvata (1.5.1):
+   banda gradiente blu da 150px con il globo centrato — la
+   Vetrina-globo scelta da Ivan come copertina. La striscia dei
+   video ufficiali vive sotto la scheda personale. */
+.profile-cover{margin:0 0 6px;height:150px;border-radius:14px;background:radial-gradient(circle at 78% 18%,#2b7fb8 0,transparent 42%),linear-gradient(135deg,var(--blue),var(--blue2));display:grid;place-items:center}
+.profile-cover-globe{font-size:44px;line-height:1}
+#vetrina-strip{margin-top:14px}
+#vetrina-strip .vetrina-video{width:min(300px,88vw)}
 .profile-head-card{text-align:center;padding-top:20px}
-.profile-avatar{width:92px;height:92px;border-radius:50%;background:linear-gradient(140deg,var(--blue),#1d6f8e);color:#fff;font-weight:800;font-size:2.1rem;display:grid;place-items:center;margin:0 auto 8px;border:4px solid #fff;box-shadow:0 2px 10px rgba(18,60,105,.25)}
+.profile-avatar{width:96px;height:96px;border-radius:50%;background:linear-gradient(140deg,var(--blue),var(--blue2));color:#fff;font-weight:800;font-size:2.1rem;display:grid;place-items:center;margin:0 auto 8px;border:4px solid #fff;box-shadow:0 2px 10px rgba(18,60,105,.25)}
+button.profile-avatar{cursor:pointer;padding:0;font-family:inherit}
 .profile-head-card h3{margin:4px 0 2px;font-size:1.4rem}
 .profile-stats{display:flex;justify-content:center;gap:30px;margin:12px 0}
 .profile-stats div{text-align:center}
 .profile-stats strong{display:block;font-size:1.15rem}
 .profile-stats span{font-size:.82rem;color:var(--muted)}
 .profile-actions{justify-content:center}
-.menu-shortcuts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
-.menu-shortcuts button{display:flex;flex-direction:column;align-items:flex-start;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 13px;font-size:1rem;font-weight:700;color:var(--ink);cursor:pointer;text-align:left;box-shadow:0 1px 3px rgba(18,60,105,.08)}
+.menu-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.menu-tile{display:flex;flex-direction:row;align-items:center;gap:10px;background:var(--card);border:0;border-radius:14px;padding:12px;font-size:1rem;font-weight:700;color:var(--ink);cursor:pointer;text-align:left;box-shadow:0 1px 3px rgba(18,60,105,.08);min-width:0}
+.menu-tile-text{display:grid;gap:1px;min-width:0}
+.menu-tile-desc{font-size:.76rem;font-weight:600;color:var(--muted);line-height:1.25}
 .menu-shortcut-icon{font-size:1.3rem}
 
 /* Foglio Crea dal «+» centrale */
@@ -422,11 +627,22 @@ body.in-video .bottom-nav .selected{color:#fff}
 .moment-photo{width:100%;max-height:420px;object-fit:cover;border-radius:14px;display:block;margin:8px 0}
 /* Riquadro ospiti della diretta (release 1.4.2). */
 .live-guests{border:1px solid var(--line,#e3e9f0);border-radius:14px;padding:10px 12px;margin-top:10px}
+.live-match{border:1px solid var(--line,#e3e9f0);border-radius:14px;padding:10px 12px;margin-top:10px}
+.live-match:empty{display:none}
+.match-bar{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--surface-muted,#eef2f6);margin:8px 0}
+.match-bar-host{background:#f97316;transition:width .4s}
+.match-bar-rival{background:#2563eb;transition:width .4s}
+.match-sides{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.match-points{font-size:1.05em}
+.match-winner{font-size:1.1em}
+.match-gifts{grid-template-columns:repeat(3,1fr)}
 .live-guests .comment{margin:6px 0}
 
 /* Ricerca globale nella barra alta (release 1.4.2): casella
    sempre visibile, risultati sotto la casella. */
-.topbar-search{position:relative;flex:1 1 auto;min-width:90px}
+/* Ricerca nella barra alta con respiro dai bordi (1.7.0):
+   margini laterali veri, mai attaccata ai tasti del telefono. */
+.topbar-search{position:relative;flex:1 1 auto;min-width:90px;margin:2px 6px}
 .topbar-search input{width:100%;border-radius:999px;padding:9px 14px;background:var(--sky);border:1px solid transparent}
 .topbar-search input:focus{border-color:var(--blue);outline:none;background:var(--card)}
 .search-results{position:absolute;top:calc(100% + 8px);left:0;right:0;min-width:min(320px,86vw);background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 34px rgba(11,22,34,.22);padding:6px;z-index:60;max-height:60vh;overflow-y:auto}
@@ -437,7 +653,7 @@ body.in-video .bottom-nav .selected{color:#fff}
 .search-avatar{width:38px;height:38px;flex:0 0 auto;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:800}
 .search-result-text{display:grid;min-width:0}
 .search-result-text span{color:var(--muted);font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:640px){.topbar-title h1{display:none}.topbar .badge{display:none}}
+@media (max-width:640px){.topbar .badge{display:none}.topbar-title{flex:0 1 auto;min-width:0}.topbar-title h1{font-size:1.02rem;overflow:hidden;text-overflow:ellipsis}}
 /* Interruttore del tema nel Profilo (card Aspetto). */
 .theme-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700;margin:10px 0;cursor:pointer}
 .theme-toggle-row input{width:26px;height:26px;accent-color:var(--blue);flex:0 0 auto}
@@ -463,12 +679,46 @@ body.in-video .bottom-nav .selected{color:#fff}
 :root[data-theme="dark"] dialog{background:#15222f;color:var(--ink)}
 :root[data-theme="dark"] .backend-banner{background:#3a2f14;color:#f2d38a}
 :root[data-theme="dark"] .comment.unread{background:#3a2c10}
+/* Tema scuro, buco trovato alla prova reale 1.4.6 (2026-12-29):
+   .comment e le celle dei giochi avevano lo sfondo chiaro FISSO
+   (#f4f7fa / #fff) mentre il testo eredita --ink, che in scuro è
+   quasi bianco: bianco su bianco, contenuto invisibile. È la
+   «pagina Crediti musicali vuota» di Ivan (le righe dei crediti
+   sono .comment): in chiaro si leggeva tutto, in scuro niente.
+   Qui gli sfondi chiusi in chiaro ricevono la loro versione scura. */
+:root[data-theme="dark"] .comment{background:#1c2f45}
+:root[data-theme="dark"] .segmented{background:#1c2f45}
+:root[data-theme="dark"] .arcade-cell,:root[data-theme="dark"] .arcade-sort-item,:root[data-theme="dark"] .arcade-count-board,:root[data-theme="dark"] .arcade-path-cell,:root[data-theme="dark"] .arcade-pair-card,:root[data-theme="dark"] .game-card-cell.open{background:#1c2f45}
+:root[data-theme="dark"] .arcade-aim,:root[data-theme="dark"] .arcade-balance{background:#16283c}
 :root[data-theme="dark"] .segmented .selected{background:#33506e}
 :root[data-theme="dark"] .story-avatar.add{background:#1a2c3f}
 :root[data-theme="dark"] .search-results{background:var(--card)}
 :root[data-theme="dark"] .topbar-search input{background:#1c2f45;color:var(--ink)}
 :root[data-theme="dark"] .topbar-search input:focus{background:#0e1c2a}
 :root[data-theme="dark"] .live-guests{border-color:var(--line)}
+/* Tema scuro, buco della prova reale 1.5.0 (2026-12-30): la regola
+   generica `:root[data-theme="dark"] button` (specificità 0,2,1)
+   vinceva sulle classi dei pulsanti speciali (0,1,0 / 0,1,1) e li
+   rendeva tutti scatole blu-grigie: il «+» centrale perdeva
+   l'arancione (Ivan: «il più non è arancione»), la X delle storie e
+   il cuore erano quasi invisibili, i primari perdevano il blu.
+   Qui i pulsanti critici riprendono i LORO colori anche in scuro,
+   con specificità maggiore della regola generica. */
+:root[data-theme="dark"] .create-btn{background:linear-gradient(140deg,var(--orange),#f97316);color:#fff;border-color:#0b1622}
+:root[data-theme="dark"] .bottom-nav .nav-btn{background:transparent;color:#8fa5ba}
+:root[data-theme="dark"] .bottom-nav .nav-btn.selected{background:transparent;color:var(--blue)}
+:root[data-theme="dark"] button.primary{background:var(--blue);color:#0b1622;border-color:var(--blue)}
+:root[data-theme="dark"] .danger-button{background:var(--danger);color:#0b1622;border-color:var(--danger)}
+:root[data-theme="dark"] .play{background:#fff;color:#123c69}
+:root[data-theme="dark"] .story-close{background:rgba(0,0,0,.62);color:#fff}
+:root[data-theme="dark"] .story-back{background:rgba(0,0,0,.62);color:#fff}
+:root[data-theme="dark"] .story-like-fab{background:#fff;color:#b42318}
+:root[data-theme="dark"] .story-like-fab.liked{background:#d21f3c;color:#fff}
+:root[data-theme="dark"] .story-nav{background:rgba(0,0,0,.38);color:#fff}
+:root[data-theme="dark"] .story-like-btn{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.4)}
+:root[data-theme="dark"] .story-like-btn.liked{background:#d21f3c;border-color:#d21f3c;color:#fff}
+:root[data-theme="dark"] .pw-toggle{background:transparent;color:var(--ink)}
+:root[data-theme="dark"] .back-button{background:var(--sky);color:var(--blue)}
 
 /* Schermate di ACCESSO e REGISTRAZIONE (release 1.4.5, richiesta di
    Ivan): stesso linguaggio visivo della bozza social approvata
@@ -515,18 +765,50 @@ body.in-video .bottom-nav .selected{color:#fff}
 .live-card{flex-basis:150px;background:#0b1622;border-color:#0b1622}
 .live-card-meta{color:#dbe6f2}
 .live-card-meta strong{color:#fff}
-#view-feed .moment{border-radius:14px;box-shadow:0 1px 3px rgba(18,60,105,.08)}
+#view-feed .moment{border-radius:14px;box-shadow:0 1px 3px rgba(18,60,105,.08);overflow:hidden}
+
+/* Post del feed in scheda sociale (bozza approvata da Ivan il
+   2026-12-29): testata con avatar e nome, testo, media a tutta
+   larghezza della scheda, barra azioni con conteggi. Sostituisce
+   il vecchio template «reel» (segnaposto enorme, pulsanti
+   flottanti, testi duplicati) rimasto dalla pre-redesign. */
+.post-head{display:flex;gap:10px;align-items:flex-start}
+.post-head .who{flex:1;min-width:0}
+.post-head .name{font-size:1.02rem;font-weight:800;line-height:1.3}
+.post-head .sub{font-size:.86rem;color:var(--muted);margin-top:1px}
+.post-text{font-size:1rem;line-height:1.5;margin:10px 0 4px}
+.post-media{position:relative;margin:10px -16px 6px}
+.post-media video{width:100%;display:block;object-fit:cover;max-height:70vh;background:#0b1622}
+.post-media img.moment-photo{width:100%;display:block;object-fit:cover;max-height:70vh;background:#0b1622}
+.post-media .video-sim{aspect-ratio:16/10;max-height:70vh;width:100%;border-radius:0}
+.post-media .music-toggle{margin:8px 16px 2px}
+.post-actions{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);margin-top:6px;padding-top:4px}
+.post-actions button{flex:1 1 auto;background:none;border:0;padding:9px 1px;font-size:.78rem;font-weight:700;color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:3px;border-radius:8px;white-space:nowrap}
+.post-actions button:active{background:var(--sky)}
+.post-actions .given{color:var(--blue)}
+.post-tools{margin-top:2px}
 .app-version{text-align:center;margin:20px 0 4px;font-weight:700}
 
 /* Barra bassa e contenuti coperti (release 1.4.5, segnalazione di
-   Ivan): la barra inferiore è fissa e alta 64px + l'area sicura del
-   telefono; il vecchio spazio in fondo alla pagina (82px fissi) non
-   bastava sui telefoni con area sicura ampia e la barra copriva le
-   ultime scritte. Ora lo spazio in fondo vale 96px + area sicura,
-   sempre sopra la barra, e anche il flusso Video (contenitore con
-   altezza propria) sconta l'area sicura dalla sua altezza. */
-body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
-.video-feed{height:calc(100dvh - 108px - env(safe-area-inset-bottom))}
+   Ivan): la barra inferiore è fissa; il vecchio spazio in fondo
+   alla pagina (82px fissi) non bastava sui telefoni con area sicura
+   ampia e la barra copriva le ultime scritte.
+   BARRA SNELLA (release 1.4.6, prova reale di Ivan sulla 1.4.5:
+   «la barra è troppo alta, certe cose non si vedono»): la barra
+   stessa si abbassa, non solo il margine sotto i contenuti.
+   Misura della barra nuova, voce per voce: bordo 1px + padding
+   superiore 4px + pulsante (padding 3px + icona 23px + spazio 2px
+   + etichetta .68rem×1.15 ≈ 13px + padding 1px = 42px) + padding
+   inferiore 5px = 52px, più l'area sicura del telefono. Il «+»
+   centrale (50px, sollevato di 20px) contribuisce per 30px e non
+   allunga la barra. Spazio in fondo ai contenuti: 72px + area
+   sicura = barra (52px) + 20px di respiro: niente più coperto e
+   niente vuoto eccessivo. Il flusso Video cresce della stessa
+   misura (da 108 a 96) e il toast si alza a 80px (barra + 28px).
+   Il test release-146 ricalcola la misura da queste regole e
+   verifica che i margini tornino. */
+body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+.video-feed{height:calc(100dvh - 100px - env(safe-area-inset-bottom))}
 
 /* Foto profilo (release 1.4.5): l'immagine riempie il cerchio
    dell'avatar con object-fit cover; dove la foto manca restano le
@@ -584,9 +866,42 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 #messages-root .list-avatar-text>span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 #messages-root .list-avatar-text>span.nav-badge{display:inline-block;color:#fff}
 #messages-root .catalog-item .actions .primary{padding:8px 16px;border-radius:999px;font-size:.92rem}
+/* Presenza online (1.4.8): pallino verde sull'avatar e scritta
+   «In linea ora» / «Ultimo accesso …» in Messaggi e nei profili,
+   come la testata conversazione della bozza. Il pallino sta
+   DENTRO il cerchio (l'avatar ha overflow:hidden). */
+.list-avatar{position:relative}
+.presence-dot{position:absolute;right:1px;bottom:1px;width:13px;height:13px;border-radius:50%;background:#22c55e;border:2px solid #fff;z-index:2}
+#messages-root .list-avatar-text>span.presence-label{font-size:.82rem}
+#messages-root .list-avatar-text>span.presence-label.online,.presence-label.online{color:#1c9d55;font-weight:700}
+.thread-head{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.thread-head .list-avatar-text>span{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thread-head .list-avatar-text>span.presence-label.online{color:#1c9d55}
+/* Profilo di un'altra persona e visualizzatore foto (1.4.8). */
+.avatar-btn{border:0;cursor:pointer;padding:0;font:inherit;color:inherit}
+.post-name-btn{background:none;border:0;padding:0;font:inherit;font-weight:800;color:var(--ink);cursor:pointer;text-align:left}
+.person-cover{background:linear-gradient(140deg,#123c69,#168aad 60%,#f59e0b);border-radius:18px;min-height:110px;display:flex;align-items:center;justify-content:center;margin-bottom:0}
+.person-cover-globe{font-size:3.2rem;filter:drop-shadow(0 4px 14px rgba(0,0,0,.35))}
+.person-avatar{width:96px;height:96px;font-size:2rem;margin:0 auto}
+.person-stories{margin:6px 0 2px}
+.etile-photo{padding:0;overflow:hidden}
+.etile-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.etile-photo .etile-title{position:relative;z-index:1;text-shadow:0 1px 6px rgba(0,0,0,.65)}
+.photo-viewer{position:fixed;inset:0;z-index:1350;background:#000;display:flex;align-items:center;justify-content:center}
+.photo-viewer[hidden]{display:none}
+.photo-viewer img{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}
+.photo-meta{position:absolute;left:0;right:0;bottom:0;padding:26px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.78));color:#fff;display:grid;gap:2px}
+.photo-counter{color:#cfe3f5;font-size:.85rem}
+.moment-photo{cursor:zoom-in}
+/* Emoticon e GIF in chat (1.4.8). */
+.emoji-panel{display:flex;flex-wrap:wrap;gap:2px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;margin:8px 0}
+.emoji-panel[hidden]{display:none}
+.emoji-btn{background:none;border:0;font-size:1.45rem;line-height:1;padding:6px;cursor:pointer;border-radius:10px}
+.emoji-btn:hover{background:#eef3f8}
+.chat-gif{max-width:220px}
 .chat-bubble{background:#f0f2f5;border:0}
-.chat-bubble.mine{background:var(--blue);color:#fff}
-.chat-bubble.mine span{color:#cfe3f5}
+.chat-bubble.mine{background:#d9ecff;color:var(--ink)}
+.chat-bubble.mine span{color:var(--muted)}
 :root[data-theme="dark"] .chat-bubble{background:#1a2c3f}
 :root[data-theme="dark"] .chat-bubble.mine{background:#123c69}
 .notif{display:flex;gap:12px;background:var(--card);margin:10px 0 0;border-radius:14px;padding:14px;align-items:flex-start;box-shadow:0 1px 3px rgba(18,60,105,.08)}
@@ -598,14 +913,197 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 #notifications-card{border:0;box-shadow:none;background:transparent;padding:0}
 .profile-head-card{margin:-38px 0 0;position:relative;z-index:2}
 .profile-avatar-btn{margin-top:-48px}
+/* «Cambia foto» come distintivo sulla foto (bozza approvata:
+   niente pillola tra foto e nome — la fotocamera sta sull'angolo
+   dell'avatar, come nei social grandi). Il contenitore prende
+   lui la sovrapposizione sulla copertina. */
+.profile-photo-wrap{position:relative;width:fit-content;margin:0 auto}
+.profile-photo-wrap .profile-avatar-btn{margin-top:-48px}
+#profile-photo-change-btn{position:absolute;right:-4px;bottom:10px;width:37px;height:37px;min-height:37px;border-radius:50%;padding:0;display:grid;place-items:center;font-size:1.02rem;background:var(--sky);border:2px solid #fff;box-shadow:0 2px 7px rgba(18,60,105,.35);cursor:pointer;z-index:2}
 .profile-menu-wide{flex:1}
 #novita-root{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+/* Senza min-width:0 il contenuto minimo di una scheda (titoli
+   lunghi del pannello AI) allargava tutta la griglia oltre lo
+   schermo (misurato: 513px su 398 di vista, release 1.7.0). */
+#novita-root .novita-card{min-width:0}
+#novita-root .novita-card p{overflow-wrap:break-word}
 #novita-root .novita-group{grid-column:1/-1;color:var(--ink);font-size:1.125rem;font-weight:800;margin:18px 2px 0}
 #novita-root .novita-card{border:0;border-radius:14px;box-shadow:0 1px 3px rgba(18,60,105,.08);padding:14px 13px;margin:0}
 #novita-root .novita-card:has(.novita-panel){grid-column:1/-1}
 #novita-root .novita-card:first-child{grid-column:1/-1}
-#novita-root .novita-head strong{font-size:1rem;font-weight:700}
+#novita-root .novita-head strong{font-size:1rem;font-weight:700;flex:1;min-width:0}
+#novita-root .novita-head .novita-icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:1.25rem;flex:0 0 auto;padding:0}
 #novita-root .novita-head span{background:var(--sky);border-radius:999px;padding:4px 10px;font-size:.8rem}
 #novita-root .novita-card>.muted{font-size:.84rem;line-height:1.35;margin:6px 0 0}
-.menu-shortcuts button{border:0}
-.menu-shortcut-icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:1.25rem;color:#fff}
+.menu-tile-icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:1.25rem;color:#fff}
+.menu-tile-label{line-height:1.2}
+
+/* ================================================================
+   ALLINEAMENTO ALLA BOZZA APPROVATA — release 1.4.9
+   Riga conteggi dei post, schede persona di Esplora, righe
+   conversazione di Messaggi, scheda persona del Menù, riga
+   monete del Profilo e like alle storie: forme e misure del
+   prototipo approvato da Ivan il 2026-12-29.
+   ================================================================ */
+.post-counts{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:.88rem;padding:8px 2px 0}
+.person-card{display:flex;gap:12px;align-items:flex-start;background:var(--card);border-radius:14px;padding:14px;box-shadow:0 1px 3px rgba(18,60,105,.08);margin:0 0 10px}
+.person-avatar{width:52px;height:52px;flex:none;border-radius:50%;background:linear-gradient(140deg,var(--blue),var(--blue2));color:#fff;font-weight:800;font-size:1.05rem;display:grid;place-items:center;overflow:hidden}
+.person-avatar .avatar-img{width:100%;height:100%;object-fit:cover}
+.person-main{flex:1;min-width:0;display:grid;gap:2px}
+.person-main strong{font-size:1.02rem}
+.person-main p{margin:4px 0 0;color:var(--muted);font-size:.9rem;line-height:1.35}
+.person-main .actions{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.person-write{flex:none;align-self:center}
+.chat-list{display:grid;gap:10px}
+.chat-row{display:flex;gap:12px;align-items:center;width:100%;background:var(--card);border:0;border-radius:14px;padding:12px 14px;box-shadow:0 1px 3px rgba(18,60,105,.08);cursor:pointer;text-align:left;font:inherit;color:var(--ink)}
+.chat-row-main{flex:1;min-width:0;display:grid;gap:1px}
+.chat-row-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.chat-row-top strong{font-size:1rem}
+.chat-row-time{color:var(--muted);font-size:.8rem;white-space:nowrap}
+.chat-row-sub{color:var(--muted);font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-unread{flex:none}
+.group-call-card{margin-top:12px}
+/* Telefono e contatti (release 1.7.0): schede di accesso con
+   numero + SMS nelle viste Accedi/Registrati, blocco numero
+   nella scheda account e schermata Contatti. */
+.phone-auth-card{margin-top:14px;text-align:left}
+.phone-auth-card h3{margin:2px 0 6px}
+#account-phone-block{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+#account-phone-block h4{margin:0 0 6px}
+.contacts-open-btn{width:100%;justify-content:center}
+.menu-person{display:flex;gap:12px;align-items:center;margin:12px 0 4px}
+.menu-person-open{width:40px;height:40px;min-height:40px;border-radius:50%;padding:0;font-size:1.5rem;line-height:1;display:grid;place-items:center;flex:0 0 auto}
+.menu-person-avatar{width:52px;height:52px;font-size:1.05rem}
+.menu-person-text{flex:1;min-width:0;display:grid}
+.menu-person-text strong{font-size:1.05rem}
+.menu-tiles-title{margin:18px 2px 0;color:var(--ink);font-size:1.125rem;font-weight:800}
+/* Riga monete come nella bozza approvata (1.5.1): pulsante
+   arancione PIENO con testo scuro (fino alla 1.5.0 era giallo
+   pallido con bordo, e il testo si spezzava). */
+.profile-coins-row{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;flex:1.3;background:var(--orange);border:1px solid var(--orange);color:#3a2a00;border-radius:12px;padding:10px 10px;font-size:.95rem;line-height:1.25;font-weight:800;cursor:pointer;text-align:center;min-width:0}
+.profile-gifts-row{min-width:0}
+:root[data-theme="dark"] .profile-coins-row{background:var(--orange);color:#3a2a00}
+/* Righe compatte del Profilo stile bozza (1.4.9): Muro degli
+   Anni sopra, monete e regali affiancati sotto. */
+.profile-muro-row{display:flex;align-items:center;gap:8px;width:100%;margin-top:10px;background:#fff7e0;border:1px solid var(--orange);color:var(--ink);border-radius:12px;padding:11px 14px;font-size:.95rem;cursor:pointer;text-align:left}
+:root[data-theme="dark"] .profile-muro-row{background:#2a2113;color:#f5c86e}
+.profile-duo{display:flex;gap:10px;margin-top:10px}
+.profile-gifts-row{flex:1;background:var(--sky);border:0;color:var(--blue);border-radius:12px;padding:11px 10px;font-size:.93rem;font-weight:700;cursor:pointer;white-space:nowrap}
+.story-like-box{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}
+.story-like-btn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:8px 16px;font-size:1.05rem;cursor:pointer}
+.story-like-btn.liked{background:#d21f3c;border-color:#d21f3c}
+.story-like-btn:disabled{opacity:.55}
+.story-likers{color:#e8f2fb;font-size:.9rem}
+
+/* Conversazione stile bozza (1.4.9): testata compatta con le
+   chiamate come icone a destra e compositore a barra — campo e
+   invio sulla stessa riga, strumenti come icone sopra. */
+.thread-actions{margin-left:auto;display:flex;gap:8px}
+.thread-icon-btn{width:42px;height:42px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:1.05rem;padding:0;flex:none}
+.chat-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.chat-tools{display:flex;gap:6px}
+.chat-composer-bar{display:flex;gap:8px;align-items:center;flex:1;min-width:160px}
+.chat-composer-bar input{flex:1;margin:0}
+.chat-form .emoji-panel,.chat-form .chat-recording,.chat-form [data-chat-status],.chat-form [data-chat-error]{flex:1 1 100%}
+.chat-send-btn{width:46px;height:46px;border-radius:50%;flex:none;font-size:1.05rem;padding:0}
+
+/* Selettore emoji completo + GIF (1.5.5) */
+.emoji-picker{position:fixed;inset:0;z-index:90;background:rgba(10,20,32,.45);display:flex;align-items:flex-end;justify-content:center}
+.emoji-picker[hidden]{display:none}
+.emoji-picker-sheet{background:var(--card);color:var(--ink);width:100%;max-width:560px;max-height:72vh;display:flex;flex-direction:column;border-radius:20px 20px 0 0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 30px rgba(0,0,0,.25)}
+.emoji-picker-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.emoji-picker-tabs{display:flex;gap:8px}
+.emoji-tab{border-radius:999px;padding:8px 14px;font-weight:700}
+.emoji-tab.active{background:var(--orange);color:#fff;border-color:var(--orange)}
+.emoji-picker-close{width:40px;height:40px;border-radius:50%;padding:0;font-size:1rem}
+.emoji-picker-pane{display:flex;flex-direction:column;gap:8px;min-height:0;margin-top:8px}
+.emoji-search{width:100%}
+.emoji-cats{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+.emoji-cat{flex:0 0 auto;width:42px;height:42px;border-radius:12px;font-size:1.25rem;padding:0}
+.emoji-cat.active{background:var(--sky);border-color:var(--blue2)}
+.emoji-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:2px;overflow-y:auto;min-height:120px}
+.emoji-cell{background:transparent;border:none;font-size:1.55rem;padding:6px 0;border-radius:10px}
+.emoji-cell:active{background:var(--sky)}
+.emoji-empty{grid-column:1/-1;text-align:center;padding:16px 0}
+.gif-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;overflow-y:auto;min-height:120px}
+.gif-cell{padding:0;border:none;border-radius:12px;overflow:hidden;background:#000}
+.gif-cell img{width:100%;height:100%;object-fit:cover;display:block;aspect-ratio:1}
+.emoji-gif-note{margin:0}
+.emoji-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.emoji-chip{border-radius:999px;padding:4px 10px;font-size:.95rem;background:var(--sky);border:1px solid var(--line)}
+.emoji-chip.mine{border-color:var(--orange);box-shadow:0 0 0 1px var(--orange) inset}
+.emoji-chips.on-video .emoji-chip{background:rgba(255,255,255,.18);color:#fff;border-color:rgba(255,255,255,.35)}
+.form-tools-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.chat-bubble-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;align-items:center}
+.chat-react-btn{background:var(--card);border:1px solid var(--line);padding:0;width:23px;height:23px;border-radius:50%;font-size:.72rem;line-height:1;display:grid;place-items:center;box-shadow:0 1px 3px rgba(18,60,105,.18);cursor:pointer}
+.chat-bubble-actions .emoji-chip{font-size:.85rem;padding:2px 8px}
+.emoji-all-btn{grid-column:1/-1;width:100%;margin-top:6px;font-weight:700}
+.emoji-open-btn{flex:0 0 auto}
+
+/* ————— Release 1.7.0 — correzioni dalla prova reale 1.6.1 ————— */
+
+/* Schermata d'attesa della sessione salvata: copre tutto finché
+   l'app non ha disegnato la schermata vera; chi è già entrato
+   non vede lampeggiare l'accesso. */
+.session-splash{position:fixed;inset:0;z-index:300;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.session-splash[hidden]{display:none}
+:root[data-theme="dark"] .session-splash{background:#0d1b29}
+.session-splash-text{margin:0;font-weight:700;color:var(--blue)}
+
+/* Mappa a schermo intero: palco grande, zoom con pulsanti e
+   pizzico, trascinamento col dito (touch-action:none lascia i
+   gesti alla mappa, non allo scorrimento della pagina). */
+.mappa-full-head{display:flex;align-items:flex-end;gap:10px;margin-bottom:10px}
+.mappa-full-head .search{flex:1;margin:0}
+.mappa-full-stage{position:relative;border-radius:18px;overflow:hidden;background:#dcebf7;box-shadow:0 1px 4px rgba(18,60,105,.14)}
+.mappa-full-svg{display:block;width:100%;height:min(64vh,640px);touch-action:none;cursor:grab}
+.mappa-full-svg:active{cursor:grabbing}
+.mappa-full-tools{position:absolute;right:10px;top:10px;display:grid;gap:8px;z-index:2}
+.mappa-full-tools button{width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--blue);font-size:1.25rem;font-weight:800;box-shadow:0 2px 8px rgba(18,60,105,.25);cursor:pointer}
+.mappa-full-detail{margin-top:12px}
+.map-expand-btn{margin-top:10px;width:100%;min-height:46px;border-radius:999px;border:1px solid var(--line);background:var(--sky);color:var(--blue);font-weight:800;cursor:pointer}
+
+/* Storie: conteggio visualizzazioni SEMPRE visibile sotto la
+   riga dell'autore (prova reale 1.6.1: non si vedeva) ed elenco
+   di chi ha visto, solo per l'autore. */
+.story-views-chip{display:inline-flex;align-items:center;gap:6px;background:rgba(0,0,0,.55);color:#fff;border-radius:999px;padding:5px 12px;font-size:.85rem;font-weight:700}
+.story-viewers{margin-top:8px;background:rgba(0,0,0,.55);color:#fff;border-radius:14px;padding:10px 12px;font-size:.88rem;max-width:min(78vw,340px)}
+.story-viewers p{margin:0 0 4px;font-weight:700}
+.story-viewers ul{margin:0;padding-left:18px}
+
+/* Diretta PULITA (ordine di Ivan): sul video restano solo la
+   striscia alta sottile e la piccola barra comandi in basso.
+   Filtri, maschere, regali, ospiti, match, sottotitoli e la
+   lista completa dei commenti stanno nel PANNELLO NASCOSTO
+   (.live-sheet) che si apre dai tastini della barra. */
+.live-ui{position:static;max-height:none;overflow:visible;padding:0;background:none}
+.live-sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;max-height:74dvh;overflow-y:auto;padding:14px 14px calc(14px + env(safe-area-inset-bottom));background:rgba(4,12,20,.94);color:#fff;border-radius:20px 20px 0 0}
+.live-sheet[hidden]{display:none}
+.live-sheet .muted{color:#cfdff0}
+.live-sheet #live-comments-list{max-height:30dvh;overflow-y:auto}
+.live-bar{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(0deg,rgba(4,12,20,.88) 40%,transparent);color:#fff}
+/* Riga del commento a tutta larghezza SOPRA i tastini: in una
+   riga sola la casella restava schiacciata tra i pulsanti. */
+.live-bar #live-comment-form{flex:1 1 100%;order:-1;min-width:0;margin:0;display:flex;align-items:center;gap:6px}
+.live-bar #live-comment-form input{flex:1;min-width:0;border-radius:999px}
+.live-bar #live-comment-form .emoji-open-btn{flex:0 0 auto}
+/* Invio commento come tastino rotondo con freccia: nella barra
+   piccola il pulsante con la scritta rubava lo spazio alla
+   casella e copriva il tastino dei regali. */
+.live-bar #live-comment-form [type="submit"]{flex:0 0 auto;width:44px;height:44px;border-radius:50%;padding:0;font-size:0;line-height:1}
+.live-bar #live-comment-form [type="submit"]::after{content:'➤';font-size:1rem}
+.live-bar-end{padding:0 12px}
+.live-bar-btn{flex:0 0 auto;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:1.15rem;cursor:pointer;display:grid;place-items:center}
+.live-bar-end{flex:0 0 auto;min-height:44px;padding:0 16px;border-radius:999px;border:0;background:#d92d20;color:#fff;font-weight:800;cursor:pointer}
+.live-comments-overlay{position:absolute;left:12px;right:84px;bottom:calc(128px + env(safe-area-inset-bottom));z-index:2;display:grid;gap:5px;pointer-events:none}
+.live-overlay-comment{background:rgba(0,0,0,.5);color:#fff;border-radius:12px;padding:6px 10px;font-size:.86rem;width:fit-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* GIF in chat a dimensione piena (prova reale 1.6.1: erano
+   minuscole): la GIF riempie la bolla fino a 320px, nitida. */
+.bubble .chat-gif{max-width:320px;width:100%}
+/* Pannello effetti della chiamata: nascosto finché non lo si
+   apre dal tastino «✨ Effetti» (1.7.0). */
+.call-filters[hidden]{display:none}
+/* Riga visualizzazioni sotto l'autore della storia (1.7.0):
+   chip sempre visibile + elenco spettatori per l'autore. */
+.story-views-row{position:absolute;top:calc(70px + env(safe-area-inset-top));left:12px;z-index:3}

@@ -139,7 +139,7 @@ export function validateProfileUpdate(input) {
 function accountCleanUser(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const strings = {};
-  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken', 'photoURL']) {
+  for (const key of ['id', 'email', 'name', 'occupation', 'country', 'bio', 'salt', 'passwordHash', 'createdAt', 'updatedAt', 'sellerBusinessName', 'sellerVat', 'sellerPlan', 'stripeAccountId', 'pushToken', 'photoURL', 'lastSeenAt']) {
     if (typeof raw[key] === 'string') strings[key] = raw[key];
   }
   if (!strings.id || !strings.email || !strings.passwordHash || !strings.salt) return null;
@@ -172,6 +172,7 @@ export function publicAccountUser(user) {
     stripeAccountId: user.stripeAccountId || '',
     stripeOnboarded: user.stripeOnboarded === true,
     photoURL: user.photoURL || '',
+    lastSeenAt: user.lastSeenAt || '',
     createdAt: user.createdAt || '',
     updatedAt: user.updatedAt || ''
   };
@@ -253,6 +254,17 @@ export function createAccountService(storage = accountDefaultStorage()) {
       if (patch.sellerActive !== undefined) user.sellerActive = patch.sellerActive === true;
       if (patch.stripeOnboarded !== undefined) user.stripeOnboarded = patch.stripeOnboarded === true;
       user.updatedAt = new Date().toISOString();
+      save(store);
+      return { ok: true, errors: [], user: publicAccountUser(user) };
+    },
+
+    // Battito di presenza (release 1.4.8): come nel servizio
+    // cloud, scrive lastSeenAt sul proprio profilo (qui locale).
+    async touchPresence() {
+      const store = load();
+      const user = sessionUser(store);
+      if (!user) return { ok: false, errors: ['Devi prima accedere con il tuo account.'] };
+      user.lastSeenAt = new Date().toISOString();
       save(store);
       return { ok: true, errors: [], user: publicAccountUser(user) };
     },

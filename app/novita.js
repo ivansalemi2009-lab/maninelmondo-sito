@@ -907,7 +907,12 @@ export function createNovitaService(store, options = {}) {
 
     // Chiude una sfida: può farlo solo lo sfidato, solo se la sfida
     // è ancora in attesa; il suo punteggio viene chiuso nel tetto
-    // del gioco. L'esito lo calcola gameChallengeOutcome.
+    // del gioco. L'esito lo calcola gameChallengeOutcome. A
+    // chiusura riuscita parte la NOTIFICA DI ESITO per lo
+    // sfidante (in app e push, best-effort come l'invito):
+    // prima lo sfidante scopriva l'esito solo aprendo a mano
+    // l'elenco delle sfide (stesso difetto dell'invito prima
+    // della correzione del 2026-12-28).
     async completeGameChallenge(challengeId, input) {
       const challenge = await store.getById('gameChallenges', challengeId);
       if (!challenge) return { ok: false, errors: ['Sfida non trovata.'] };
@@ -916,7 +921,72 @@ export function createNovitaService(store, options = {}) {
         return { ok: false, errors: ['Solo la persona sfidata può chiudere questa sfida.'] };
       }
       const opponentScore = gameResultPoints(challenge.game, input?.opponentScore);
-      return store.update('gameChallenges', challengeId, { opponentScore, status: 'completata' });
+      const closed = await store.update('gameChallenges', challengeId, { opponentScore, status: 'completata' });
+      if (!closed.ok) return closed;
+      try {
+        const def = gameDef(challenge.game);
+        const outcome = gameChallengeOutcome(closed.item, challenge.challengerId);
+        const outcomeText = outcome === 'vinta' ? 'hai vinto tu' : outcome === 'persa' ? `ha vinto ${challenge.opponentName || 'la persona sfidata'}` : 'è finita in pareggio';
+        await store.insert('notifications', {
+          userId: challenge.challengerId,
+          type: 'sfida-esito',
+          challengeId,
+          game: challenge.game,
+          hostId: challenge.opponentId,
+          hostName: String(input?.opponentName || challenge.opponentName || ''),
+          text: `${challenge.opponentName || 'La persona sfidata'} ha giocato la sfida a «${def?.name || challenge.game}»: ${outcomeText} (${challenge.challengerScore} a ${opponentScore}). L'esito resta in «Le tue sfide».`,
+          read: false
+        });
+        if (pushSender) {
+          await pushSender({
+            userId: challenge.challengerId,
+            title: 'Mani nel Mondo — esito sfida',
+            body: `La sfida a «${def?.name || challenge.game}» è chiusa: ${outcomeText}.`,
+            data: { type: 'sfida-esito', challengeId }
+          });
+        }
+      } catch { /* notifica mancata: l'esito resta in «Le tue sfide» */ }
+      return closed;
+    },
+
+    // Rifiuta una sfida: può farlo solo lo sfidato, solo se la
+    // sfida è ancora in attesa. Lo stato diventa «rifiutata» e il
+    // punteggio dello sfidato resta nullo; lo sfidante lo vede in
+    // elenco e riceve la notifica (in app e push, best-effort).
+    // Le regole Firestore devono permettere questa transizione:
+    // blocco aggiornato in firestore.rules (release 1.5.0, da
+    // pubblicare in Console insieme alla release).
+    async rejectGameChallenge(challengeId, input) {
+      const challenge = await store.getById('gameChallenges', challengeId);
+      if (!challenge) return { ok: false, errors: ['Sfida non trovata.'] };
+      if (challenge.status !== 'in-attesa') return { ok: false, errors: ['Questa sfida è già stata chiusa.'] };
+      if (String(challenge.opponentId) !== String(input?.opponentId || '')) {
+        return { ok: false, errors: ['Solo la persona sfidata può rifiutare questa sfida.'] };
+      }
+      const rejected = await store.update('gameChallenges', challengeId, { status: 'rifiutata' });
+      if (!rejected.ok) return rejected;
+      try {
+        const def = gameDef(challenge.game);
+        await store.insert('notifications', {
+          userId: challenge.challengerId,
+          type: 'sfida-rifiutata',
+          challengeId,
+          game: challenge.game,
+          hostId: challenge.opponentId,
+          hostName: String(input?.opponentName || challenge.opponentName || ''),
+          text: `${challenge.opponentName || 'La persona sfidata'} ha rifiutato la tua sfida a «${def?.name || challenge.game}». Puoi sfidare un'altra persona da «Le tue sfide».`,
+          read: false
+        });
+        if (pushSender) {
+          await pushSender({
+            userId: challenge.challengerId,
+            title: 'Mani nel Mondo — sfida rifiutata',
+            body: `La tua sfida a «${def?.name || challenge.game}» è stata rifiutata.`,
+            data: { type: 'sfida-rifiutata', challengeId }
+          });
+        }
+      } catch { /* notifica mancata: il rifiuto resta in «Le tue sfide» */ }
+      return rejected;
     },
 
     async nationLeaderboard() {

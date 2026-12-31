@@ -118,6 +118,82 @@ export function accountInviteVisible({ hasUser = false, backendMode = '' } = {})
   return backendMode === 'locale';
 }
 
+// ------------------------------------------------------------------
+// PRESENZA ONLINE (correzione prova reale 1.4.7, 2026-12-29 sera:
+// «non si vede neanche se qualcuno è online»). Ogni app aperta
+// scrive sul PROPRIO documento profilo il campo lastSeenAt
+// (accountService.touchPresence, battito ogni 30 secondi): le
+// regole Firestore permettono a ciascuno di aggiornare solo il
+// proprio profilo, quindi nessuna modifica alle regole. Qui la
+// REGOLE di lettura: «In linea ora» se l'ultimo battito è recente
+// (finestra PRESENCE_ONLINE_MS, più larga del battito: un giro
+// saltato per rete non fa sembrare offline chi è dentro), altrimenti
+// «Ultimo accesso …» con ora e giorno. Senza lastSeenAt (profili
+// nati prima della 1.4.8 o profili di esempio) nessuna scritta:
+// mai una presenza inventata.
+// ------------------------------------------------------------------
+export const PRESENCE_ONLINE_MS = 90 * 1000;
+
+export function presenceInfo(profile, now = new Date()) {
+  const raw = String(profile?.lastSeenAt || '');
+  const seenMs = Date.parse(raw);
+  if (!raw || !Number.isFinite(seenMs)) return { online: false, lastSeenAt: '', label: '' };
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const nowMs = nowDate.getTime();
+  if (!Number.isFinite(nowMs)) return { online: false, lastSeenAt: '', label: '' };
+  if (seenMs <= nowMs + 30 * 1000 && nowMs - seenMs <= PRESENCE_ONLINE_MS) {
+    return { online: true, lastSeenAt: raw, label: 'In linea ora' };
+  }
+  const seen = new Date(seenMs);
+  const time = seen.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const dayDiff = Math.round((startOfDay(nowDate) - startOfDay(seen)) / (24 * 60 * 60 * 1000));
+  const when = dayDiff <= 0
+    ? `oggi alle ${time}`
+    : dayDiff === 1
+      ? `ieri alle ${time}`
+      : `il ${seen.toLocaleDateString('it-IT')} alle ${time}`;
+  return { online: false, lastSeenAt: raw, label: `Ultimo accesso ${when}` };
+}
+
+// Inserisce un testo (tipicamente un'emoji dal selettore interno)
+// nella posizione del cursore di un campo di scrittura: ritorna il
+// nuovo testo e la nuova posizione del cursore. Funzione pura: la
+// usa il selettore emoticon della chat (release 1.4.8).
+export function insertTextAtCursor(text, insert, selStart, selEnd) {
+  const value = String(text ?? '');
+  const piece = String(insert ?? '');
+  const start = Number.isInteger(selStart) ? Math.min(Math.max(selStart, 0), value.length) : value.length;
+  const end = Number.isInteger(selEnd) ? Math.min(Math.max(selEnd, start), value.length) : start;
+  return { text: value.slice(0, start) + piece + value.slice(end), caret: start + piece.length };
+}
+
+// ------------------------------------------------------------------
+// FOTO SFOGLIABILI (correzione prova reale 1.4.7: «le foto non si
+// aprono e non si scorrono, tipo Facebook»). L'elenco foto di un
+// contesto (feed, profilo, profilo di una persona) si ricava dai
+// momenti con photoUrl: un momento = una foto, lo scorrimento
+// passa da una foto alla successiva del contesto. Qui la regola
+// pura: quali momenti danno una foto apribile e con che didascalia.
+// ------------------------------------------------------------------
+export function photoListFromMoments(moments) {
+  return (Array.isArray(moments) ? moments : [])
+    .filter(m => m && String(m.photoUrl || '').trim())
+    .map(m => ({
+      url: String(m.photoUrl).trim(),
+      caption: String(m.title || m.story || '').trim(),
+      ownerName: String(m.name || '').trim(),
+      momentId: String(m.id || '')
+    }));
+}
+
+export function clampPhotoIndex(index, length) {
+  const n = Number(length) || 0;
+  if (n <= 0) return -1;
+  const i = Number.isInteger(index) ? index : 0;
+  return Math.min(Math.max(i, 0), n - 1);
+}
+
 // La query di ricerca è un hashtag se inizia con # (o è un tag
 // esatto di un contenuto): in quel caso il feed filtra per tag.
 export function searchMoments(items, query, fields) {

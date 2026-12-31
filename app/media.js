@@ -68,7 +68,14 @@ export const EXTERNAL_MEDIA_CONFIG = {
   folder: 'mani-nel-mondo'
 };
 
-export function isExternalMediaConfigured(config) {
+export function isExternalMediaConfigured(config = EXTERNAL_MEDIA_CONFIG) {
+  // DIFETTO 1.4.5 (prova reale di Ivan): senza argomento la funzione
+  // deve leggere la configurazione COMPILATA qui sopra. Fino alla
+  // 1.4.5 il parametro non aveva default e le due chiamate senza
+  // argomento (src/app.js e src/firebase.js, cloudMediaStorageAdapter)
+  // ricevevano un oggetto vuoto: risultato «non configurato» SEMPRE,
+  // adapter nullo e allegati chat bloccati col messaggio «Lo spazio
+  // per foto e video non è configurato» anche con Cloudinary a posto.
   const data = config && typeof config === 'object' ? config : {};
   return ['cloudName', 'uploadPreset'].every(field => typeof data[field] === 'string' && data[field].trim() !== '' && !data[field].includes(MEDIA_CONFIG_PLACEHOLDER));
 }
@@ -101,6 +108,71 @@ export function createCloudinaryMediaStorage(config = EXTERNAL_MEDIA_CONFIG, fet
   };
 }
 
+// Indirizzo di RIPRODUZIONE dei vocali in chat (difetto della
+// prova reale 1.4.6, 2026-12-29 sera): il vocale registrato dal
+// telefono viene caricato su Cloudinary come file video/webm
+// (opus) e l'indirizzo salvato nel messaggio finisce in «.webm».
+// La catena è corretta — file valido, consegna regolare — ma
+// alcuni lettori, soprattutto le WebView Android non recentissime,
+// non riproducono quel formato dentro il player audio: il vocale
+// si vede e resta muto. Cloudinary consegna lo stesso file
+// convertito al volo cambiando l'estensione dell'indirizzo: con
+// «.mp3» risponde un MP3 vero (audio/mpeg), che si sente ovunque
+// (verificato il 2026-12-29: stessa risorsa, estensione .mp3 →
+// intestazione ID3 e Content-Type audio/mpeg). La conversione è
+// solo in lettura: il file caricato non si tocca, e anche i
+// vocali GIÀ inviati tornano a sentirsi, senza reinviarli.
+// Indirizzi non Cloudinary o già in un formato comune restano
+// invariati.
+export function audioPlaybackUrl(url) {
+  const raw = String(url || '');
+  if (!raw) return raw;
+  let parsed;
+  try { parsed = new URL(raw); } catch { return raw; }
+  if (!/(^|\.)res\.cloudinary\.com$/i.test(parsed.hostname)) return raw;
+  if (!parsed.pathname.includes('/upload/')) return raw;
+  if (!/\.(webm|ogg|oga|m4a|mp4|opus|wav|aac|3gp|3gpp|amr)$/i.test(parsed.pathname)) return raw;
+  parsed.pathname = parsed.pathname.replace(/\.(webm|ogg|oga|m4a|mp4|opus|wav|aac|3gp|3gpp|amr)$/i, '.mp3');
+  return parsed.toString();
+}
+
+// Nome del file vocale dall'effettivo formato registrato
+// (1.7.0): prima TUTTO ciò che non era mp4/ogg diventava
+// «.webm» — anche quando il telefono registrava AAC o 3GPP:
+// il file arrivava sullo spazio esterno con l'estensione
+// sbagliata, veniva classificato male e il ricevente lo
+// riproduceva MUTO (difetto vocali della prova reale 1.6.1).
+// Ora l'estensione segue il mime vero del registratore.
+export function voiceFileNameForMime(mimeType, stamp = Date.now()) {
+  const type = String(mimeType || '').toLowerCase();
+  const ext = type.includes('mp4') || type.includes('aac') || type.includes('mpeg')
+    ? 'm4a'
+    : type.includes('webm')
+      ? 'webm'
+      : type.includes('ogg') || type.includes('opus')
+        ? 'ogg'
+        : type.includes('3gpp') || type.includes('3gp')
+          ? '3gp'
+          : type.includes('amr')
+            ? 'amr'
+            : 'webm';
+  return { name: `vocale-${stamp}.${ext}`, ext };
+}
+
+// Tipo di allegato chat da un file scelto (release 1.4.8): le
+// GIF (image/gif) sono un tipo a sé — si caricano sullo stesso
+// spazio esterno delle foto (Cloudinary, endpoint /auto/upload:
+// per le immagini conserva il file .gif originale) e in chat si
+// rendono con <img>, quindi l'animazione si vede. Prima un file
+// .gif finiva nel tipo «foto» senza nome né pulsante dedicati.
+export function chatMediaTypeForFile(file) {
+  const type = String(file?.type || '');
+  if (type === 'image/gif') return 'gif';
+  if (type.startsWith('video/')) return 'video';
+  if (type.startsWith('image/')) return 'foto';
+  return '';
+}
+
 export function createUnconfiguredMediaStorage() {
   return {
     name: 'non-configurato',
@@ -122,9 +194,38 @@ export function storyExpiresAt(createdAt) {
   return new Date(start + STORY_TTL_MS).toISOString();
 }
 
+// Tolleranza per gli orologi dei telefoni sfasati (release 1.4.9):
+// createdAt ed expiresAt di una storia li scrive il telefono
+// dell'AUTORE col suo orologio. Se quell'orologio è avanti, la
+// storia nasce «nel futuro» per chi legge; se è indietro di più di
+// 24 ore, la storia nasceva già scaduta per tutti gli ALTRI
+// telefoni pur essendo valida per l'autore (una delle ipotesi sul
+// difetto «storia di Laura invisibile» della prova reale 1.4.8).
+// Regola di lettura robusta: l'età della storia si misura dal suo
+// createdAt; un createdAt nel futuro oltre la tolleranza NON fa
+// scadere la storia in lettura (scadrà 24 ore dopo il suo createdAt,
+// come l'autore l'ha impostata); un expiresAt mancante si ricostruisce
+// da createdAt + TTL invece di dichiarare la storia scaduta.
+export const STORY_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
+
 export function isStoryExpired(story, now = new Date()) {
-  if (!story?.expiresAt) return true;
-  return new Date(story.expiresAt).getTime() <= new Date(now).getTime();
+  const t = new Date(now).getTime();
+  const created = Date.parse(story?.createdAt || '');
+  const expires = Date.parse(story?.expiresAt || '');
+  if (Number.isFinite(created)) {
+    const age = t - created;
+    // Orologio dell'autore avanti oltre la tolleranza: la storia
+    // non è ancora «nata» per il mio orologio — non può essere
+    // già scaduta.
+    if (age < -STORY_CLOCK_TOLERANCE_MS) return false;
+    if (age >= STORY_TTL_MS) return true;
+    // expiresAt resta valido come limite anticipato, ma solo se
+    // coerente col createdAt (mai prima di createdAt stesso).
+    if (Number.isFinite(expires) && expires > created && expires <= t) return true;
+    return false;
+  }
+  if (Number.isFinite(expires)) return expires <= t;
+  return true;
 }
 
 export function validateStoryMedia(mediaType, fileMeta) {
@@ -158,6 +259,11 @@ export function createStoryService(dataStore, options = {}) {
       const errors = [...validateStoryMedia(mediaType, fileMeta || {})];
       if (!String(input?.ownerName ?? '').trim()) errors.push('Manca l’autore della storia.');
       if (String(input?.caption ?? '').length > 200) errors.push('Testo della storia troppo lungo: massimo 200 caratteri.');
+      // Musica della storia (1.5.1): stesso percorso dei video —
+      // la scelta si salva sul documento (musicTrackId/musicTitle),
+      // altrimenti si perderebbe alla pubblicazione.
+      const music = normalizeMusicSelection(input?.musicTrackId);
+      errors.push(...music.errors);
       if (errors.length) return { ok: false, errors };
       const now = new Date();
       const result = dataStore.insert('stories', {
@@ -171,6 +277,8 @@ export function createStoryService(dataStore, options = {}) {
         sizeBytes: Number(fileMeta?.size || 0),
         durationSec: Number.isFinite(Number(fileMeta?.durationSec)) ? Number(fileMeta.durationSec) : null,
         caption: String(input.caption || '').trim(),
+        musicTrackId: music.musicTrackId,
+        musicTitle: music.musicTitle,
         storage: 'dispositivo',
         remoteUrl: null,
         views: [],
@@ -196,6 +304,18 @@ export function createStoryService(dataStore, options = {}) {
       return dataStore.update('stories', storyId, { storage: mediaStorage.name, remoteUrl: result.remoteUrl, remoteId: result.publicId || null });
     },
 
+    // GIF dal selettore con ricerca (1.5.5): il media è già
+    // online (indirizzo del provider), non c'è un file da
+    // caricare: si aggancia l'indirizzo remoto alla storia,
+    // che nel visualizzatore si vede ANIMATA (mediaType foto).
+    async attachRemoteUrl(storyId, remoteUrl) {
+      const story = dataStore.getById('stories', storyId);
+      if (!story) return { ok: false, errors: ['Storia non trovata.'] };
+      const url = String(remoteUrl || '').trim();
+      if (!/^https:\/\/\S+$/.test(url)) return { ok: false, errors: ['Indirizzo GIF non valido.'] };
+      return dataStore.update('stories', storyId, { storage: 'gif-esterna', remoteUrl: url, remoteId: null });
+    },
+
     storyUrl(story) {
       if (!story) return null;
       if (story.remoteUrl) return story.remoteUrl;
@@ -216,6 +336,9 @@ export function createStoryService(dataStore, options = {}) {
       if (isStoryExpired(story)) return { ok: false, errors: ['Questa storia è scaduta.'] };
       const viewer = String(viewerId || 'anonimo');
       const views = Array.isArray(story.views) ? story.views : [];
+      // Come nel cloud (1.7.0): l'autore non è uno spettatore
+      // di sé stesso.
+      if (viewer === String(story.ownerId || '')) return { ok: true, errors: [], item: story, viewCount: views.length };
       if (views.includes(viewer)) return { ok: true, errors: [], item: story, viewCount: views.length };
       const updated = dataStore.update('stories', storyId, { views: [...views, viewer] });
       return { ok: true, errors: [], item: updated.item, viewCount: views.length + 1 };
@@ -223,6 +346,14 @@ export function createStoryService(dataStore, options = {}) {
 
     storyViewCount(story) {
       return Array.isArray(story?.views) ? story.views.length : 0;
+    },
+
+    // Elenco degli spettatori (1.7.0): come nel cloud.
+    listStoryViewers(storyId) {
+      const story = dataStore.getById('stories', storyId);
+      if (!story) return [];
+      const views = Array.isArray(story.views) ? story.views : [];
+      return [...new Set(views.map(v => String(v || '')).filter(Boolean))];
     },
 
     removeStory(storyId) {

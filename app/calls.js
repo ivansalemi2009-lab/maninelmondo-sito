@@ -173,6 +173,50 @@ export function groupGridLayout(remoteCount) {
   return { columns: 3, rows: Math.ceil(n / 3) };
 }
 
+// Comandi della schermata di chiamata a scomparsa (1.5.3):
+// durante la chiamata barra alta, riga filtri e barra dei
+// pulsanti si nascondono da soli dopo ~3 secondi senza tocchi,
+// così il video resta pulito a tutto schermo; un tocco sullo
+// schermo li fa riapparire e il conto riparte. L'anteprima di sé
+// NON è tra gli elementi nascosti: resta sempre visibile.
+// Helper puro e provabile: timer iniettabili, onChange riceve
+// true (comandi visibili) / false (comandi nascosti).
+export const CALL_CHROME_HIDE_DELAY_MS = 3000;
+
+export function createChromeAutoHide({ delayMs = CALL_CHROME_HIDE_DELAY_MS, setTimeoutImpl, clearTimeoutImpl, onChange } = {}) {
+  const schedule = typeof setTimeoutImpl === 'function' ? setTimeoutImpl : (fn, ms) => setTimeout(fn, ms);
+  const cancel = typeof clearTimeoutImpl === 'function' ? clearTimeoutImpl : id => clearTimeout(id);
+  const notify = typeof onChange === 'function' ? onChange : () => {};
+  let timer = null;
+  let visible = true;
+  let running = false;
+  function setVisible(next) {
+    if (visible === next) return;
+    visible = next;
+    notify(visible);
+  }
+  function arm() {
+    if (timer !== null) { cancel(timer); timer = null; }
+    if (!running) return;
+    timer = schedule(() => { timer = null; setVisible(false); }, delayMs);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  }
+  return {
+    // Apertura della schermata: comandi visibili e conto partito.
+    start() { running = true; setVisible(true); arm(); },
+    // Tocco sullo schermo: i comandi tornano e il conto riparte.
+    show() { if (!running) return; setVisible(true); arm(); },
+    // Chiusura della schermata: timer fermo, comandi di nuovo
+    // visibili per la prossima apertura.
+    stop() {
+      running = false;
+      if (timer !== null) { cancel(timer); timer = null; }
+      setVisible(true);
+    },
+    isVisible() { return visible; }
+  };
+}
+
 let callSeq = 0;
 function newCallId() {
   callSeq += 1;
