@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Mani nel Mondo</title>
+<script>
+  // Pagina-contatore del codice QR: appena aperta, segnala la
+  // scansione al token server SENZA aspettare la risposta
+  // (fetch keepalive) e redirige SUBITO alla home del sito.
+  // Il visitatore non si accorge di nulla.
+  try {
+    fetch('https://mani-token-server.onrender.com/qr-hit', {
+      method: 'GET',
+      mode: 'no-cors',
+      keepalive: true,
+      cache: 'no-store'
+    }).catch(function () {});
+  } catch (e) { /* il redirect parte comunque */ }
+  window.location.replace('https://maninelmondo.it/');
+</script>
+<meta http-equiv="refresh" content="0; url=https://maninelmondo.it/" />
+</head>
+<body>
+<p>Un attimo… <a href="https://maninelmondo.it/">vai a Mani nel Mondo</a></p>
+</body>
+</html>
