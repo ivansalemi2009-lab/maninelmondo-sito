@@ -823,6 +823,42 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
   // Push best-effort (release 1.3.2): come nel servizio locale.
   const pushSender = typeof options.pushSender === 'function' ? options.pushSender : null;
 
+  // Raccolta delle dirette VISIBILI a un utente tramite query
+  // VINCOLATE (1.7.6 — difetto reale del 2027-01-01: «le dirette
+  // mie gli altri non la vedono»). La regola di lettura della
+  // collezione «lives» (firestore.rules, blocco /lives) dipende
+  // dai campi del documento (visibility, hostId, invitedIds,
+  // guestIds): come già documentato per «conversations» in
+  // questo stesso file (listWhereArrayContains) e in
+  // src/chat.js, la LISTA LIBERA non è dimostrabile e Firestore
+  // la NEGA per intero (permission-denied). listLivesFor usava
+  // store.list('lives'): sollevava sempre, e le schermate —
+  // che catturano l'errore in silenzio (renderLiveStrip,
+  // renderVideoFeed) — mostravano ZERO dirette a tutti gli
+  // spettatori; il conduttore vedeva la propria perché la sua
+  // schermata legge il SINGOLO documento (getLive), che la
+  // regola permette. Qui si uniscono le quattro query che la
+  // regola sa dimostrare, una per ramo: pubbliche per
+  // visibility, proprie per hostId, da invitato per
+  // invitedIds, da ospite in onda per guestIds. I filtri
+  // liveVisibleTo/isLiveStale restano applicati sopra, come
+  // rete di sicurezza. Se l'archivio non offre le query
+  // vincolate (adapter locale), si elenca e si filtra in
+  // memoria, come fanno chat, calendario e sticker.
+  async function collectLivesFor(userId) {
+    const me = String(userId || '');
+    if (typeof store.listWhereEqual === 'function' && typeof store.listWhereArrayContains === 'function') {
+      const groups = await Promise.all([
+        store.listWhereEqual('lives', 'visibility', 'pubblica'),
+        me ? store.listWhereEqual('lives', 'hostId', me) : [],
+        me ? store.listWhereArrayContains('lives', 'invitedIds', me) : [],
+        me ? store.listWhereArrayContains('lives', 'guestIds', me) : []
+      ]);
+      return groups.flat();
+    }
+    return store.list('lives');
+  }
+
   return {
     providerName: provider.name,
 
@@ -1065,7 +1101,9 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
       // Guardia di stantio (1.5.1): le dirette «in-diretta» senza
       // aggiornamenti da oltre 6 ore (es. dirette di test mai
       // chiuse) non compaiono più nelle liste di nessuno.
-      const items = dedupeById((await store.list('lives')).filter(live => liveVisibleTo(live, userId) && !isLiveStale(live)));
+      // Raccolta da query vincolate (1.7.6): vedi collectLivesFor
+      // sopra — la lista libera di «lives» è negata dalle regole.
+      const items = dedupeById((await collectLivesFor(userId)).filter(live => liveVisibleTo(live, userId) && !isLiveStale(live)));
       return stateFilter ? items.filter(live => live.state === stateFilter) : items;
     },
 

@@ -112,7 +112,14 @@ export function liveVisibleTo(live, userId) {
   const me = String(userId || '');
   if (!me) return false;
   if (String(live.hostId || '') === me) return true;
-  return sanitizeLiveIdList(live.invitedIds).includes(me);
+  // Ospiti in onda compresi (1.7.6): le regole Firestore
+  // (firestore.rules, blocco /lives) fanno leggere il documento
+  // anche a chi è in guestIds — un ospite che trasmette in una
+  // diretta privata deve vederla nelle sue liste, come già la
+  // legge il suo telefono. Prima il filtro in memoria lo
+  // escludeva e la raccolta cloud per guestIds era inutile.
+  return sanitizeLiveIdList(live.invitedIds).includes(me)
+    || sanitizeLiveIdList(live.guestIds).includes(me);
 }
 
 // ---------------------------------------------------------------------

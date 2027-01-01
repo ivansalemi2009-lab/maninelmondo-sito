@@ -28,7 +28,7 @@ import { BASE_STICKER_PACK, createStickerService, computeStickerCrop } from './s
 import { encodeGif, quantizeRgbaToIndices, PERSONAL_GIF_WIDTH, PERSONAL_GIF_FRAMES, PERSONAL_GIF_DELAY_CS } from './gif-crea.js';
 import {
   tilesForView, projectToScreen, panTileView, zoomTileView,
-  clampZoom, MAP_DEFAULT_ZOOM, MAP_LAYERS,
+  clampZoom, MAP_DEFAULT_ZOOM, MAP_LAYERS, mapLayerById,
   createTileLoadWatch, retryTileUrl, loadTilesViaFetch, SATELLITE_FALLBACK_NOTICE
 } from './mappa-tiles.js';
 import { createAssistantService, ASSISTANT_UNAVAILABLE_TEXT } from './assistant.js';
@@ -287,7 +287,7 @@ function updateBackendUi() {
     const writeText = !lastWriteOutcome
       ? 'nessuna scrittura ancora in questa sessione'
       : `${lastWriteOutcome.label}: ${lastWriteOutcome.ok ? 'riuscita ✓' : `FALLITA ✗ ${lastWriteOutcome.detail}`} (${lastWriteOutcome.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })})`;
-    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.5 (cache v41) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
+    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.6 (cache v42) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
   }
   const badge = document.querySelector('#mode-badge');
   if (badge) {
@@ -1056,7 +1056,13 @@ async function refreshPendingReplays() {
   if (!isAuthenticated()) return;
   const me = currentAccountId();
   let concluded = [];
-  try { concluded = await liveService.listLives('conclusa'); } catch { return; }
+  // Per-utente (1.7.6): listLives leggeva l'intera collezione
+  // «lives», che in cloud è negata dalle regole (lettura legata
+  // ai campi del documento) — il giro moriva in silenzio e i
+  // replay in elaborazione non si pubblicavano mai da soli.
+  // listLivesFor(me) raccoglie le mie dirette (ramo hostId delle
+  // query vincolate) e il filtro sotto resta quello di sempre.
+  try { concluded = await liveService.listLivesFor(me, 'conclusa'); } catch { return; }
   const pending = (concluded || []).filter(l => l
     && String(l.hostId) === String(me)
     && l.recordLive === true
@@ -1233,6 +1239,16 @@ function renderEmojiPickerGrid() {
   const gridEl = picker.querySelector('[data-picker-grid]');
   const searchEl = picker.querySelector('[data-picker-search]');
   const query = String(searchEl?.value || '').trim();
+  // Recenti vuoti ≠ pannello vuoto (1.7.6 — stesso difetto delle
+  // reazioni in chat): chi non ha mai scelto un'emoji da questo
+  // pannello trovava la categoria «Recenti» vuota con «Nessuna
+  // emoji trovata», come se le emoji non esistessero. Senza una
+  // ricerca attiva e con i recenti vuoti si ripiega sulla prima
+  // categoria vera (cuori e gesti restano nelle loro schede,
+  // sempre raggiungibili dalla riga delle categorie).
+  if (!query && emojiPickerCategory === 'recenti' && emojiEntriesForCategory('recenti').length === 0) {
+    emojiPickerCategory = EMOJI_CATEGORIES[0].id;
+  }
   const cats = [{ id: 'recenti', name: 'Recenti', icon: '🕐' }, ...EMOJI_CATEGORIES];
   catsEl.innerHTML = cats.map(c => `<button type="button" class="emoji-cat${!query && emojiPickerCategory === c.id ? ' active' : ''}" data-picker-cat="${escapeHtml(c.id)}" title="${escapeHtml(c.name)}" aria-label="${escapeHtml(c.name)}">${c.icon}</button>`).join('');
   const entries = query ? searchEmojis(query) : emojiEntriesForCategory(emojiPickerCategory);
@@ -2811,7 +2827,16 @@ async function renderEsploraGrid() {
 // stessa matematica coperta dai test in test/mappa-tiles).
 // ---------------------------------------------------------------
 function tileMapLayer(view) {
-  return MAP_LAYERS.find(l => l.id === view.layer) || MAP_LAYERS[0];
+  // MAP_LAYERS è una MAPPA per id ({ satellite, strade }), non un
+  // elenco: fino alla 1.7.5 qui si chiamava .find() su quell'oggetto
+  // e in tileMapBarHtml .map() — TypeError a ogni disegno della
+  // mappa, PRIMA di paintTileMap: nessun tassello veniva mai
+  // chiesto e il palco restava il riquadro scuro vuoto, in silenzio
+  // (la «mappa che non funziona» di tutte le prove reali, web e
+  // app, mentre server tile e tasselli rispondevano benissimo).
+  // Corretto nella 1.7.6: si usa mapLayerById, l'accesso per id
+  // previsto da src/mappa-tiles.js.
+  return mapLayerById(view.layer);
 }
 
 // Stato del caricamento tile (1.7.2 — mappa nera su iPhone):
@@ -3004,7 +3029,7 @@ function tileMapBarHtml(view) {
   const layer = tileMapLayer(view);
   return `<div class="tile-map-bar">
     <div class="segmented" role="group" aria-label="Tipo di mappa">
-      ${MAP_LAYERS.map(l => `<button type="button" data-map-layer="${l.id}" class="${view.layer === l.id ? 'selected' : ''}">${l.id === 'satellite' ? '🛰️ Satellite' : '🗺️ Strade'}</button>`).join('')}
+      ${Object.values(MAP_LAYERS).map(l => `<button type="button" data-map-layer="${l.id}" class="${view.layer === l.id ? 'selected' : ''}">${l.id === 'satellite' ? '🛰️ Satellite' : '🗺️ Strade'}</button>`).join('')}
     </div>
     <span class="tile-map-attrib">Tasselli: ${escapeHtml(layer.attribution)}</span>
   </div>`;
@@ -5904,6 +5929,21 @@ function stopChatAudioTracks() {
 // esterno: sono caratteri Unicode, li mostra ogni telefono.
 const CHAT_EMOJIS = ['😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤩', '😢', '😭', '😡', '👍', '👎', '👏', '🙏', '💪', '🔥', '⭐', '❤️', '💙', '💚', '🎉', '🎂', '🍕', '🍺', '☕', '⚽', '🚗', '🏠', '💼', '🔧', '🔨', '⚡', '✅', '❌', '❓', '💡', '📷', '🎵', '🌍', '🇮🇹', '👋', '🤝', '😴', '🤔', '😅', '🙂', '😉', '🥰'];
 
+// Reazioni rapide sui messaggi (1.7.6 — difetto reale del
+// 2027-01-01: «nei messaggi non mi può mettere nel cuore né mi
+// piace»). Il meccanismo di reazione ESISTEVA già dalla 1.5.5
+// (chatReactions, conteggi e sincronizzazione in tempo reale
+// provati dai test), ma l'unica porta era il dischetto 😊 da
+// 23px sotto la bolla, che apriva il selettore completo sulla
+// categoria «Recenti»: vuota per chi non l'aveva mai usato, e
+// mostrava «Nessuna emoji trovata» — cuore e pollice invisibili,
+// sembravano non esistere. Ora il dischetto apre una STRISCIA
+// RAPIDA con le reazioni che servono sempre (cuore e mi piace
+// in testa), applicate con UN tocco tramite reactToMessage; il
+// «＋» in fondo alla striscia apre il selettore completo per
+// qualsiasi altra emoji.
+const CHAT_QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '👏', '🔥'];
+
 function chatMediaHtml(m) {
   if (!m) return '';
   // Sticker (1.7.1, punto 14): personali = immagine salvata;
@@ -6030,7 +6070,7 @@ async function renderConversationThread(root, me) {
           // «🎧 Ascoltato» quando l'altro lo ha riprodotto.
           const receipt = mineMsg ? messageReceiptFor(m, otherId) : { read: false, played: false };
           const metaHtml = `<div class="chat-meta"><span>${escapeHtml(messageDayTimeLabel(m.createdAt))}</span>${mineMsg ? `<span class="chat-ticks${receipt.read ? ' read' : ''}" aria-label="${receipt.read ? 'Letto' : 'Inviato'}">${receipt.read ? '✓✓' : '✓'}</span>${m.mediaType === 'audio' && receipt.played ? '<span class="chat-played">🎧 Ascoltato</span>' : ''}` : ''}</div>`;
-          return `<div class="chat-bubble${mineMsg ? ' mine' : ''}${m.mediaType === 'sticker' ? ' sticker-bubble' : ''}">${chatMediaHtml(m)}${m.text ? `<p>${escapeHtml(m.text)}</p>` : ''}${mineMsg ? '' : `<span>${escapeHtml(m.senderName || '')}</span>`}${metaHtml}<div class="chat-bubble-actions"><button type="button" class="chat-react-btn" data-msg-react="${escapeHtml(m.id)}" aria-label="Reagisci a questo messaggio con un'emoji">😊</button>${msgReactions.map(r => `<button type="button" class="emoji-chip${r.mine ? ' mine' : ''}" data-msg-react-kind="${escapeHtml(m.id)}" data-kind="${escapeHtml(r.kind)}">${r.kind} ${r.count}</button>`).join('')}</div></div>`;
+          return `<div class="chat-bubble${mineMsg ? ' mine' : ''}${m.mediaType === 'sticker' ? ' sticker-bubble' : ''}">${chatMediaHtml(m)}${m.text ? `<p>${escapeHtml(m.text)}</p>` : ''}${mineMsg ? '' : `<span>${escapeHtml(m.senderName || '')}</span>`}${metaHtml}<div class="chat-bubble-actions"><button type="button" class="chat-react-btn" data-msg-react="${escapeHtml(m.id)}" aria-label="Reagisci a questo messaggio con un'emoji">😊</button><span class="chat-quick-reactions" data-quick-for="${escapeHtml(m.id)}" hidden>${CHAT_QUICK_REACTIONS.map(kind => `<button type="button" data-msg-quick="${escapeHtml(m.id)}" data-kind="${kind}" aria-label="Reazione ${kind}">${kind}</button>`).join('')}<button type="button" data-msg-react-all="${escapeHtml(m.id)}" aria-label="Tutte le emoji per reagire" title="Tutte le emoji">＋</button></span>${msgReactions.map(r => `<button type="button" class="emoji-chip${r.mine ? ' mine' : ''}" data-msg-react-kind="${escapeHtml(m.id)}" data-kind="${escapeHtml(r.kind)}">${r.kind} ${r.count}</button>`).join('')}</div></div>`;
         }).join('') : '<p class="muted">Nessun messaggio ancora: scrivi tu il primo messaggio qui sotto.</p>'}
       </div>
       <form id="chat-form" class="form chat-form">
@@ -6202,8 +6242,20 @@ async function renderConversationThread(root, me) {
     if (!result.ok) { showChatError(result.errors.join(' ')); return; }
     renderConversationThread(root, me);
   };
+  // Il dischetto 😊 apre la STRISCIA RAPIDA della bolla (1.7.6):
+  // cuore, mi piace e le altre reazioni frequenti si mettono
+  // con un tocco solo; il «＋» della striscia apre il selettore
+  // completo per qualsiasi altra emoji.
   root.querySelectorAll('[data-msg-react]').forEach(btn => btn.addEventListener('click', () => {
-    openEmojiPicker({ mode: 'reaction', onPick: emoji => reactToMessage(btn.dataset.msgReact, emoji) });
+    const strip = root.querySelector(`[data-quick-for="${String(btn.dataset.msgReact)}"]`);
+    root.querySelectorAll('.chat-quick-reactions').forEach(other => { if (other !== strip) other.hidden = true; });
+    if (strip) strip.hidden = !strip.hidden;
+  }));
+  root.querySelectorAll('[data-msg-quick]').forEach(btn => btn.addEventListener('click', () => {
+    reactToMessage(btn.dataset.msgQuick, btn.dataset.kind);
+  }));
+  root.querySelectorAll('[data-msg-react-all]').forEach(btn => btn.addEventListener('click', () => {
+    openEmojiPicker({ mode: 'reaction', onPick: emoji => reactToMessage(btn.dataset.msgReactAll, emoji) });
   }));
   root.querySelectorAll('[data-msg-react-kind]').forEach(btn => btn.addEventListener('click', () => {
     reactToMessage(btn.dataset.msgReactKind, btn.dataset.kind);
