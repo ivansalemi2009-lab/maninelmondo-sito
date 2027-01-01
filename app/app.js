@@ -15,8 +15,8 @@ import { createViewCounterService, displayViewCount, followersByAuthor, orderHom
 import { canModerateGroup, createGroupService, groupRole, isGroupMember, searchGroups, visibleGroups } from './gruppi.js';
 import { buildDuetFields, duetCreditLabel, duetsAllowedFor, isDuet, linkDuetVideos, pickDuetMimeType } from './duetti.js';
 import { FACE_EFFECTS, createFaceDetector, createFaceOverlayPainter, createFaceTracker, faceEffectById, isFaceTrackingSupported } from './effetti-viso.js';
-import { audioPlaybackUrl, chatMediaTypeForFile, createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, voiceFileNameForMime } from './media.js';
-import { COIN_PACKS, GIFT_CATALOG, LIVE_REACTION_KINDS, LIVE_VIDEO_FILTERS, agoraMediaErrorReason, createGiftService, createAgoraStreamingProvider, createLiveService, heartBurst, liveFallbackUserMessage, liveReactionCounts, liveReactionIcon, liveVideoFilter, mediaPermissionsDeniedMessage } from './live.js';
+import { audioPlaybackUrl, chatMediaTypeForFile, createCloudinaryMediaStorage, createMediaService, createStoryService, isExternalMediaConfigured, peakLevelFromSamples, recordingIsSilent, voiceFileNameForMime } from './media.js';
+import { COIN_PACKS, GIFT_CATALOG, LIVE_REACTION_KINDS, LIVE_VIDEO_FILTERS, agoraMediaErrorReason, browserCaptureSupport, createGiftService, createAgoraStreamingProvider, createLiveService, heartBurst, liveFallbackUserMessage, liveReactionCounts, liveReactionIcon, liveVideoFilter, mediaPermissionsDeniedMessage } from './live.js';
 import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
 import { contactsPickerAvailable, maskPhoneNumber, normalizePhoneNumber, prepareContactsForLookup } from './telefono.js';
 import { createBackendServices, probeBackendReachable } from './firebase.js';
@@ -29,7 +29,7 @@ import { encodeGif, quantizeRgbaToIndices, PERSONAL_GIF_WIDTH, PERSONAL_GIF_FRAM
 import {
   tilesForView, projectToScreen, panTileView, zoomTileView,
   clampZoom, MAP_DEFAULT_ZOOM, MAP_LAYERS,
-  createTileLoadWatch, retryTileUrl, SATELLITE_FALLBACK_NOTICE
+  createTileLoadWatch, retryTileUrl, loadTilesViaFetch, SATELLITE_FALLBACK_NOTICE
 } from './mappa-tiles.js';
 import { createAssistantService, ASSISTANT_UNAVAILABLE_TEXT } from './assistant.js';
 import { createCalendarService, calendarMonthGrid, calendarDayKey, eventsOnDay, dueCalendarReminders, CALENDAR_EVENT_KINDS, calendarEventKind } from './calendario.js';
@@ -287,7 +287,7 @@ function updateBackendUi() {
     const writeText = !lastWriteOutcome
       ? 'nessuna scrittura ancora in questa sessione'
       : `${lastWriteOutcome.label}: ${lastWriteOutcome.ok ? 'riuscita ✓' : `FALLITA ✗ ${lastWriteOutcome.detail}`} (${lastWriteOutcome.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })})`;
-    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.4 (cache v40) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
+    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.5 (cache v41) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
   }
   const badge = document.querySelector('#mode-badge');
   if (badge) {
@@ -1281,11 +1281,33 @@ async function renderGifPickerGrid(term = '') {
   } else if (gifTrendingCache) {
     result = gifTrendingCache;
   } else {
-    result = await gifService.trending();
-    // La tendenza riuscita si tiene in cache per la sessione;
-    // un esito negativo (rete o limite del provider) NO: alla
-    // riapertura del selettore la scheda riprova davvero.
-    if (result.ok) gifTrendingCache = result;
+    // Cache PERSISTENTE della tendenza (1.7.5 — riprova reale
+    // del 2027-01-01, GIF e sticker «morti»): la chiave GIPHY
+    // beta concede 100 chiamate all'ora CONDIVISE da tutti
+    // gli utenti — una famiglia che prova e riprova le brucia
+    // in fretta e poi la scheda resta vuota per tutti. La
+    // tendenza riuscita ora si conserva anche sul dispositivo
+    // (10 minuti): riaprire il selettore non richiama la rete,
+    // e se il limite è già stato raggiunto si mostrano le GIF
+    // di poco fa invece di una scheda morta.
+    try {
+      const saved = JSON.parse(emojiStorage.getItem('mani-gif-trending') || 'null');
+      if (saved && saved.result && saved.result.ok && (Date.now() - Number(saved.at || 0)) < 10 * 60 * 1000) {
+        gifTrendingCache = saved.result;
+      }
+    } catch { /* cache illeggibile: si va in rete */ }
+    if (gifTrendingCache) {
+      result = gifTrendingCache;
+    } else {
+      result = await gifService.trending();
+      // La tendenza riuscita si tiene in cache per la sessione;
+      // un esito negativo (rete o limite del provider) NO: alla
+      // riapertura del selettore la scheda riprova davvero.
+      if (result.ok) {
+        gifTrendingCache = result;
+        try { emojiStorage.setItem('mani-gif-trending', JSON.stringify({ at: Date.now(), result })); } catch { /* archiviazione piena: resta la cache di sessione */ }
+      }
+    }
   }
   if (emojiPickerCtx == null) return;
   // Esiti distinti (1.7.1, punto 13): limite del provider,
@@ -2854,6 +2876,25 @@ function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
     onSettled: ({ ok }) => {
       if (stageTileWatches.get(stageEl) === watch) stageTileWatches.delete(stageEl);
       if (ok) return;
+      // ULTIMA RISORSA PRIMA DEL FALLIMENTO (1.7.5 — riprova
+      // reale del 2027-01-01: mappa nera su ENTRAMBI i telefoni
+      // mentre gli stessi URL Esri rispondevano 200 fuori
+      // dall'app): gli <img> non hanno caricato, ma i byte
+      // possono arrivare via fetch() e mostrarsi come object
+      // URL. Una sola prova per firma di tasselli; se anche
+      // quella fallisce, si prosegue col fallimento dichiarato
+      // qui sotto (ripiego Strade o avviso nel palco).
+      if (stageEl.dataset.tileFetchTriedFor !== signature) {
+        stageEl.dataset.tileFetchTriedFor = signature;
+        repaintTilesViaFetch(stageEl, tiles).then(shown => {
+          if (!shown) settleTileFailure();
+        });
+        return;
+      }
+      settleTileFailure();
+    }
+  });
+  function settleTileFailure() {
       if (layerAtPaint !== 'satellite' || satelliteTilesFailed) {
         // FALLIMENTO TOTALE dichiarato (1.7.4): non è arrivato
         // nemmeno il livello Strade — il palco è scuro (#0b1c2c)
@@ -2875,8 +2916,7 @@ function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
       if (typeof mappaTileView === 'object' && mappaTileView) mappaTileView.layer = 'strade';
       if (typeof options.onSatelliteFallback === 'function') options.onSatelliteFallback();
       else toast(SATELLITE_FALLBACK_NOTICE);
-    }
-  });
+  }
   stageTileWatches.set(stageEl, watch);
   stageEl.querySelectorAll('img.map-tile').forEach(img => {
     img.addEventListener('load', () => watch.tileLoaded());
@@ -2889,6 +2929,28 @@ function paintTileMap(stageEl, view, markers, selectedKey, options = {}) {
       }
     });
   });
+}
+
+// Ridisegno dei tasselli via FETCH (1.7.5): scarica i byte con
+// loadTilesViaFetch e li assegna agli <img> già nel palco come
+// object URL. Ritorna true se almeno un tassello è stato
+// mostrato. Gli object URL precedenti del palco si revocano:
+// niente accumulo di memoria a ogni spostamento della mappa.
+async function repaintTilesViaFetch(stageEl, tiles) {
+  try {
+    const outcome = await loadTilesViaFetch(tiles);
+    if (!outcome.ok || !stageEl.isConnected) return false;
+    const imgs = stageEl.querySelectorAll('img.map-tile');
+    let painted = 0;
+    outcome.results.forEach((result, index) => {
+      if (result.objectUrl && imgs[index]) { imgs[index].src = result.objectUrl; painted += 1; }
+    });
+    if (Array.isArray(stageEl._tileObjectUrls)) {
+      stageEl._tileObjectUrls.forEach(url => { try { URL.revokeObjectURL(url); } catch { /* già revocato */ } });
+    }
+    stageEl._tileObjectUrls = outcome.results.map(result => result.objectUrl).filter(Boolean);
+    return painted > 0;
+  } catch { return false; }
 }
 
 function wireTileMapGestures(stageEl, view, repaint) {
@@ -5641,7 +5703,7 @@ async function renderAll() {
 // chiamate partono anche come notifica push (sendCallPush), così
 // suonano pure ad app chiusa dove il dispositivo è registrato.
 // ------------------------------------------------------------------
-const messagesUi = { openId: null, timer: null };
+const messagesUi = { openId: null, timer: null, unsubscribe: null, refreshNow: null };
 const callUi = { callId: null, provider: null, muted: false, cameraOff: false, timer: null, joined: false, incomingId: null, mode: 'singolo', groupIncomingId: null, gridUids: new Set(), providerUnsubs: [], currentNames: {} };
 
 // Comandi della schermata di chiamata a scomparsa (1.5.3): dopo
@@ -5659,6 +5721,12 @@ let presenceTimer = null;
 
 function stopMessagesPolling() {
   if (messagesUi.timer) { clearInterval(messagesUi.timer); messagesUi.timer = null; }
+  // Si stacca anche l'ascolto in tempo reale (1.7.5): un
+  // ascoltatore dimenticato continuerebbe a ricevere i
+  // messaggi di una conversazione chiusa.
+  if (typeof messagesUi.unsubscribe === 'function') { try { messagesUi.unsubscribe(); } catch { /* già staccato */ } }
+  messagesUi.unsubscribe = null;
+  messagesUi.refreshNow = null;
 }
 
 async function updateMessagesBadge() {
@@ -5827,7 +5895,8 @@ function stopChatAudioTracks() {
   if (chatAudio.stream) {
     for (const track of chatAudio.stream.getTracks()) { try { track.stop(); } catch { /* traccia già chiusa */ } }
   }
-  chatAudio = { recorder: null, stream: null, chunks: [], timer: null, startedAt: 0 };
+  if (chatAudio.audioCtx) { try { chatAudio.audioCtx.close(); } catch { /* contesto già chiuso */ } }
+  chatAudio = { recorder: null, stream: null, chunks: [], timer: null, startedAt: 0, peak: 0, analyser: null, audioCtx: null };
 }
 
 // Emoticon del pannello interno della chat (release 1.4.8): le
@@ -5881,7 +5950,7 @@ function chatMediaHtml(m) {
     const original = escapeHtml(m.mediaUrl);
     return url === original
       ? `<audio class="chat-audio" src="${url}" controls preload="metadata"></audio>`
-      : `<audio class="chat-audio" controls preload="metadata"><source src="${url}"><source src="${original}"></audio>`;
+      : `<audio class="chat-audio" controls preload="metadata"><source src="${url}" type="audio/mpeg"><source src="${original}"></audio>`;
   }
   return '';
 }
@@ -6177,7 +6246,21 @@ async function renderConversationThread(root, me) {
   recordBtn.addEventListener('click', async () => {
     showChatError('');
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      showChatError('Questo dispositivo non può registrare vocali dall’app: usa la scrittura oppure allega un file.');
+      // Messaggio ONESTO per ambiente (1.7.5 — riprova reale del
+      // 2027-01-01: su Chrome per iPhone getUserMedia e
+      // MediaRecorder NON esistono — WebView — e il vecchio
+      // testo accusava «questo dispositivo», mandando a cercare
+      // permessi inesistenti). Se manca la cattura, il rimedio
+      // è cambiare superficie: Safari o app installata. Se
+      // manca solo il registratore, le chiamate possono
+      // partire ma i vocali registrati no: si dice anche
+      // questo.
+      const support = browserCaptureSupport();
+      if (support === 'senza-cattura') {
+        showChatError('I vocali non sono disponibili in questo browser: apri Mani nel Mondo in Safari (o nell’app installata) per registrare i messaggi vocali.');
+      } else {
+        showChatError('Questo browser non sa registrare i vocali: apri Mani nel Mondo in Safari (o nell’app installata) per registrare i messaggi vocali.');
+      }
       return;
     }
     let stream = null;
@@ -6205,7 +6288,27 @@ async function renderConversationThread(root, me) {
     let recorder = null;
     try { recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
     catch { for (const track of stream.getTracks()) track.stop(); showChatError('Registrazione non riuscita su questo dispositivo: riprova.'); return; }
-    chatAudio = { recorder, stream, chunks: [], timer: null, startedAt: Date.now() };
+    chatAudio = { recorder, stream, chunks: [], timer: null, startedAt: Date.now(), peak: 0, analyser: null, audioCtx: null };
+    // Misura del SUONO mentre si registra (1.7.5 — riprova
+    // reale del 2027-01-01: vocali arrivati ma MUTI): un
+    // analizzatore campiona il picco della traccia; se alla
+    // fermata il picco non ha mai superato il rumore digitale,
+    // il microfono è arrivato muto e il vocale NON si invia —
+    // si avvisa chi registra, invece di spedire silenzio.
+    // Tutto difensivo: senza WebAudio la misura non parte e
+    // la registrazione procede come prima.
+    try {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtor) {
+        const ctx = new AudioCtor();
+        const sourceNode = ctx.createMediaStreamSource(stream);
+        const analyserNode = ctx.createAnalyser();
+        analyserNode.fftSize = 512;
+        sourceNode.connect(analyserNode);
+        chatAudio.audioCtx = ctx;
+        chatAudio.analyser = analyserNode;
+      }
+    } catch { chatAudio.analyser = null; chatAudio.audioCtx = null; }
     recorder.addEventListener('dataavailable', event => { if (event.data && event.data.size) chatAudio.chunks.push(event.data); });
     recorder.start();
     recBox.hidden = false;
@@ -6214,6 +6317,13 @@ async function renderConversationThread(root, me) {
     chatAudio.timer = setInterval(() => {
       const elapsed = Date.now() - chatAudio.startedAt;
       recTime.textContent = fmtRecTime(elapsed);
+      if (chatAudio.analyser) {
+        try {
+          const samples = new Float32Array(chatAudio.analyser.fftSize);
+          chatAudio.analyser.getFloatTimeDomainData(samples);
+          chatAudio.peak = Math.max(chatAudio.peak, peakLevelFromSamples(samples));
+        } catch { /* misura saltata: non blocca la registrazione */ }
+      }
       if (elapsed >= 5 * 60 * 1000) form.querySelector('[data-chat-rec-send]')?.click();
     }, 500);
   });
@@ -6228,7 +6338,17 @@ async function renderConversationThread(root, me) {
     if (chatAudio.timer) { clearInterval(chatAudio.timer); chatAudio.timer = null; }
     const type = recorder.mimeType || 'audio/webm';
     const elapsedMs = Date.now() - (chatAudio.startedAt || Date.now());
+    // Vocale MUTO scartato (1.7.5): la misura del suono c'era e
+    // il picco non ha mai superato il rumore digitale — il
+    // microfono non ha catturato niente. Non si spedisce
+    // silenzio: si ferma tutto e si avvisa chi ha registrato.
+    const silentRecording = Boolean(chatAudio.analyser) && elapsedMs >= 500 && recordingIsSilent(chatAudio.peak);
     recorder.addEventListener('stop', () => {
+      if (silentRecording) {
+        stopChatAudioTracks();
+        showChatError('Il microfono non ha registrato nessun suono: controlla che non sia coperto o in uso da un’altra app, poi riprova a registrare.');
+        return;
+      }
       // Nome dal formato VERO (1.7.0, voiceFileNameForMime):
       // prima tutto ciò che non era mp4/ogg diventava «.webm»
       // anche se il telefono aveva registrato AAC o 3GPP — il
@@ -6275,14 +6395,17 @@ async function renderConversationThread(root, me) {
     (reactions || []).map(r => [r.messageId, r.userId, r.kind])
   ]);
   let initialSignature = threadSignature(messages, chatReactions);
-  messagesUi.timer = setInterval(async () => {
-    if (currentView !== 'messages' || !messagesUi.openId) { stopMessagesPolling(); return; }
-    if (chatAudio.recorder) return; // registrazione in corso: non ridisegnare
-    const [fresh, freshReactions] = await Promise.all([
-      chatService.listMessages(conv.id).catch(() => null),
-      chatService.listMessageReactions(conv.id).catch(() => null)
-    ]);
+  // Applicazione di un elenco fresco al filo aperto — UNA sola
+  // strada (1.7.5) per le tre sorgenti di aggiornamento: il
+  // giro di controllo, l'ascolto in tempo reale e il ritorno
+  // in primo piano. Le regole di non-disturbo sono le stesse
+  // per tutte: niente ridisegno mentre si registra; spunte
+  // aggiornate in loco quando cambia solo lo stato di
+  // lettura; niente ridisegno sopra il testo che l'utente sta
+  // scrivendo (il giro successivo lo mostrerà).
+  const applyThreadRefresh = (fresh, freshReactions) => {
     if (!fresh) return;
+    if (chatAudio.recorder) return; // registrazione in corso: non ridisegnare
     const freshSignature = threadSignature(fresh, freshReactions || []);
     if (freshSignature === initialSignature) return;
     // Cambiano SOLO letture/ascolti (stessi messaggi, stesse
@@ -6298,6 +6421,28 @@ async function renderConversationThread(root, me) {
     const input = root.querySelector('#chat-form [name="text"]');
     if (input && document.activeElement === input && input.value) return; // non disturbare chi sta scrivendo
     renderConversationThread(root, me);
+  };
+  const pollThreadOnce = async () => {
+    const [fresh, freshReactions] = await Promise.all([
+      chatService.listMessages(conv.id).catch(() => null),
+      chatService.listMessageReactions(conv.id).catch(() => null)
+    ]);
+    applyThreadRefresh(fresh, freshReactions);
+  };
+  messagesUi.refreshNow = pollThreadOnce;
+  // ASCOLTO IN TEMPO REALE (1.7.5 — «i messaggi arrivano
+  // tardi»): dove l'archivio lo offre (Firestore), ogni
+  // messaggio nuovo arriva appena il server lo conferma,
+  // senza aspettare il giro. Il giro di 5 secondi resta come
+  // rete di sicurezza e per le reazioni.
+  try {
+    messagesUi.unsubscribe = chatService.subscribeMessages(conv.id, fresh => {
+      chatService.listMessageReactions(conv.id).catch(() => []).then(freshReactions => applyThreadRefresh(fresh, freshReactions));
+    }, () => { /* ascolto caduto: resta il giro di controllo */ }) || null;
+  } catch { messagesUi.unsubscribe = null; }
+  messagesUi.timer = setInterval(async () => {
+    if (currentView !== 'messages' || !messagesUi.openId) { stopMessagesPolling(); return; }
+    await pollThreadOnce();
   }, 5000);
 }
 
@@ -6591,6 +6736,25 @@ function openCallScreen(call, role) {
   callUi.cameraOff = false;
   const screen = $('#call-screen');
   if (screen) screen.hidden = false;
+  // Scambio dei riquadri col tocco (1.7.5 — chiesto da Ivan
+  // nella riprova del 2027-01-01): toccando la PROPRIA
+  // anteprima piccola, il proprio video va a tutto schermo e
+  // l'altra persona finisce nel riquadro piccolo; un secondo
+  // tocco rimette tutto com'era. Solo nelle chiamate 1-a-1:
+  // nel gruppo vale la griglia. Lo stato si azzera a ogni
+  // chiamata nuova e il cablaggio si fa una volta sola.
+  const stageEl = screen?.querySelector('.call-stage');
+  const localEl = $('#call-local');
+  if (stageEl) stageEl.classList.remove('call-swapped');
+  if (localEl && stageEl && !localEl.dataset.swapWired) {
+    localEl.dataset.swapWired = '1';
+    localEl.title = 'Tocca per ingrandire il tuo video';
+    localEl.addEventListener('click', () => {
+      const grid = $('#call-grid');
+      if (grid && !grid.hidden) return; // gruppo: vale la griglia
+      stageEl.classList.toggle('call-swapped');
+    });
+  }
   callChrome.start();
   // Barra solo simboli (1.7.1, punto 7): icone senza scritte,
   // stato spento segnalato dal fondo rosso (classe .off) e
@@ -10896,8 +11060,18 @@ async function renderSpotifyCard() {
     root.querySelector('[data-spotify-connect]')?.addEventListener('click', () => {
       const url = spotifyService.loginUrl(me.id);
       if (!url) { toast('Collegamento Spotify non disponibile al momento.'); return; }
-      window.open(url, '_blank');
-      toast('Si apre il login ufficiale Spotify: dopo l’accesso torna qui, il collegamento si completa da solo.');
+      // Navigazione nella STESSA scheda (1.7.5 — riprova reale
+      // del 2027-01-01, Spotify «non carica» su iPhone): prima
+      // il login si apriva in una scheda NUOVA (window.open) e
+      // il ritorno del server — che porta l'esito nell'indirizzo
+      // — cadeva lì, mentre l'app restava muta nella scheda
+      // vecchia; nelle superfici WebView/app installata la
+      // scheda nuova può non aprirsi affatto. Ora il giro parte
+      // e torna nella stessa scheda, e all'arrivo l'app legge
+      // l'esito e lo dice (vedi la gestione del ritorno in
+      // fondo a questo file).
+      toast('Si apre il login ufficiale Spotify: accedi col TUO account Spotify, poi torni qui da solo.');
+      window.location.assign(url);
     });
     return;
   }
@@ -11454,7 +11628,40 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       if (document.visibilityState === 'visible') checkUpdate();
     });
   }).catch(() => {});
+  // Ritorno in primo piano (1.7.5): su iPhone i timer si
+  // fermano a scheda nascosta e i messaggi accumulati si
+  // vedevano solo alla riapertura o al giro successivo. Al
+  // ritorno si fa SUBITO un giro di controllo del filo aperto
+  // (l'ascolto in tempo reale, dove attivo, li ha già portati).
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && typeof messagesUi.refreshNow === 'function') {
+      messagesUi.refreshNow().catch(() => {});
+    }
+  });
 }
+// Esito del collegamento Spotify (1.7.5): il server, dopo il
+// login ufficiale, rimanda all'app con «?spotify=linked» o
+// «?spotify=error» nell'indirizzo — e fino alla 1.7.4 l'app
+// NON lo leggeva MAI: successo o fallimento, la schermata
+// restava muta e sembrava che «Spotify non caricasse». Ora
+// l'esito si dice chiaro (in caso di errore, col motivo più
+// probabile: nel browser deve essere aperto l'account Spotify
+// GIUSTO, quello abilitato) e il parametro si toglie
+// dall'indirizzo.
+try {
+  const bootParams = new URLSearchParams(window.location.search);
+  const spotifyOutcome = bootParams.get('spotify');
+  if (spotifyOutcome === 'linked') {
+    toast('Spotify collegato: le tue playlist sono nel Profilo.');
+  } else if (spotifyOutcome === 'error') {
+    toast('Collegamento Spotify non riuscito: nel browser deve essere aperto il TUO account Spotify (quello abilitato). Se sei su iPhone, apri l’app in Safari e riprova dal Profilo.');
+  }
+  if (spotifyOutcome) {
+    bootParams.delete('spotify');
+    const cleanQuery = bootParams.toString();
+    window.history.replaceState(null, '', window.location.pathname + (cleanQuery ? `?${cleanQuery}` : '') + window.location.hash);
+  }
+} catch { /* indirizzo non leggibile: nessun esito da mostrare */ }
 // Fine della valutazione dello script: la finestra di avvio si
 // chiude e il riquadro Diagnostica mostra ciò che ha raccolto
 // (resta vuoto e nascosto se l'avvio è andato liscio).

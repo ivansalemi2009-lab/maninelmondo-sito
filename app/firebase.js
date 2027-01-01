@@ -521,6 +521,31 @@ export function createFirestoreDataStore(db) {
       return listInternal(collection);
     },
 
+    // Ascolto IN TEMPO REALE di una collezione (1.7.5 — riprova
+    // reale del 2027-01-01: «i messaggi arrivano tardi»). Fino
+    // alla 1.7.4 la chat leggeva SOLO a giro di orologio (ogni
+    // 5 secondi, e il giro saltava mentre si scriveva): i
+    // messaggi dell'altro arrivavano con secondi di ritardo —
+    // e su iPhone, coi timer sospesi a scheda in secondo
+    // piano, solo alla riapertura. onSnapshot consegna invece
+    // ogni scrittura appena il server la conferma. Ritorna la
+    // funzione di distacco, o null se l'ambiente non offre
+    // l'ascolto (chi chiama ripiega sul giro di controllo).
+    subscribe(collection, onItems, onError) {
+      checkCollection(collection);
+      const ref = coll(collection);
+      if (!ref || typeof ref.onSnapshot !== 'function') return null;
+      try {
+        const detach = ref.onSnapshot(
+          snap => { try { onItems(snapToItems(snap)); } catch { /* il consumatore non deve rompere l'ascolto */ } },
+          error => { if (typeof onError === 'function') { try { onError(error); } catch { /* idem */ } } }
+        );
+        return typeof detach === 'function' ? detach : null;
+      } catch {
+        return null;
+      }
+    },
+
     // Elenco vincolato «il campo elenco contiene il valore»: per le
     // collezioni le cui regole di lettura dipendono dal documento
     // (conversations: solo i partecipanti), Firestore nega sia la

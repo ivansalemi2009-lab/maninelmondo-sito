@@ -35,7 +35,7 @@
     // Dalla ricarica in poi gira solo il codice del pacchetto
     // installato, per Ivan e per i tester, col solo aggiornamento.
     (function () {
-      var SHELL_VERSION = '1.7.4';
+      var SHELL_VERSION = '1.7.5';
       var KEY = 'mani-nel-mondo-shell';
       try {
         var prev = localStorage.getItem(KEY);
@@ -511,7 +511,7 @@
            nella schermata informazioni del Menù. -->
       <p class="muted app-info">Mani nel Mondo — un social per tutti, con in più il mondo del lavoro.</p>
       <p class="app-info"><strong>Cofondatrice:</strong> Gaia Salemi</p>
-      <p class="muted app-version">Versione 1.7.4</p>
+      <p class="muted app-version">Versione 1.7.5</p>
       <p class="muted" id="backend-diagnostics">Stato: controllo in corso…</p>
     </section>
 
@@ -1043,5 +1043,40 @@
   <script src="vendor/firebase-firestore-compat.js"></script>
   <script src="vendor/pico.js"></script>
   <script defer src="app.bundle.js"></script>
+<!-- Contatore visite del sito: conteggio anonimo degli ingressi
+     per provenienza (Google, social, diretto, QR). Nessun
+     elemento visibile in pagina. Da incollare UNA volta sola,
+     subito prima di </body>, in index.html e in app/index.html
+     del sito maninelmondo.it. -->
+<script>
+(function () {
+  try {
+    // Arrivo dal QR: il server ha già contato la visita con
+    // fonte «qr» — qui non si rimanda il conteggio (niente
+    // doppioni) e si toglie il marcatore dall'indirizzo.
+    if (window.location.hash === '#qr') {
+      if (window.history && history.replaceState) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      return;
+    }
+    var r = document.referrer || '';
+    var s = 'direct';
+    if (/maninelmondo\.it/i.test(r)) s = 'direct';
+    else if (/google\./i.test(r)) s = 'google';
+    else if (/(facebook\.|fb\.|lm\.facebook)/i.test(r)) s = 'facebook';
+    else if (/tiktok\./i.test(r)) s = 'tiktok';
+    else if (/linkedin\./i.test(r)) s = 'linkedin';
+    else if (/(youtube\.|youtu\.be)/i.test(r)) s = 'youtube';
+    else if (/instagram\./i.test(r)) s = 'instagram';
+    else if (r) s = 'other';
+    var u = 'https://mani-token-server.onrender.com/visit?src=' + s;
+    if (navigator.sendBeacon) { navigator.sendBeacon(u); }
+    else if (window.fetch) { fetch(u, { method: 'POST', mode: 'no-cors', keepalive: true }).catch(function () {}); }
+    else { new Image().src = u; }
+  } catch (e) { /* il conteggio non deve mai disturbare la pagina */ }
+})();
+</script>
+
 </body>
 </html>

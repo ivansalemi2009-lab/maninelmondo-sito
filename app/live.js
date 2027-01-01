@@ -694,6 +694,15 @@ export function liveFallbackUserMessage(reason) {
       return 'Il video non è partito: fotocamera e microfono si possono usare solo dall’app installata o dal sito ufficiale con connessione sicura, non da dentro un’altra app.';
     case 'camera-microfono-non-disponibili':
       return 'Il video non è partito: questo dispositivo non dà accesso a fotocamera e microfono dall’app. Riprova.';
+    case 'browser-senza-cattura':
+      // Ambiente senza API di cattura (1.7.5 — riprova reale del
+      // 2027-01-01: su Chrome per iPhone, che è una WebView
+      // WKWebView, getUserMedia/MediaRecorder NON esistono: la
+      // chiamata moriva col generico «il dispositivo non dà
+      // accesso», senza che il sistema mostrasse alcuna richiesta
+      // di permesso). Il rimedio vero è cambiare superficie:
+      // Safari oppure l'app installata.
+      return 'Fotocamera e microfono non sono disponibili in questo browser: apri Mani nel Mondo in Safari (o nell’app installata) e riprova da lì.';
     case 'token-mancante':
       return 'Il video non è partito: il servizio video non ha risposto. L’app ha già riprovato da sola: riprova tra poco.';
     case 'sdk-non-raggiungibile':
@@ -781,6 +790,33 @@ async function resolveAgoraToken(config, request, fetchImpl) {
 // options.mediaEnv (stessa forma), nell'app vera si ricava dal
 // documento/navigatore globali. Senza getUserMedia o senza elementi
 // video/canvas non c'è traccia filtrata: si ripiega dichiarandolo.
+// Supporto di CATTURA del browser (1.7.5 — riprova reale del
+// 2027-01-01): distingue tre mondi che prima cadevano tutti nel
+// generico «il dispositivo non dà accesso»:
+//  - 'completo': getUserMedia e MediaRecorder esistono
+//    (Safari iOS, Chrome Android, app installata): chiamate e
+//    vocali possono funzionare;
+//  - 'senza-registratore': getUserMedia c'è ma MediaRecorder
+//    no: le chiamate possono partire, i vocali registrati
+//    dall'app no;
+//  - 'senza-cattura': manca getUserMedia — il caso di Chrome
+//    su iPhone (WebView WKWebView: le API di cattura non sono
+//    esposte, il sistema non mostra nemmeno la richiesta di
+//    permesso e dare i permessi a Chrome nelle Impostazioni
+//    iOS non cambia nulla). Il rimedio è aprire l'app in
+//    Safari o nell'app installata, e l'app deve DIRLO.
+// navigator e il tipo MediaRecorder sono iniettabili per le
+// prove; di default si leggono dall'ambiente reale.
+export function browserCaptureSupport({ nav, mediaRecorderType } = {}) {
+  const n = nav !== undefined ? nav : (typeof navigator !== 'undefined' ? navigator : null);
+  const hasGetUserMedia = Boolean(n?.mediaDevices?.getUserMedia);
+  const recorderType = mediaRecorderType !== undefined ? mediaRecorderType : (typeof MediaRecorder !== 'undefined' ? 'function' : 'undefined');
+  const hasMediaRecorder = recorderType !== 'undefined';
+  if (hasGetUserMedia && hasMediaRecorder) return 'completo';
+  if (hasGetUserMedia) return 'senza-registratore';
+  return 'senza-cattura';
+}
+
 function agoraMediaEnvironment(options) {
   if (options.mediaEnv) return options.mediaEnv;
   const g = globalThis;
@@ -1460,7 +1496,22 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
             }
           }
           if (!joined.localAudioTrack && !joined.localVideoTrack) {
-            const reason = (probe && probe !== 'ok') ? probe : (videoReason || audioReason || 'connessione-agora-non-riuscita');
+            // Ambiente SENZA cattura (1.7.5): la sonda non si è
+            // potuta fare perché getUserMedia non esiste proprio
+            // (Chrome su iPhone/WebView): il motivo deve dirlo —
+            // «apri in Safari o nell'app» — non il generico
+            // «dispositivo non disponibile», che mandava la
+            // famiglia a cercare permessi che non c'entrano. MA
+            // un motivo CLASSIFICATO dall'SDK (occupato, negato,
+            // non sicuro) resta la verità e vince: l'inferenza
+            // «senza cattura» scatta solo se dall'SDK non è
+            // arrivato niente di più preciso del generico
+            // «non disponibili» (che è anche ciò che un ambiente
+            // senza API restituisce a valle).
+            const sdkReason = (probe && probe !== 'ok') ? probe : (videoReason || audioReason || null);
+            const captureMissing = probe === null && !agoraMediaEnvironment(options)
+              && (!sdkReason || sdkReason === 'camera-microfono-non-disponibili');
+            const reason = captureMissing ? 'browser-senza-cattura' : (sdkReason || 'connessione-agora-non-riuscita');
             await closeTracks(joined);
             try { await joined.client.leave(); } catch { /* mai entrato davvero */ }
             return fallbackStart(diretta, reason);

@@ -465,6 +465,15 @@ body.on-tab-view #back-button{display:none}
    nel mezzo, non si capisce niente», prova reale 31/12). */
 .call-local{position:absolute;right:12px;bottom:12px;width:30%;max-width:140px;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#274b66;border:2px solid #fff;z-index:3}
 .call-local>div,.call-local video{width:100%!important;height:100%!important;object-fit:cover}
+.call-local{cursor:pointer}
+/* Scambio dei riquadri col tocco (1.7.5): con .call-swapped sul
+   palco, la PROPRIA anteprima occupa tutto il palco e il video
+   dell'altra persona va nel riquadro piccolo in basso a
+   destra — le stesse misure e lo stesso bordo del riquadro
+   proprio normale, così il tocco sembra «girare» i due video. */
+.call-stage.call-swapped .call-local{inset:0;width:auto;max-width:none;aspect-ratio:auto;border-radius:0;border:0;z-index:1}
+.call-stage.call-swapped .call-local>div,.call-stage.call-swapped .call-local video{object-fit:contain}
+.call-stage.call-swapped .call-remote{inset:auto;right:12px;bottom:12px;width:30%;max-width:140px;height:auto;aspect-ratio:3/4;border-radius:12px;overflow:hidden;border:2px solid #fff;z-index:3}
 #call-note{position:absolute;left:16px;right:16px;top:calc(96px + env(safe-area-inset-top));margin:0;text-align:center;color:#ffd9d9;text-shadow:0 1px 3px rgba(0,0,0,.8);z-index:3}
 #call-note:empty{display:none}
 /* Zona comandi (1.7.3): striscia dedicata SOTTO il palco, nel
