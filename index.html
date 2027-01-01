@@ -283,7 +283,7 @@
   .safety-card p strong{color:var(--ink)}
   .safety-card a{color:var(--teal);font-weight:700}
   @media (prefers-color-scheme: dark){ .safety-card a{color:var(--teal-bright)} }
-  @media (max-width:860px){
+  /* novità in arrivo */ .novita{background:var(--surface);border-top:1px solid var(--line)} .novita-main{display:grid;grid-template-columns:minmax(0,420px) 1fr;gap:28px;align-items:center;margin:28px 0 8px} .novita-poster{width:100%;height:auto;border-radius:var(--radius);box-shadow:var(--shadow);display:block} .novita-main h3{font-size:1.35rem;font-weight:900;line-height:1.2} .novita-main p{color:var(--muted);margin-top:10px;line-height:1.65} .novita-main p strong{color:var(--ink)} .novita-lista{margin-top:14px;display:grid;gap:10px;list-style:none} .novita-lista li{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 16px;line-height:1.55} .novita-lista li::before{content:"✓ ";color:var(--teal);font-weight:900} @media (max-width:860px){.novita-main{grid-template-columns:1fr}} @media (max-width:860px){
     .safety-card{padding:28px 22px}
     .safety-head{flex-direction:column;gap:12px}
   }
@@ -720,7 +720,7 @@
       </details>
     </div>
   </section>
-</main>
+<section class="section novita" id="novita">   <div class="wrap reveal">     <p class="kicker">Novità</p>     <h2>NOVITÀ IN ARRIVO</h2>     <div class="novita-main">       <img class="novita-poster" src="busta-paga-venerdi-ivan.jpg" alt="Poster — La busta paga del venerdì di Mani nel Mondo" loading="lazy">       <div>         <h3>💰 LA BUSTA PAGA DEL VENERDÌ</h3>         <p>Gli altri social ti pagano per ballare. Mani nel Mondo ti paga per il tuo <strong>LAVORO VERO</strong>. Una parte dei guadagni della piattaforma entra in un montepremi settimanale che vedi crescere dal vivo nell'app: ogni venerdì si divide tra i video di lavoro più visti della settimana.</p>       </div>     </div>     <h3>E inoltre sta arrivando:</h3>     <ul class="novita-lista">       <li><strong>Porta un amico</strong> — guadagna monete invitando i tuoi amici</li>       <li><strong>La Sfida dei mestieri</strong> — ogni settimana un tema, il vincitore in vetrina</li>       <li><strong>Dai una mano</strong> — la bacheca dei lavoretti tra vicini</li>       <li><strong>La mappa viva</strong> — guarda chi sta lavorando ora nel mondo</li>       <li><strong>Il Lavoratore del giorno</strong> — ogni giorno un mestiere in home</li>     </ul>   </div> </section> </main>
 
 <footer>
   <div class="wrap foot-row">
