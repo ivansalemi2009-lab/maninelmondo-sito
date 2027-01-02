@@ -35,7 +35,7 @@
     // Dalla ricarica in poi gira solo il codice del pacchetto
     // installato, per Ivan e per i tester, col solo aggiornamento.
     (function () {
-      var SHELL_VERSION = '1.7.6';
+      var SHELL_VERSION = '1.7.9';
       var KEY = 'mani-nel-mondo-shell';
       try {
         var prev = localStorage.getItem(KEY);
@@ -60,7 +60,7 @@
       } catch (e) { /* l'auto-aggiornamento non deve mai bloccare l'avvio */ }
     })();
   </script>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=46">
   <title>Mani nel Mondo</title>
 </head>
 <body>
@@ -80,7 +80,7 @@
        Il pulsante Indietro resta: è la cronologia dell'app. -->
   <header class="topbar">
     <button id="back-button" class="back-button" type="button" aria-label="Torna alla schermata precedente" disabled data-i18n="common.back">← Indietro</button>
-    <img class="topbar-logo" src="assets/logo.webp" alt="Logo di Mani nel Mondo: due mani che tengono il mondo" width="52" height="52">
+    <img class="topbar-logo" src="assets/logo.webp" alt="Logo di Mani nel Mondo: due mani che tengono il mondo" width="38" height="38">
     <div class="topbar-title">
       <h1>Mani nel Mondo</h1>
     </div>
@@ -92,6 +92,7 @@
     </div>
     <div class="topbar-actions">
       <button id="topbar-coins" class="coins-pill" type="button" aria-label="Le tue monete: vai al Profilo">🪙 <span id="topbar-coins-value">…</span></button>
+      <button id="topbar-messages" class="icon-btn" type="button" aria-label="Messaggi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2z"/></svg><span id="messages-badge" class="top-badge" hidden></span></button>
       <button id="topbar-notifications" class="icon-btn" type="button" aria-label="Notifiche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6v3.5L4 15v2h16v-2l-2-3.5V8a6 6 0 0 0-6-6zM9.5 19a2.5 2.5 0 0 0 5 0z"/></svg><span id="topbar-notifications-badge" class="top-badge" hidden></span></button>
     </div>
   </header>
@@ -118,7 +119,7 @@
          scheda Scopri (la Vetrina-globo vive come copertina del
          Profilo) e i post con reazioni, complimenti, commenti,
          condivisioni e hashtag cliccabili. -->
-    <section id="view-feed" class="view active" aria-labelledby="feed-title">
+    <section id="view-feed" class="view" aria-labelledby="feed-title">
       <h2 id="feed-title" class="sr-only" data-i18n="feed.title">Momenti dal lavoro</h2>
       <div id="stories-strip" class="stories" aria-label="Storie delle ultime 24 ore"></div>
       <div class="card composer-card">
@@ -148,10 +149,28 @@
          Scorri su e giù; di lato complimenti, mi piace, commenti,
          condivisione e il disco della musica. Le dirette in corso
          compaiono nel flusso con il badge LIVE. -->
-    <section id="view-video" class="view" aria-labelledby="video-title">
+    <!-- Apertura dell'app (1.7.9): si entra dritti qui, nel
+         flusso verticale dei Video — la vista attiva nel
+         disegno iniziale è questa, come TikTok. -->
+    <section id="view-video" class="view active" aria-labelledby="video-title">
       <h2 id="video-title" class="sr-only">Video</h2>
       <div class="video-top">
-        <div class="vtabs"><span>Dirette</span><span class="on">Video per te</span></div>
+        <!-- Marchio sopra i video (bozza approvata da Ivan il
+             2027-01-02): logo e nome in alto a sinistra, sopra
+             il video a tutto schermo — la barra alta nei Video
+             è nascosta, il marchio resta. -->
+        <div class="video-brand"><img src="assets/logo.webp" alt="" width="30" height="30"><span>Mani nel Mondo</span></div>
+        <!-- Schede VERE (1.7.7 — prova reale 1.7.6: «Dirette»
+             non si toccava, restava sempre «Video per te» e la
+             lista delle dirette non si raggiungeva da qui).
+             Prima erano due <span> senza nessun cablaggio: ora
+             sono pulsanti con data-video-tab, la scheda attiva
+             ha la classe «on» e renderVideoFeed mostra SOLO le
+             dirette nella scheda Dirette. -->
+        <div class="vtabs" role="tablist" aria-label="Sezioni dei video">
+          <button type="button" data-video-tab="dirette" role="tab" aria-selected="false">Dirette</button>
+          <button type="button" class="on" data-video-tab="per-te" role="tab" aria-selected="true">Video per te</button>
+        </div>
         <button class="golive-btn" type="button" data-goto-live>🔴 Vai in diretta</button>
       </div>
       <div id="video-feed" class="video-feed"><p class="muted video-empty">Caricamento dei video…</p></div>
@@ -240,6 +259,14 @@
       <p class="muted" data-i18n="live.intro">Vai in diretta per i tuoi colleghi: chi ti segue riceve la notifica «collega in diretta». La diretta è vera: video con il provider streaming Agora e i token del generatore Mani nel Mondo, commenti in tempo reale.</p>
       <form id="live-form" class="card form">
         <label><span data-i18n="live.formTitle">Titolo della diretta (facoltativo)</span> <input name="title" maxlength="90" placeholder="Esempio: Corso rapido di saldatura" data-i18n-ph="live.formTitlePh"></label>
+        <!-- Semplificazione 1.7.9: la strada principale è «titolo
+             (se vuoi) → Vai in diretta», un tocco solo. Le scelte
+             avanzate (visibilità, invitati, diretta di vendita,
+             registrazione) stanno un livello sotto, nelle Opzioni:
+             nessuna possibilità tolta e valori predefiniti
+             invariati (pubblica). -->
+        <details class="live-options">
+          <summary>Opzioni della diretta — visibilità, invitati, vendita, registrazione</summary>
         <label><span>Visibilità della diretta</span>
           <select name="visibility" id="live-visibility">
             <option value="pubblica">🌍 Pubblica — la vedono tutti gli iscritti</option>
@@ -262,6 +289,7 @@
           <p id="live-record-hint" class="muted" hidden>⚠️ Replay non attivo: la registrazione non è ancora configurata sul server. La diretta parte comunque, senza replay.</p>
         </div>
         <p id="sale-live-hint" class="muted" hidden>🛍️ Vuoi vendere in diretta con Mani nel Mondo Shop? Lo attivi dal tuo profilo, sezione «Mani nel Mondo Shop»: serve la partita IVA, perché vendono solo i commercianti.</p>
+        </details>
         <p id="live-error" class="error" role="alert"></p>
         <button class="primary" type="submit" data-i18n="live.go">🔴 Vai in diretta</button>
       </form>
@@ -447,6 +475,18 @@
           <input id="video-input" type="file" accept="video/*">
         </label>
         <video id="video-preview" controls playsinline hidden></video>
+        <!-- Modifica con CapCut (1.7.7, approvata da Ivan):
+             CapCut non si integra dentro le app di altri — il
+             pulsante APRE l'app CapCut sul telefono (tagli,
+             scritte, effetti lì dentro); al ritorno, il video
+             modificato si sceglie con «Video dal telefono» qui
+             sopra e si pubblica come sempre. Se CapCut non è
+             installato, l'avviso qui sotto lo dice chiaro e
+             porta allo store. -->
+        <div class="form-tools-row">
+          <button class="secondary" type="button" id="capcut-btn">🎬 Modifica con CapCut</button>
+        </div>
+        <p class="muted" data-capcut-note hidden></p>
         <label><span>🎵 Aggiungi musica al video</span>
           <select id="music-select" name="musicTrackId">
             <option value="">Nessuna musica</option>
@@ -487,15 +527,18 @@
         </div>
         <button class="primary menu-person-open" type="button" data-goto-profile aria-label="Apri il tuo profilo">›</button>
       </div>
+      <!-- Piastrelle del Menù (1.7.9, semplificazione chiesta
+           da Ivan): restano SOLO quelle che aprono funzioni che
+           vivono nel Menù o dietro di lui. Tolte le quattro
+           piastrelle-rimbalzo: Gruppi (sta in Esplora, sulla
+           barra bassa), Shop e I miei ordini e Impostazioni
+           (stanno già nella pagina Profilo, da cui il Menù si
+           apre: la piastrella faceva solo tornare indietro). -->
       <h3 class="novita-group menu-tiles-title">Funzioni principali</h3>
       <div class="menu-tiles">
         <button type="button" class="menu-tile" data-menu-go="games"><span class="menu-tile-icon" style="background:#7c3aed">🎮</span><span class="menu-tile-text"><span class="menu-tile-label">Giochi e sfide</span><span class="menu-tile-desc">Sfide di mestiere e premi</span></span></button>
-        <button type="button" class="menu-tile" data-menu-go="gruppi"><span class="menu-tile-icon" style="background:#175cd3">👥</span><span class="menu-tile-text"><span class="menu-tile-label">Gruppi</span><span class="menu-tile-desc">I tuoi gruppi di mestiere</span></span></button>
-        <button type="button" class="menu-tile" data-menu-go="shop"><span class="menu-tile-icon" style="background:#123c69">🛍️</span><span class="menu-tile-text"><span class="menu-tile-label">Mani nel Mondo Shop</span><span class="menu-tile-desc">Compra e vendi tra iscritti</span></span></button>
-        <button type="button" class="menu-tile" data-menu-go="orders"><span class="menu-tile-icon" style="background:#475569">📦</span><span class="menu-tile-text"><span class="menu-tile-label">I miei ordini</span><span class="menu-tile-desc">Acquisti e vendite tue</span></span></button>
         <button type="button" class="menu-tile" data-menu-go="ai"><span class="menu-tile-icon" style="background:#0e7490">🎬</span><span class="menu-tile-text"><span class="menu-tile-label">Video AI</span><span class="menu-tile-desc">Crea video con l'AI</span></span></button>
         <button type="button" class="menu-tile" data-menu-go="calendario"><span class="menu-tile-icon" style="background:#b45309">📅</span><span class="menu-tile-text"><span class="menu-tile-label">Calendario</span><span class="menu-tile-desc">Eventi, appuntamenti, promemoria e turni</span></span></button>
-        <button type="button" class="menu-tile" data-menu-go="settings"><span class="menu-tile-icon" style="background:#475569">⚙️</span><span class="menu-tile-text"><span class="menu-tile-label">Impostazioni e aiuto</span><span class="menu-tile-desc">App, aiuto e regole</span></span></button>
         <button type="button" class="menu-tile" data-menu-go="crediti"><span class="menu-tile-icon" style="background:#db2777">🎵</span><span class="menu-tile-text"><span class="menu-tile-label">Crediti musicali</span><span class="menu-tile-desc">Brani del catalogo e licenze</span></span></button>
       </div>
       <div id="novita-root"><p class="muted" data-i18n="novita.loading">Caricamento delle Novità…</p></div>
@@ -511,7 +554,7 @@
            nella schermata informazioni del Menù. -->
       <p class="muted app-info">Mani nel Mondo — un social per tutti, con in più il mondo del lavoro.</p>
       <p class="app-info"><strong>Cofondatrice:</strong> Gaia Salemi</p>
-      <p class="muted app-version">Versione 1.7.6</p>
+      <p class="muted app-version">Versione 1.7.9</p>
       <p class="muted" id="backend-diagnostics">Stato: controllo in corso…</p>
     </section>
 
@@ -636,6 +679,10 @@
           <button class="profile-coins-row" type="button" id="profile-coins-row"><span>🪙 <strong id="profile-coins-count">…</strong> monete ·</span><span>Compra monete</span></button>
           <button class="profile-gifts-row" type="button" id="profile-gifts-row">🎁 Regali ricevuti</button>
         </div>
+        <!-- Riga Shop (1.7.9): la sezione Shop è in fondo alla
+             pagina Profilo; questa riga ci porta con un tocco,
+             come le righe monete e regali. -->
+        <button class="profile-muro-row" type="button" id="profile-shop-row">🛍️ <span><strong>Mani nel Mondo Shop:</strong> vetrina, vendite e i tuoi ordini</span></button>
         <div class="actions profile-actions">
           <button class="secondary profile-menu-wide" type="button" id="profile-menu-btn">☰ Tutte le funzioni</button>
         </div>
@@ -693,6 +740,18 @@
         <p><strong>Portafoglio monete:</strong> <span id="profile-coin-balance">…</span></p>
         <div id="profile-gifts"><p class="muted">Registro dei regali in caricamento…</p></div>
         <div id="profile-earnings"><p class="muted">Guadagni in caricamento…</p></div>
+        <!-- Compra monete VERO nel Profilo (1.7.9): prima i
+             pacchetti esistevano solo dentro il foglio regali di
+             una diretta, e la riga «Compra monete» del Profilo
+             portava a questa scheda senza nessun pulsante di
+             acquisto. Ora i pacchetti sono qui, visibili, con la
+             stessa logica di acquisto della diretta. -->
+        <div class="coin-packs-profile">
+          <p><strong>🪙 Compra monete</strong></p>
+          <div class="actions" id="profile-coin-packs"></div>
+          <p class="muted">Gli acquisti di monete non sono ancora attivi: saranno disponibili nell’app Android. Intanto i regali si mandano con le monete che hai già, bonus di benvenuto incluso.</p>
+          <p class="coin-pack-note" id="profile-coin-pack-note" data-coin-pack-note role="alert"></p>
+        </div>
       </div>
 
       <div class="card" id="shop-card">
@@ -782,12 +841,18 @@
        Nei Video a tutto schermo la barra diventa scura/trasparente
        (classe in-video sul body, regola in styles.css). -->
   <nav class="bottom-nav" aria-label="Sezioni principali">
-    <button type="button" data-view="feed" class="selected nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8h-3v9a1 1 0 0 1-1 1h-4v-6H11v6H7a1 1 0 0 1-1-1v-9H3z"/></svg><span>Home</span></button>
-    <button type="button" data-view="video" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Video</span></button>
+    <button type="button" data-view="feed" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8h-3v9a1 1 0 0 1-1 1h-4v-6H11v6H7a1 1 0 0 1-1-1v-9H3z"/></svg><span>Home</span></button>
+    <button type="button" data-view="video" class="selected nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Video</span></button>
     <button type="button" id="create-nav-button" class="create-btn" aria-label="Crea">+</button>
     <button type="button" data-view="esplora" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 1 0 4.9 14.3l5 5 1.5-1.4-5-5A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg><span>Esplora</span></button>
     <button type="button" data-view="assistant" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 1 7 7c0 2.4-1.2 4.2-2.6 5.4.6.5 1.6 1.6 1.6 3.1V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19v-1.5c0-1.5 1-2.6 1.6-3.1C6.2 13.2 5 11.4 5 9a7 7 0 0 1 7-7zM9.2 9.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zm5.6 0a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zM9 16.6c.8.7 1.8 1 3 1s2.2-.3 3-1a4.6 4.6 0 0 1-.4 1.4H9.4a4.6 4.6 0 0 1-.4-1.4z"/></svg><span>Assistente</span></button>
-    <button type="button" data-view="messages" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2z"/></svg><span>Messaggi</span><span id="messages-badge" class="nav-badge" hidden></span></button>
+    <!-- Messaggi NON sta più nella barra (1.7.7, bozza approvata
+         da Ivan il 2027-01-01): con 7 posti le etichette si
+         toccavano («AssistenteMessaggi» fusi, «Profilo» tagliato
+         nella prova reale 1.7.6). La barra ha 6 posti larghi —
+         Home, Video, + grande, Esplora, Assistente, Profilo — e
+         Messaggi è il pulsante nella barra alta, col contatore
+         dei non letti (stesso id «messages-badge»). -->
     <button type="button" data-view="profile" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.4 0-8 2.2-8 5v3h16v-3c0-2.8-3.6-5-8-5z"/></svg><span>Profilo</span></button>
   </nav>
 
@@ -1042,7 +1107,7 @@
   <script src="vendor/firebase-auth-compat.js"></script>
   <script src="vendor/firebase-firestore-compat.js"></script>
   <script src="vendor/pico.js"></script>
-  <script defer src="app.bundle.js"></script>
+  <script defer src="app.bundle.js?v=46"></script>
 <!-- Contatore visite del sito: conteggio anonimo degli ingressi
      per provenienza (Google, social, diretto, QR). Nessun
      elemento visibile in pagina. Da incollare UNA volta sola,

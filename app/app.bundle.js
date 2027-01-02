@@ -2073,6 +2073,24 @@ function clampPhotoIndex(index, length) {
   return Math.min(Math.max(i, 0), n - 1);
 }
 
+// Posizione del riquadro piccolo spostabile (1.7.7 — videochiamata:
+// il riquadro con la PROPRIA immagine si trascina col dito, quello
+// grande dell'altra persona resta FERMO). Funzione pura: data la
+// posizione desiderata (angolo alto-sinistra, in pixel) e le misure
+// del palcoscenico e del riquadro, restituisce la posizione
+// corretta perché il riquadro resti SEMPRE dentro il palcoscenico,
+// con un margine minimo dai bordi. Se il riquadro è più grande del
+// palcoscenico, resta ancorato all'angolo alto-sinistra col margine.
+function clampDragPosition({ x = 0, y = 0, stageWidth = 0, stageHeight = 0, width = 0, height = 0, margin = 8 } = {}) {
+  const m = Math.max(0, Number(margin) || 0);
+  const maxX = Math.max(m, (Number(stageWidth) || 0) - (Number(width) || 0) - m);
+  const maxY = Math.max(m, (Number(stageHeight) || 0) - (Number(height) || 0) - m);
+  return {
+    x: Math.min(Math.max(Number(x) || 0, m), maxX),
+    y: Math.min(Math.max(Number(y) || 0, m), maxY)
+  };
+}
+
 // La query di ricerca è un hashtag se inizia con # (o è un tag
 // esatto di un contenuto): in quel caso il feed filtra per tag.
 function searchMoments(items, query, fields) {
@@ -5018,7 +5036,19 @@ function pushEmojiRecent(storage, userId, emoji) {
 // indirizzi in src/gif.js — nessun altro file va toccato.
 const GIF_CONFIG = {
   provider: 'giphy',
-  apiKey: 'JxJyNbftqNePl41iKg9QlQUVIFzCWaNS'
+  apiKey: 'JxJyNbftqNePl41iKg9QlQUVIFzCWaNS',
+  // Proxy con cache sul server dei token (1.7.7): la Beta Key
+  // concede 100 chiamate/ora CONDIVISE da tutti gli utenti —
+  // pochi minuti di prove in famiglia la esaurivano e le GIF
+  // «non funzionavano» per tutti. L'app chiede prima al proxy
+  // (https://mani-token-server.onrender.com/gif/...), che tiene
+  // le risposte in cache per tutti: la quota del provider si
+  // consuma una volta sola per ricerca, non una volta per
+  // utente. Se il proxy non risponde, l'app ripiega sulla
+  // chiamata diretta come prima. Il proxy si attiva lato server
+  // con la variabile GIPHY_API_KEY (stessa chiave): finché non
+  // è pubblicato, il ripiego diretto copre tutto.
+  proxyUrl: 'https://mani-token-server.onrender.com'
 };
 
 function isGifConfigured(config = GIF_CONFIG) {
@@ -5049,6 +5079,10 @@ const GIPHY_BASE = 'https://api.giphy.com/v1/gifs';
 const GIF_PAGE_LIMIT = 24;
 const GIF_RATE_LIMIT_MESSAGE = 'Troppe richieste GIF in questo momento: riprova tra poco.';
 const GIF_RATE_LIMIT_DEFAULT_RETRY_SECONDS = 60;
+// Cache ricerche/trending sul dispositivo (1.7.7): 10 minuti,
+// al massimo 24 voci — oltre, esce la più vecchia.
+const GIF_SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const GIF_SEARCH_CACHE_MAX = 24;
 
 function mapGiphyItem(raw) {
   // Anteprima per la griglia: catena di ripiego COMPLETA
@@ -5098,6 +5132,13 @@ function createGifService({ config = GIF_CONFIG, fetchImpl, nowFn } = {}) {
   // Scadenza della pausa da limite (millisecondi, orologio di
   // nowFn): 0 = nessuna pausa in corso.
   let rateLimitedUntilMs = 0;
+  // Cache DELLE RICERCHE sul dispositivo (1.7.7): prima solo le
+  // «di tendenza» avevano una cache (nell'app); ogni ricerca
+  // rifaceva la chiamata e bruciava la quota condivisa di
+  // 100 chiamate/ora. Ora trending e ricerche restano in memoria
+  // per GIF_SEARCH_CACHE_TTL_MS: riaprire il selettore e ripetere
+  // la stessa ricerca non costa nessuna chiamata.
+  const resultCache = new Map();
 
   function rateLimitedResult() {
     const remaining = Math.max(1, Math.ceil((rateLimitedUntilMs - now()) / 1000));
@@ -5111,9 +5152,53 @@ function createGifService({ config = GIF_CONFIG, fetchImpl, nowFn } = {}) {
     };
   }
 
+  function cacheGet(key) {
+    const hit = resultCache.get(key);
+    if (!hit) return null;
+    if (now() - hit.at > GIF_SEARCH_CACHE_TTL_MS) { resultCache.delete(key); return null; }
+    return hit.result;
+  }
+
+  function cacheSet(key, result) {
+    if (resultCache.size >= GIF_SEARCH_CACHE_MAX) resultCache.delete(resultCache.keys().next().value);
+    resultCache.set(key, { at: now(), result });
+  }
+
+  function itemsFromBody(body) {
+    return (Array.isArray(body?.data) ? body.data : []).map(mapGiphyItem).filter(Boolean);
+  }
+
+  // Strada PROXY (1.7.7): il server dei token tiene le risposte
+  // in cache per TUTTI gli utenti — la quota del provider si
+  // consuma una volta per ricerca, non una per telefono. Il
+  // proxy restituisce lo stesso formato del provider (data:[…]),
+  // così la mappatura resta una sola. Esito nullo = proxy non
+  // disponibile/configurato: chi chiama ripiega sulla diretta.
+  async function requestViaProxy(path, params) {
+    const base = String(config?.proxyUrl || '').trim().replace(/\/+$/, '');
+    if (!base) return null;
+    const query = new URLSearchParams(params);
+    try {
+      const res = await doFetch(`${base}/gif/${path}${query.toString() ? `?${query.toString()}` : ''}`);
+      if (!res) return null;
+      if (res.status === 429) {
+        rateLimitedUntilMs = now() + retryAfterSecondsFrom(res) * 1000;
+        return rateLimitedResult();
+      }
+      if (res.ok === false) return null;
+      const body = await res.json();
+      if (!body || !Array.isArray(body.data)) return null;
+      return { ok: true, configured: true, items: itemsFromBody(body) };
+    } catch {
+      return null;
+    }
+  }
+
   async function request(path, params) {
     if (!isGifConfigured(config)) return { ok: false, configured: false, items: [] };
     if (rateLimitedUntilMs > now()) return rateLimitedResult();
+    const viaProxy = await requestViaProxy(path, params);
+    if (viaProxy) return viaProxy;
     const query = new URLSearchParams({
       api_key: String(config.apiKey).trim(),
       limit: String(GIF_PAGE_LIMIT),
@@ -5128,23 +5213,30 @@ function createGifService({ config = GIF_CONFIG, fetchImpl, nowFn } = {}) {
       }
       if (!res || res.ok === false) return { ok: false, configured: true, items: [], errors: ['Servizio GIF non raggiungibile.'] };
       const body = await res.json();
-      const items = (Array.isArray(body?.data) ? body.data : []).map(mapGiphyItem).filter(Boolean);
-      return { ok: true, configured: true, items };
+      return { ok: true, configured: true, items: itemsFromBody(body) };
     } catch {
       return { ok: false, configured: true, items: [], errors: ['Servizio GIF non raggiungibile.'] };
     }
+  }
+
+  async function cachedRequest(cacheKey, path, params) {
+    const hit = cacheGet(cacheKey);
+    if (hit) return hit;
+    const result = await request(path, params);
+    if (result && result.ok) cacheSet(cacheKey, result);
+    return result;
   }
 
   return {
     isConfigured: () => isGifConfigured(config),
     isRateLimited: () => rateLimitedUntilMs > now(),
     async trending() {
-      return request('trending', {});
+      return cachedRequest('trending', 'trending', {});
     },
     async search(term) {
       const q = String(term || '').trim();
       if (!q) return this.trending();
-      return request('search', { q, lang: 'it' });
+      return cachedRequest(`search:${q.toLowerCase()}`, 'search', { q, lang: 'it' });
     }
   };
 }
@@ -5639,6 +5731,46 @@ function audioPlaybackUrl(url) {
   return parsed.toString();
 }
 
+// URL Cloudinary RIDIMENSIONATO (1.7.7 — audit prestazioni: le
+// liste scaricavano le foto a risoluzione PIENA, megabyte per
+// foto, anche per anteprime da 100 pixel). Inserisce la
+// trasformazione (larghezza + qualità automatica + formato
+// automatico) subito dopo «/upload/»: Cloudinary consegna la
+// versione giusta per lo schermo. URL non Cloudinary, senza
+// «/upload/» o già trasformati: restituiti invariati.
+function cloudinarySizedUrl(url, width = 800) {
+  const raw = String(url || '');
+  if (!raw) return raw;
+  let parsed;
+  try { parsed = new URL(raw); } catch { return raw; }
+  if (!/(^|\.)res\.cloudinary\.com$/i.test(parsed.hostname)) return raw;
+  if (!parsed.pathname.includes('/upload/')) return raw;
+  if (/\/upload\/(?:[a-z]+_[^/]+\/)+v\d+\//i.test(parsed.pathname)) return raw; // già trasformato
+  const w = Math.max(16, Math.min(2048, Math.round(Number(width) || 800)));
+  parsed.pathname = parsed.pathname.replace('/upload/', `/upload/w_${w},q_auto,f_auto/`);
+  return parsed.toString();
+}
+
+// Anteprima ferma (poster) di un video Cloudinary (1.7.7): il
+// fotogramma a 0 secondi in formato immagine ridimensionato —
+// le liste mostrano un'immagine leggera invece di scaricare il
+// video solo per disegnare la slide. URL non Cloudinary o non
+// video: stringa vuota (chi chiama non mette nessun poster).
+function cloudinaryPosterUrl(url, width = 720) {
+  const raw = String(url || '');
+  if (!raw) return '';
+  let parsed;
+  try { parsed = new URL(raw); } catch { return ''; }
+  if (!/(^|\.)res\.cloudinary\.com$/i.test(parsed.hostname)) return '';
+  if (!parsed.pathname.includes('/upload/')) return '';
+  if (!/\.(mp4|mov|webm|m4v)$/i.test(parsed.pathname)) return '';
+  const w = Math.max(16, Math.min(2048, Math.round(Number(width) || 720)));
+  parsed.pathname = parsed.pathname
+    .replace('/upload/', `/upload/so_0,w_${w},q_auto,f_jpg/`)
+    .replace(/\.(mp4|mov|webm|m4v)$/i, '.jpg');
+  return parsed.toString();
+}
+
 // Nome del file vocale dall'effettivo formato registrato
 // (1.7.0): prima TUTTO ciò che non era mp4/ogg diventava
 // «.webm» — anche quando il telefono registrava AAC o 3GPP:
@@ -5817,6 +5949,21 @@ function createStoryService(dataStore, options = {}) {
       const url = String(remoteUrl || '').trim();
       if (!/^https:\/\/\S+$/.test(url)) return { ok: false, errors: ['Indirizzo GIF non valido.'] };
       return dataStore.update('stories', storyId, { storage: 'gif-esterna', remoteUrl: url, remoteId: null });
+    },
+
+    // Rimozione di una storia appena creata (1.7.7 — ripiego
+    // della pubblicazione): se il caricamento del file fallisce,
+    // la storia NON resta nell'archivio come guscio vuoto senza
+    // foto né video (prova reale 1.7.6: due storie, entrambe
+    // vuote). Chi pubblica la cancella e riprova da capo.
+    async removeStory(storyId) {
+      if (!storyId || typeof dataStore.remove !== 'function') {
+        return { ok: false, errors: ['Rimozione della storia non disponibile.'] };
+      }
+      const removed = await dataStore.remove('stories', storyId);
+      if (removed && removed.ok === false) return removed;
+      sessionUrls.delete(storyId);
+      return { ok: true, errors: [] };
     },
 
     storyUrl(story) {
@@ -13922,6 +14069,38 @@ async function resolveAgoraToken(config, request, fetchImpl) {
   return { ok: false, token: null };
 }
 
+// Indirizzo di salute del generatore di token: il percorso
+// /health sta accanto a /token sullo stesso servizio.
+function tokenServerHealthUrl(config = AGORA_CONFIG) {
+  const provider = String(config?.tokenProviderUrl || '').trim();
+  if (!provider) return '';
+  return provider.replace(/\/token\/?$/, '/health');
+}
+
+// Risveglio del generatore di token (1.7.7 — prova reale 1.7.6:
+// «ci sta tanto prima che parte la diretta»). Il servizio su
+// Render si addormenta dopo un periodo senza richieste e la
+// prima chiamata può impiegare decine di secondi a svegliarlo:
+// quel costo finiva TUTTO dentro l'avvio della diretta, perché
+// il token si chiede solo al momento di partire. Ora l'app
+// «bussa» a /health all'avvio e quando si entra nelle Dirette:
+// quando l'utente tocca «Vai in diretta» il server è già sveglio
+// e il token arriva subito. Chiamata usa-e-getta: nessun esito
+// da gestire, nessun errore da mostrare — se il server non
+// risponde, i tentativi automatici del token restano la rete.
+function warmUpTokenServer(config = AGORA_CONFIG, fetchImpl) {
+  const url = tokenServerHealthUrl(config);
+  if (!url) return Promise.resolve(false);
+  const doFetch = fetchImpl || ((...args) => fetch(...args));
+  try {
+    return Promise.resolve(doFetch(url, { method: 'GET', cache: 'no-store' }))
+      .then(res => Boolean(res && res.ok))
+      .catch(() => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
 // Ambiente media per la traccia filtrata: nei test si inietta con
 // options.mediaEnv (stessa forma), nell'app vera si ricava dal
 // documento/navigatore globali. Senza getUserMedia o senza elementi
@@ -14443,7 +14622,12 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
         // tablet orizzontale = volto gigante che riempie tutto,
         // «si vede malissimo». Ora il video si vede INTERO e
         // proporzionato, con la tinta scura dello stage ai lati.
-        user.videoTrack.play(joined.remoteElement, { fit: 'contain' });
+        // ECCEZIONE DIRETTE (1.7.8, punto 8): la visione di una
+        // diretta passa videoFit «cover» — nella schermata della
+        // diretta Ivan vuole il quadro INTERO a tutto schermo
+        // («il quadro deve essere intero», prova reale 1.7.7);
+        // le CHIAMATE restano «contain» come deciso nel 2026-12-31.
+        user.videoTrack.play(joined.remoteElement, { fit: joined.videoFit || 'contain' });
         try { joined.remoteElement.classList?.add?.('has-remote-video'); } catch { /* contenitore senza classi: il CSS di base resta */ }
         videoElements.remote = joined.remoteElement;
         applyVideoFilter(joined.remoteElement);
@@ -14498,7 +14682,7 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
     let joined = null;
     try {
       const client = sdk.createClient({ mode: 'live', codec: 'vp8' });
-      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, mediaIssues: [], remoteUsers: new Map(), mediaState: new Map(), subscribeChains: new Map(), remoteElement: joinOptions.remoteElement || null };
+      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, mediaIssues: [], remoteUsers: new Map(), mediaState: new Map(), subscribeChains: new Map(), remoteElement: joinOptions.remoteElement || null, videoFit: joinOptions.videoFit || null };
       client.on('user-joined', user => {
         joined.remoteUsers.set(user?.uid, user);
         emit('user-joined', { user, channel });
@@ -15000,7 +15184,11 @@ function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}) {
     playLocalPreview(element) {
       if (!session?.localVideoTrack || !element) return false;
       try {
-        session.localVideoTrack.play(element, { fit: 'contain', mirror: true });
+        // «cover» (1.7.8, punto 8): l'anteprima del conduttore
+        // riempie TUTTO il palco bordo a bordo. Col «contain» il
+        // quadro restava piccolo con la parte nera ai lati —
+        // «il quadro deve essere intero» (prova reale 1.7.7).
+        session.localVideoTrack.play(element, { fit: 'cover', mirror: true });
         videoElements.local = element;
         applyVideoFilter(element);
         return true;
@@ -15218,6 +15406,19 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
       return dataStore.getById('lives', liveId);
     },
 
+    // Battito del conduttore (1.7.8, punto 1): specchio locale
+    // del metodo cloud in src/firebase.js — riscrive «updatedAt»
+    // sulla diretta in corso, solo per il conduttore, così il
+    // filtro anti-residui degli elenchi (isLiveStale, 6 ore) non
+    // nasconde mai una diretta lunga ma viva.
+    async touchLive(liveId, hostId) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può tenere viva la sua diretta.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      return dataStore.update('lives', liveId, { updatedAt: new Date().toISOString() });
+    },
+
     // Lo SPETTATORE entra nel canale video come pubblico
     // (release 1.4.8 — buco trovato nella verifica dirette
     // TikTok): il provider Agora aveva già joinAsViewer (ruolo
@@ -15236,7 +15437,7 @@ function createLiveService(dataStore, streamingProvider = createLocalStreamingPr
       if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
       if (String(live.hostId) === String(user?.id || '')) return { ok: false, errors: ['Sei il conduttore: il tuo video è già sul palco.'] };
       if (typeof provider.joinAsViewer !== 'function') return { ok: false, errors: ['Il servizio video non supporta la visione delle dirette.'] };
-      const stream = await provider.joinAsViewer(live, { ...joinOptions, uid: user?.id });
+      const stream = await provider.joinAsViewer(live, { ...joinOptions, uid: user?.id, videoFit: 'cover' });
       if (stream?.fallback) {
         return { ok: false, errors: ['Il video della diretta non è partito su questo dispositivo.'], streamFallback: stream.fallback, streamMode: stream.mode || provider.name };
       }
@@ -16982,10 +17183,20 @@ function createFirestoreDataStore(db) {
     // ogni scrittura appena il server la conferma. Ritorna la
     // funzione di distacco, o null se l'ambiente non offre
     // l'ascolto (chi chiama ripiega sul giro di controllo).
-    subscribe(collection, onItems, onError) {
+    subscribe(collection, onItems, onError, options = {}) {
       checkCollection(collection);
-      const ref = coll(collection);
+      let ref = coll(collection);
       if (!ref || typeof ref.onSnapshot !== 'function') return null;
+      // Finestra di lettura (1.7.7): il chiamante può chiedere
+      // solo gli ultimi N documenti ordinati per un campo (la
+      // chat lo usa per non scaricare l'intera storia della
+      // conversazione a ogni apertura e a ogni messaggio nuovo).
+      // Senza opzioni il comportamento resta quello storico:
+      // ascolto della collezione intera.
+      const limit = Number(options?.limit) || 0;
+      if (limit > 0 && options?.orderBy && typeof ref.orderBy === 'function') {
+        ref = ref.orderBy(String(options.orderBy), options.direction === 'desc' ? 'desc' : 'asc').limit(limit);
+      }
       try {
         const detach = ref.onSnapshot(
           snap => { try { onItems(snapToItems(snap)); } catch { /* il consumatore non deve rompere l'ascolto */ } },
@@ -17299,13 +17510,23 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
   async function collectLivesFor(userId) {
     const me = String(userId || '');
     if (typeof store.listWhereEqual === 'function' && typeof store.listWhereArrayContains === 'function') {
-      const groups = await Promise.all([
-        store.listWhereEqual('lives', 'visibility', 'pubblica'),
-        me ? store.listWhereEqual('lives', 'hostId', me) : [],
-        me ? store.listWhereArrayContains('lives', 'invitedIds', me) : [],
-        me ? store.listWhereArrayContains('lives', 'guestIds', me) : []
+      // Rami INDIPENDENTI (1.7.7 — prova reale 1.7.6: Laura, già
+      // aggiornata alla 1.7.6, NON vedeva la diretta pubblica di
+      // Ivan). Con Promise.all bastava che UN ramo venisse negato
+      // dalle regole Firestore pubblicate (o cadesse per rete)
+      // perché l'intera raccolta morisse: listLivesFor lanciava,
+      // le schermate catturavano in silenzio e lo spettatore
+      // vedeva ZERO dirette — anche quelle pubbliche, il cui ramo
+      // da solo sarebbe bastato. Ora ogni ramo si risolve da sé:
+      // un ramo negato degrada (quel tipo di dirette non si
+      // vede), non azzera mai le pubbliche.
+      const settled = await Promise.all([
+        store.listWhereEqual('lives', 'visibility', 'pubblica').catch(() => []),
+        me ? store.listWhereEqual('lives', 'hostId', me).catch(() => []) : [],
+        me ? store.listWhereArrayContains('lives', 'invitedIds', me).catch(() => []) : [],
+        me ? store.listWhereArrayContains('lives', 'guestIds', me).catch(() => []) : []
       ]);
-      return groups.flat();
+      return settled.flat();
     }
     return store.list('lives');
   }
@@ -17491,6 +17712,65 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
         : { ok: true, errors: [], item: updated.item };
     },
 
+    // Visione dello SPETTATORE (1.7.8 — CAUSA VERA del punto 1
+    // della prova reale 1.7.7: «Laura non vede la diretta di
+    // Ivan»). Questo metodo esisteva SOLO nel servizio locale
+    // (src/live.js): nel servizio cloud NON è mai stato scritto.
+    // La schermata Dirette e il rullo Video chiamano
+    // liveService.watchLive(...) — in cloud la chiamata lanciava
+    // «TypeError: watchLive is not a function» DENTRO
+    // renderLiveInner, la guardia di renderLive lo ingoiava e lo
+    // spettatore restava davanti al palco nero, senza video e
+    // senza nemmeno la nota di errore (e tutto il resto della
+    // schermata — giro sociale, regali, reazioni — non veniva
+    // mai collegato). Le dirette si ELENCavano (listLivesFor è
+    // sempre esistito e le regole Firestore pubblicate le
+    // lasciano leggere: verifica sul backend vero il 2027-01-02),
+    // ma GUARDARLE era impossibile. Ora il metodo c'è, specchio
+    // di quello locale: il provider entra nel canale come
+    // pubblico (ruolo audience) e aggancia il video del
+    // conduttore al palco; videoFit «cover» = quadro intero a
+    // tutto schermo (punto 8: prima «contain», quadro piccolo
+    // con la parte nera).
+    async watchLive(liveId, user, joinOptions = {}) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      if (String(live.hostId) === String(user?.id || '')) return { ok: false, errors: ['Sei il conduttore: il tuo video è già sul palco.'] };
+      if (typeof provider.joinAsViewer !== 'function') return { ok: false, errors: ['Il servizio video non supporta la visione delle dirette.'] };
+      const stream = await provider.joinAsViewer(live, { ...joinOptions, uid: user?.id, videoFit: 'cover' });
+      if (stream?.fallback) {
+        return { ok: false, errors: ['Il video della diretta non è partito su questo dispositivo.'], streamFallback: stream.fallback, streamMode: stream.mode || provider.name };
+      }
+      return { ok: true, errors: [], item: live, streamMode: stream?.mode || provider.name, role: 'spettatore' };
+    },
+
+    // Lo spettatore smette di guardare (1.7.8): mancava anche
+    // questo nel cloud — stopLiveWatching nell'app lo chiama a
+    // ogni uscita dalla diretta e la chiamata lanciava, rompendo
+    // il giro di pulizia. Chiude la sessione di visione; la
+    // diretta del conduttore non viene toccata.
+    async stopWatchingLive() {
+      try { await provider.stop(); } catch { /* sessione già chiusa */ }
+      return { ok: true, errors: [] };
+    },
+
+    // Battito del conduttore (1.7.8, punto 1 — rete di
+    // sicurezza): mentre la diretta è in onda, l'app del
+    // conduttore riscrive «updatedAt» sul documento ogni ~2
+    // minuti. Senza, una diretta lunga rischiava di cadere nel
+    // filtro anti-residui (isLiveStale, 6 ore) degli elenchi
+    // spettatore pur essendo viva. Solo il conduttore può
+    // toccare il suo documento: gli altri ricevono un rifiuto
+    // pulito e la schermata lo ignora.
+    async touchLive(liveId, hostId) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può tenere viva la sua diretta.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      return store.update('lives', liveId, { updatedAt: new Date().toISOString() });
+    },
+
     async getLive(liveId) {
       return store.getById('lives', liveId);
     },
@@ -17612,6 +17892,93 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
       return store.update('lives', liveId, { guestInvites: next });
     },
 
+    // Lo SPETTATORE chiede di entrare in diretta (1.7.8):
+    // esisteva solo nel servizio locale; nel cloud mancava e il
+    // pulsante «🙋 Ospite» del rullo lanciava. Specchio della
+    // versione locale (src/live.js): record ospite con stato
+    // «richiesta» sul documento della diretta + notifica al
+    // conduttore. Le regole Firestore pubblicate permettono già
+    // a ogni iscritto di aggiornare i campi ospiti dei lives.
+    async requestLiveGuest(liveId, user) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Puoi chiedere di entrare solo durante la diretta.'] };
+      const userId = String(user?.id || '');
+      if (!userId) return { ok: false, errors: ['Manca il tuo account per la richiesta.'] };
+      if (userId === String(live.hostId)) return { ok: false, errors: ['Sei il conduttore di questa diretta: sei già in onda.'] };
+      const invites = Array.isArray(live.guestInvites) ? [...live.guestInvites] : [];
+      const existing = invites.find(g => String(g.userId) === userId);
+      if (existing && ['invitato', 'accettato', 'in-onda', 'richiesta'].includes(existing.status)) {
+        return { ok: true, errors: [], item: live, alreadyStatus: existing.status };
+      }
+      const now = new Date().toISOString();
+      const record = { userId, userName: String(user?.name || ''), status: 'richiesta', invitedAt: now, requestedAt: now, respondedAt: null };
+      const next = existing ? invites.map(g => (String(g.userId) === userId ? record : g)) : [...invites, record];
+      const updated = await store.update('lives', liveId, { guestInvites: next, guestIds: [...new Set([...(live.guestIds || []), userId])] });
+      await store.insert('notifications', {
+        userId: live.hostId,
+        type: 'richiesta-ospite-diretta',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: `${record.userName || 'Uno spettatore'} chiede di entrare in diretta con te in «${live.title}»: apri la diretta per accettare o rifiutare.`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: live.hostId,
+            title: 'Mani nel Mondo — richiesta ospite',
+            body: `${record.userName || 'Uno spettatore'} chiede di entrare nella tua diretta «${live.title}».`,
+            data: { type: 'richiesta-ospite-diretta', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    // Il conduttore risponde a una RICHIESTA ospite (1.7.8):
+    // anche questo esisteva solo in locale. Accettata → stato
+    // «accettato» (lo spettatore va in onda con joinLiveGuest) e
+    // notifica allo spettatore; rifiutata → stato «rifiutato».
+    async respondLiveGuestRequest(liveId, hostId, userId, accept) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può rispondere alle richieste.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Nessuna richiesta da questo spettatore.'] };
+      if (invite.status !== 'richiesta') return { ok: false, errors: ['Hai già risposto a questa richiesta.'] };
+      const now = new Date().toISOString();
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId)
+        ? { ...g, status: accept ? 'accettato' : 'rifiutato', respondedAt: now }
+        : g);
+      const updated = await store.update('lives', liveId, { guestInvites: next });
+      await store.insert('notifications', {
+        userId: String(userId),
+        type: 'risposta-richiesta-ospite',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: accept
+          ? `${live.hostName} ha accettato la tua richiesta: apri la diretta «${live.title}» e tocca «Vai in onda come ospite».`
+          : `${live.hostName} non ha accettato la tua richiesta di entrare in diretta in «${live.title}».`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: String(userId),
+            title: 'Mani nel Mondo — richiesta ospite',
+            body: accept
+              ? `${live.hostName} ha accettato la tua richiesta: puoi entrare in diretta.`
+              : `${live.hostName} non ha accettato la tua richiesta di entrare in diretta.`,
+            data: { type: 'risposta-richiesta-ospite', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
     async joinLiveGuest(liveId, user, joinOptions = {}) {
       const live = await store.getById('lives', liveId);
       if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
@@ -17682,8 +18049,24 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
       });
     },
 
+    // Lettura sociale di UNA diretta (1.7.7): prima ogni giro
+    // (ogni 4 secondi, per ogni spettatore) scaricava l'INTERA
+    // collezione «messages» di TUTTE le dirette mai fatte e
+    // filtrava in memoria — il meccanismo che il 2026-12-30 ha
+    // esaurito la quota di letture. Ora la lettura è vincolata
+    // al liveId (i documenti portano liveId e kind): si leggono
+    // solo i messaggi di QUESTA diretta e si filtra per kind.
+    // Senza query vincolate (adapter locale) resta il filtro in
+    // memoria, che in locale non costa letture remote.
+    async listLiveMessagesByKind(liveId, kind) {
+      const all = typeof store.listWhereEqual === 'function'
+        ? await store.listWhereEqual('messages', 'liveId', liveId)
+        : await store.query('messages', message => message.liveId === liveId);
+      return (all || []).filter(message => message.kind === kind);
+    },
+
     async listLiveReactions(liveId) {
-      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'reazione-diretta');
+      const items = await this.listLiveMessagesByKind(liveId, 'reazione-diretta');
       return items
         .slice()
         .reverse()
@@ -17710,7 +18093,7 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
     async listLiveComments(liveId) {
       // Solo commenti veri: sottotitoli e reazioni (1.4.2) hanno
       // kind dedicati nella stessa collezione e restano fuori.
-      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'commento-diretta');
+      const items = await this.listLiveMessagesByKind(liveId, 'commento-diretta');
       return items
         .slice()
         .reverse()
@@ -17737,7 +18120,7 @@ function createCloudLiveService(store, streamingProvider = createLocalStreamingP
     },
 
     async listLiveCaptions(liveId) {
-      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'sottotitolo-diretta');
+      const items = await this.listLiveMessagesByKind(liveId, 'sottotitolo-diretta');
       return items
         .slice()
         .reverse()
@@ -22486,6 +22869,10 @@ function messageReceiptFor(message, otherId) {
   };
 }
 
+// Finestra di lettura della chat (1.7.7): a schermo e in ascolto
+// si tengono gli ultimi 100 messaggi della conversazione aperta.
+const CHAT_MESSAGE_WINDOW = 100;
+
 function createChatService(store) {
   if (!store) throw new Error('createChatService richiede un archivio dati.');
 
@@ -22642,7 +23029,13 @@ function createChatService(store) {
 
     async listMessages(conversationId) {
       const items = await store.list(chatMessagesCollection(conversationId));
-      return items.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      const sorted = items.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      // Finestra sugli ultimi messaggi (1.7.7): una conversazione
+      // lunga non si scarica e non si disegna TUTTA a ogni
+      // apertura — bastano gli ultimi CHAT_MESSAGE_WINDOW, come
+      // fanno i servizi di chat veri. La storia più vecchia
+      // resta nell'archivio, non viene cancellata.
+      return sorted.slice(-CHAT_MESSAGE_WINDOW);
     },
 
     // Ascolto in tempo reale dei messaggi (1.7.5): consegna
@@ -22654,13 +23047,20 @@ function createChatService(store) {
     subscribeMessages(conversationId, onMessages, onError) {
       if (!store || typeof store.subscribe !== 'function') return null;
       try {
+        // Finestra anche sull'ascolto (1.7.7): si chiede
+        // all'archivio solo gli ultimi CHAT_MESSAGE_WINDOW
+        // messaggi (ordine discendente + limite, poi si rimette
+        // in ordine crescente qui). Un archivio che non sa
+        // applicare la finestra ignora le opzioni e consegna
+        // tutto: il taglio qui sotto vale comunque.
         return store.subscribe(
           chatMessagesCollection(conversationId),
           items => {
             const sorted = [...(items || [])].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
-            if (typeof onMessages === 'function') onMessages(sorted);
+            if (typeof onMessages === 'function') onMessages(sorted.slice(-CHAT_MESSAGE_WINDOW));
           },
-          onError
+          onError,
+          { orderBy: 'createdAt', direction: 'desc', limit: CHAT_MESSAGE_WINDOW }
         );
       } catch {
         return null;
@@ -22752,6 +23152,16 @@ function createChatService(store) {
     },
 
     async listMessageReactions(conversationId) {
+      // Lettura VINCOLATA alla conversazione aperta (1.7.7):
+      // prima si scaricavano le reazioni di TUTTE le chat a ogni
+      // giro di controllo (ogni 5 secondi) e a ogni messaggio.
+      // Il documento reazione porta già conversationId: dove
+      // l'archivio offre la query per uguaglianza si legge solo
+      // questa conversazione; altrove resta il filtro in memoria.
+      if (typeof store.listWhereEqual === 'function') {
+        try { return await store.listWhereEqual('chatReactions', 'conversationId', conversationId); }
+        catch { /* query non disponibile: filtro in memoria sotto */ }
+      }
       const all = await store.list('chatReactions');
       return all.filter(r => String(r.conversationId || '') === String(conversationId || ''));
     },
@@ -28153,8 +28563,12 @@ let catalogMode = 'people';
 let esploraTab = 'grid';
 let reportTarget = null;
 let videoObjectUrl = null;
-let currentView = 'feed';
-let navigationStack = createNavigation('feed');
+let currentView = 'video';
+// Apertura sullo scorrimento (1.7.9, direzione di Ivan del
+// 2027-01-02: «come TikTok, che scorri»): l'app si apre sul
+// flusso verticale dei Video, non su una pagina di menù. La
+// Home (feed) resta sulla barra bassa, a un tocco.
+let navigationStack = createNavigation('video');
 let applyingHistory = false;
 
 const $ = selector => document.querySelector(selector);
@@ -28367,7 +28781,7 @@ function updateBackendUi() {
     const writeText = !lastWriteOutcome
       ? 'nessuna scrittura ancora in questa sessione'
       : `${lastWriteOutcome.label}: ${lastWriteOutcome.ok ? 'riuscita ✓' : `FALLITA ✗ ${lastWriteOutcome.detail}`} (${lastWriteOutcome.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })})`;
-    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.6 (cache v42) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
+    diagnostics.textContent = `Stato: ${state} · Schermata 1.7.9 (cache v45) · Sessione: ${sessionText} · Ultima scrittura: ${writeText}`;
   }
   const badge = document.querySelector('#mode-badge');
   if (badge) {
@@ -28554,7 +28968,18 @@ async function bootBackend() {
     // quello recuperato al riavvio dell'app), la schermata si
     // aggiorna da sola invece di restare ferma sull'accesso.
     if (typeof accountService.onSessionChange === 'function') {
-      accountService.onSessionChange(() => { renderAll(); initPushRegistration(); });
+      accountService.onSessionChange(() => {
+        renderAll();
+        initPushRegistration();
+        // Riga di stato con l'email AGGIORNATA (1.7.7 — prova
+        // reale 1.7.6: entrando con un account nuovo, la riga
+        // di stato mostrava ancora l'email della sessione
+        // precedente). updateBackendUi legge currentUser() e
+        // prima girava solo all'avvio e agli esiti di
+        // scrittura: ora gira a OGNI cambio di sessione
+        // (accesso, uscita, ripristino, cancellazione).
+        updateBackendUi();
+      });
     }
     // Prima del disegno finale si attende la PRIMA risoluzione
     // dell'autenticazione (sessione ripristinata o assente): così
@@ -28587,6 +29012,13 @@ async function bootBackend() {
     backendErrorDetail = (backend && (backend.probeError || backend.fallback)) || '';
   }
   updateBackendUi();
+  // Risveglio del generatore di token (1.7.7): il server su
+  // Render si addormenta e la prima richiesta può impiegare
+  // decine di secondi — quel costo finiva dentro l'avvio della
+  // diretta («ci sta tanto prima che parte»). Si bussa a
+  // /health SUBITO, senza aspettare l'esito: quando l'utente
+  // vorrà partire in diretta, il server sarà già sveglio.
+  warmUpTokenServer();
   // Momenti online: prima lettura dall'archivio attivo (cloud se
   // l'innesto è riuscito, locale altrimenti), poi il disegno.
   await refreshRemoteMoments();
@@ -28633,7 +29065,10 @@ $('#login-form').addEventListener('submit', async event => {
     form.reset();
     state.profile = { ...state.profile, name: result.user.name, occupation: result.user.occupation, country: result.user.country };
     saveState(); renderAll();
-    navigateTo({ view: 'profile', catalogMode, modal: null });
+    // Atterraggio sullo scorrimento (1.7.9): dopo l'accesso si
+    // entra dritti nei Video, come TikTok; il Profilo è a un
+    // tocco sulla barra bassa.
+    navigateTo({ view: 'video', catalogMode, modal: null });
     toast(`Bentornato, ${result.user.name}!`);
   } catch (error) {
     // Qualsiasi guasto imprevisto diventa un esito visibile, con il
@@ -28719,7 +29154,7 @@ $('#phone-login-code-form')?.addEventListener('submit', async event => {
     navigateTo({ view: 'profile', catalogMode, modal: null });
   } else {
     toast('Accesso con il telefono riuscito: bentornato!');
-    navigateTo({ view: 'feed', catalogMode, modal: null });
+    navigateTo({ view: 'video', catalogMode, modal: null });
   }
 });
 
@@ -29889,7 +30324,7 @@ function allMoments() {
 
 
 function currentNavigationEntry() {
-  return navigationStack[navigationStack.length - 1] || { view: 'feed', catalogMode: 'people', esploraTab: 'grid', modal: null };
+  return navigationStack[navigationStack.length - 1] || { view: 'video', catalogMode: 'people', esploraTab: 'grid', modal: null };
 }
 
 function updateBackButton() {
@@ -29927,6 +30362,15 @@ function applyNavigationEntry(entry) {
   if (!entry.modal && dialog.open) dialog.close();
   if (currentView === 'esplora') { applyEsploraTab(); renderCatalog(); }
   if (currentView === 'video') renderVideoFeed();
+  // Entrando nelle DIRETTE (1.7.7): la schermata si ridisegna
+  // SUBITO (prima la lista si aggiornava solo all'avvio o dopo
+  // certe azioni: una diretta appena partita non compariva a
+  // chi entrava), il generatore di token si risveglia in
+  // anticipo e un giro ogni 30 secondi tiene la lista fresca
+  // per chi resta a guardare SENZA una diretta aperta. Fuori
+  // dalla schermata il giro si ferma.
+  if (currentView === 'live') { renderLive(); warmUpTokenServer(); startLivesRefresh(); }
+  if (currentView !== 'live') stopLivesRefresh();
   if (currentView === 'messages') renderMessages();
   if (currentView === 'assistant') renderAssistant();
   if (currentView === 'calendario') renderCalendario();
@@ -30164,9 +30608,9 @@ async function renderFeed() {
         ${isDuet(moment) && duetOriginalUrl
           ? ''
           : videoUrl
-          ? `<video controls playsinline preload="metadata" src="${escapeHtml(videoUrl)}" data-premio-moment="${escapeHtml(moment.id)}"${videoRecord?.musicTrackId ? ` data-music-track="${escapeHtml(videoRecord.musicTrackId)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video>${videoRecord?.remoteUrl ? '' : '<span class="simulated">Video locale</span>'}${videoRecord?.musicTrackId ? `<button type="button" class="music-toggle" data-music-toggle="${escapeHtml(moment.id)}">🎵 ${escapeHtml(videoRecord.musicTitle || 'Musica')} · attiva</button>` : ''}`
+          ? `<video controls playsinline preload="metadata" src="${escapeHtml(videoUrl)}"${cloudinaryPosterUrl(videoUrl) ? ` poster="${escapeHtml(cloudinaryPosterUrl(videoUrl))}"` : ''} data-premio-moment="${escapeHtml(moment.id)}"${videoRecord?.musicTrackId ? ` data-music-track="${escapeHtml(videoRecord.musicTrackId)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video>${videoRecord?.remoteUrl ? '' : '<span class="simulated">Video locale</span>'}${videoRecord?.musicTrackId ? `<button type="button" class="music-toggle" data-music-toggle="${escapeHtml(moment.id)}">🎵 ${escapeHtml(videoRecord.musicTitle || 'Musica')} · attiva</button>` : ''}`
           : moment.photoUrl
-          ? `<img class="moment-photo" src="${escapeHtml(moment.photoUrl)}" alt="" data-photo-open="${feedPhotos.findIndex(p => p.momentId === moment.id)}" role="button" tabindex="0" aria-label="Apri la foto a schermo intero">`
+          ? `<img class="moment-photo" src="${escapeHtml(cloudinarySizedUrl(moment.photoUrl, 900))}" alt="" loading="lazy" data-photo-open="${feedPhotos.findIndex(p => p.momentId === moment.id)}" role="button" tabindex="0" aria-label="Apri la foto a schermo intero">`
           : `<div class="video-sim">
         ${moment.simulated ? '<span class="simulated">Profilo e video simulati</span>' : moment.localOnly ? '<span class="simulated">Momento locale</span>' : '<span class="simulated">Senza foto/video</span>'}
         <button class="play" data-play="${escapeHtml(moment.id)}" aria-label="Anteprima momento">▶</button>
@@ -30395,13 +30839,13 @@ function avatarInitials(name) {
 function avatarInnerHtml(profile) {
   const content = avatarContent(profile);
   return content.kind === 'photo'
-    ? `<img class="avatar-img" src="${escapeHtml(content.url)}" alt="">`
+    ? `<img class="avatar-img" src="${escapeHtml(cloudinarySizedUrl(content.url, 200))}" alt="" loading="lazy">`
     : escapeHtml(content.initials);
 }
 function paintAvatar(el, profile) {
   if (!el) return;
   const content = avatarContent(profile);
-  if (content.kind === 'photo') el.innerHTML = `<img class="avatar-img" src="${escapeHtml(content.url)}" alt="">`;
+  if (content.kind === 'photo') el.innerHTML = `<img class="avatar-img" src="${escapeHtml(cloudinarySizedUrl(content.url, 200))}" alt="" loading="lazy">`;
   else el.textContent = content.initials;
 }
 function currentUserPhotoURL() {
@@ -30635,18 +31079,72 @@ async function enterReelLive(slideEl, live) {
   reelLiveState.timer = setInterval(() => { paintReelLive().catch(() => {}); }, 4000);
 }
 
+// Scheda attiva della schermata Video (1.7.7): «per-te» è il
+// rullo classico (dirette in cima + video ordinati), «dirette»
+// mostra SOLO le dirette in corso. Prima le due scritte erano
+// <span> senza cablaggio (prova reale 1.7.6: tre tocchi su
+// «Dirette» e non succedeva niente): ora sono pulsanti veri e
+// questa è l'unica fonte dello stato.
+let videoFeedTab = 'per-te';
+
 async function renderVideoFeed() {
   const feed = $('#video-feed');
   if (!feed) return;
   // Un ridisegno del rullo chiude in modo pulito un'eventuale
   // visione diretta aperta dentro una slide (1.4.8).
   stopReelLive();
+  // Le schede riflettono sempre lo stato vero.
+  document.querySelectorAll('[data-video-tab]').forEach(btn => {
+    const on = btn.dataset.videoTab === videoFeedTab;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', String(on));
+  });
   const scrollTop = feed.scrollTop;
   let videos = [];
   let lives = [];
+  let livesError = false;
   try { videos = await mediaService.listVideos(); } catch { videos = []; }
   // Deduplicate per id (1.4.3): mai la stessa diretta due volte.
-  try { lives = dedupeById(await liveService.listLivesFor(currentAccountId(), 'in-diretta')); } catch { lives = []; }
+  // Errore di lettura TENUTO DISTINTO dall'elenco vuoto (1.7.8,
+  // punto 1): prima un errore finiva in «lives = []» e la scheda
+  // diceva «Nessuna diretta in corso» anche quando le dirette
+  // c'erano ma non si erano caricate — lo spettatore non poteva
+  // distinguerlo e non aveva modo di riprovare.
+  try { lives = dedupeById(await liveService.listLivesFor(currentAccountId(), 'in-diretta')); } catch { lives = []; livesError = true; }
+  if (videoFeedTab === 'dirette') {
+    // Scheda DIRETTE: solo le dirette in corso, a tutto rullo.
+    if (!lives.length && livesError) {
+      feed.innerHTML = '<div class="card video-empty-card"><p class="muted">Le dirette non si sono caricate: può essere la connessione o il server che si sta svegliando.</p><button type="button" class="primary" data-live-retry>Riprova a caricare le dirette</button></div>';
+      feed.querySelector('[data-live-retry]')?.addEventListener('click', () => { renderVideoFeed().catch(() => {}); });
+      return;
+    }
+    if (!lives.length) {
+      feed.innerHTML = '<p class="muted video-empty">Nessuna diretta in corso adesso: quando qualcuno parte in diretta, la trovi qui. Intanto guarda i «Video per te».</p>';
+      return;
+    }
+    feed.innerHTML = lives.map(l => `<article class="vslide vslide-live">
+        <div class="vscene"><div class="vscene-big">🔴 Diretta in corso</div><div class="vscene-small">${escapeHtml(l.title || '')}</div></div>
+        <div class="vrail">
+          <span class="live-pill" aria-hidden="true">● LIVE</span>
+          <span class="vavatar">${escapeHtml(avatarInitials(l.hostName))}<span class="vavatar-plus" aria-hidden="true">+</span></span>
+          <button type="button" data-live-enter="${escapeHtml(l.id)}" aria-label="Entra nella diretta"><span class="vrail-ico">▶</span><span class="vrail-label">Entra</span></button>
+          <button type="button" data-live-open="${escapeHtml(l.id)}" aria-label="Schermata completa della diretta"><span class="vrail-ico">📺</span><span class="vrail-label">Completa</span></button>
+        </div>
+        <div class="vcaption">
+          <div class="vname">@${escapeHtml(l.hostName || 'collega')}<span class="live-tag">LIVE</span>${l.saleLive ? '<span class="auction-tag">ASTA</span>' : ''}</div>
+          <p class="vtext">${escapeHtml(l.title || '')}</p>
+          <p class="vtext muted-light">${escapeHtml(l.occupation || '')}${l.country ? ` · ${escapeHtml(l.country)}` : ''} — tocca «Entra» per partecipare da qui: video, commenti, reazioni, regali e richiesta ospite, senza uscire dai Video.</p>
+        </div>
+      </article>`).join('');
+    feed.scrollTop = 0;
+    feed.querySelectorAll('[data-live-open]').forEach(btn => btn.addEventListener('click', () => navigateTo({ view: 'live', catalogMode, modal: null })));
+    feed.querySelectorAll('[data-live-enter]').forEach(btn => btn.addEventListener('click', () => {
+      const live = lives.find(l => l.id === btn.dataset.liveEnter);
+      const slideEl = btn.closest('.vslide');
+      if (live && slideEl) enterReelLive(slideEl, live);
+    }));
+    return;
+  }
   const moments = allMoments();
   // Conteggi veri anche nel rullo (1.4.9): reazioni e commenti
   // condivisi, come nel feed Home.
@@ -30672,9 +31170,10 @@ async function renderVideoFeed() {
       return `<article class="vslide vslide-live">
         <div class="vscene"><div class="vscene-big">🔴 Diretta in corso</div><div class="vscene-small">${escapeHtml(l.title || '')}</div></div>
         <div class="vrail">
+          <span class="live-pill" aria-hidden="true">● LIVE</span>
           <span class="vavatar">${escapeHtml(avatarInitials(l.hostName))}<span class="vavatar-plus" aria-hidden="true">+</span></span>
-          <button type="button" data-live-enter="${escapeHtml(l.id)}">▶<span>Entra</span></button>
-          <button type="button" data-live-open="${escapeHtml(l.id)}">📺<span>Completa</span></button>
+          <button type="button" data-live-enter="${escapeHtml(l.id)}" aria-label="Entra nella diretta"><span class="vrail-ico">▶</span><span class="vrail-label">Entra</span></button>
+          <button type="button" data-live-open="${escapeHtml(l.id)}" aria-label="Schermata completa della diretta"><span class="vrail-ico">📺</span><span class="vrail-label">Completa</span></button>
         </div>
         <div class="vcaption">
           <div class="vname">@${escapeHtml(l.hostName || 'collega')}<span class="live-tag">LIVE</span>${l.saleLive ? '<span class="auction-tag">ASTA</span>' : ''}</div>
@@ -30701,18 +31200,18 @@ async function renderVideoFeed() {
       ${isDuet(moment) && videoUrl && duetOriginalUrl
         ? `<div class="duet-stage reel-duet"><video playsinline loop preload="metadata" src="${escapeHtml(videoUrl)}" data-premio-moment="${escapeHtml(moment.id)}" data-duet-main></video><video playsinline loop preload="metadata" src="${escapeHtml(duetOriginalUrl)}" data-duet-original aria-label="Video originale del duetto"></video></div>`
         : videoUrl
-        ? `<video playsinline loop preload="metadata" src="${escapeHtml(videoUrl)}" data-premio-moment="${escapeHtml(moment.id)}"${track ? ` data-music-track="${escapeHtml(track.id)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video>`
+        ? `<video playsinline loop preload="metadata" src="${escapeHtml(videoUrl)}"${cloudinaryPosterUrl(videoUrl) ? ` poster="${escapeHtml(cloudinaryPosterUrl(videoUrl))}"` : ''} data-premio-moment="${escapeHtml(moment.id)}"${track ? ` data-music-track="${escapeHtml(track.id)}" data-music-for="${escapeHtml(moment.id)}"` : ''}></video>`
         : moment.photoUrl
-        ? `<img class="moment-photo" src="${escapeHtml(moment.photoUrl)}" alt="" data-photo-open="${reelPhotos.findIndex(p => p.momentId === moment.id)}" role="button" aria-label="Apri la foto a schermo intero">`
+        ? `<img class="moment-photo" src="${escapeHtml(cloudinarySizedUrl(moment.photoUrl, 900))}" alt="" loading="lazy" data-photo-open="${reelPhotos.findIndex(p => p.momentId === moment.id)}" role="button" aria-label="Apri la foto a schermo intero">`
         : `<div class="vscene"><div class="vscene-big">${escapeHtml(moment.title || moment.story)}</div><div class="vscene-small">${escapeHtml(moment.scene || '')} · ${escapeHtml(moment.emotion || '')}</div></div>`}
       <div class="vrail">
         <span class="vavatar">${avatarInnerHtml(moment)}<span class="vavatar-plus" aria-hidden="true">+</span></span>
-        <button type="button" data-react="${escapeHtml(moment.id)}">${reacted ? '❤️' : '🤍'}<span>Mi piace</span><strong>${count}</strong></button>
-        <button type="button" data-video-comment="${escapeHtml(moment.id)}">💬<span>Commenti</span><strong>${comments.length}</strong></button>
-        <button type="button" class="${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}">👏<span>Complimenti</span><strong>${complimenti}</strong></button>
-        <button type="button" data-emoji-react="${escapeHtml(moment.id)}" aria-label="Reagisci con un'emoji a scelta">😊<span>Reagisci</span></button>
-        <button type="button" data-share="${escapeHtml(moment.id)}" aria-label="Condividi nei Messaggi">➤<span>Condividi</span></button>
-        ${moment.videoId && String(moment.ownerId || '') !== currentAccountId() && duetsAllowedFor(moment) ? `<button type="button" data-duet="${escapeHtml(moment.id)}">🎤<span>Duetto</span></button>` : ''}
+        <button type="button" data-react="${escapeHtml(moment.id)}" aria-label="Mi piace"><span class="vrail-ico">${reacted ? '❤️' : '🤍'}</span><strong>${count}</strong></button>
+        <button type="button" data-video-comment="${escapeHtml(moment.id)}" aria-label="Commenti"><span class="vrail-ico">💬</span><strong>${comments.length}</strong></button>
+        <button type="button" class="${complimented ? 'given' : ''}" data-complimenti="${escapeHtml(moment.id)}" aria-label="Complimenti"><span class="vrail-ico">👏</span><strong>${complimenti}</strong></button>
+        <button type="button" data-emoji-react="${escapeHtml(moment.id)}" aria-label="Reagisci con un'emoji a scelta"><span class="vrail-ico">😊</span></button>
+        <button type="button" data-share="${escapeHtml(moment.id)}" aria-label="Condividi nei Messaggi"><span class="vrail-ico">➤</span></button>
+        ${moment.videoId && String(moment.ownerId || '') !== currentAccountId() && duetsAllowedFor(moment) ? `<button type="button" data-duet="${escapeHtml(moment.id)}" aria-label="Duetto"><span class="vrail-ico">🎤</span></button>` : ''}
         ${track ? `<button type="button" class="disc" data-music-toggle="${escapeHtml(moment.id)}" aria-label="Musica del video: ${escapeHtml(track.title)}">🎵</button>` : ''}
       </div>
       <div class="vcaption">
@@ -31374,7 +31873,7 @@ function renderProfileGrid() {
   const myPhotos = photoListFromMoments(mine);
   grid.innerHTML = mine.length
     ? mine.map((m, i) => m.photoUrl
-      ? `<button class="etile etile-photo" type="button" data-photo-open="${myPhotos.findIndex(p => p.momentId === m.id)}" aria-label="Apri la foto: ${escapeHtml(m.title || m.story || 'Foto')}"><img src="${escapeHtml(m.photoUrl)}" alt="" loading="lazy"><span class="etile-title">${escapeHtml(m.title || m.story || '')}</span></button>`
+      ? `<button class="etile etile-photo" type="button" data-photo-open="${myPhotos.findIndex(p => p.momentId === m.id)}" aria-label="Apri la foto: ${escapeHtml(m.title || m.story || 'Foto')}"><img src="${escapeHtml(cloudinarySizedUrl(m.photoUrl, 600))}" alt="" loading="lazy"><span class="etile-title">${escapeHtml(m.title || m.story || '')}</span></button>`
       : esploraTile(m, i, 'data-profile-open')).join('')
     : '<div class="card">Ancora nessun contenuto tuo: pubblica il primo dal pulsante + qui sotto.</div>';
   grid.querySelectorAll('[data-profile-open]').forEach(btn => btn.addEventListener('click', () => {
@@ -31522,7 +32021,7 @@ async function renderGroupDetail() {
         return `<article class="card group-post">
           <p><strong>${escapeHtml(post.authorName || groupMemberName(post.ownerId))}</strong> <span class="muted">${relativeTimeLabel(post.createdAt) || ''}</span></p>
           ${post.text ? `<p>${escapeHtml(post.text)}</p>` : ''}
-          ${post.photoUrl ? `<img class="moment-photo" src="${escapeHtml(post.photoUrl)}" alt="">` : ''}
+          ${post.photoUrl ? `<img class="moment-photo" src="${escapeHtml(cloudinarySizedUrl(post.photoUrl, 900))}" alt="" loading="lazy">` : ''}
           ${post.videoUrl ? `<video controls playsinline preload="metadata" src="${escapeHtml(post.videoUrl)}"></video>` : ''}
           <div class="post-actions">
             <button type="button" class="${likedBy.includes(String(me)) ? 'given' : ''}" data-group-like="${escapeHtml(post.id)}">${likedBy.includes(String(me)) ? '❤️' : '🤍'} Mi piace · ${likedBy.length}</button>
@@ -32001,7 +32500,7 @@ async function renderPersonProfile() {
     ${moments.length ? `
     <div class="esplora-grid">
       ${moments.map((m, i) => m.photoUrl
-        ? `<button class="etile etile-photo" type="button" data-photo-open="${photos.findIndex(p => p.momentId === m.id)}" aria-label="Apri la foto: ${escapeHtml(m.title || m.story || 'Foto')}"><img src="${escapeHtml(m.photoUrl)}" alt="" loading="lazy"><span class="etile-title">${escapeHtml(m.title || m.story || '')}</span></button>`
+        ? `<button class="etile etile-photo" type="button" data-photo-open="${photos.findIndex(p => p.momentId === m.id)}" aria-label="Apri la foto: ${escapeHtml(m.title || m.story || 'Foto')}"><img src="${escapeHtml(cloudinarySizedUrl(m.photoUrl, 600))}" alt="" loading="lazy"><span class="etile-title">${escapeHtml(m.title || m.story || '')}</span></button>`
         : esploraTile(m, i, 'data-person-moment')).join('')}
     </div>
     <div class="feed person-posts">
@@ -32221,6 +32720,15 @@ async function renderProfileGifts() {
         ? 'Pagamenti attivi: l’account di Mani nel Mondo è attivo e verificato e i versamenti sono accesi. I tuoi guadagni restano registrati qui, moneta per moneta.'
         : 'Pagamenti in attivazione: per accendere i versamenti veri mancano ancora la verifica del documento e l’attivazione dei pagamenti dell’account. I tuoi guadagni restano registrati qui, moneta per moneta.'}</p>
       ${premioHtml}`;
+  }
+  // Pacchetti monete nel Profilo (1.7.9): pulsanti veri con la
+  // stessa logica di acquisto della diretta — la riga «Compra
+  // monete» ora porta a un acquisto possibile, non a una scheda
+  // senza pulsanti.
+  const packsBox = $('#profile-coin-packs');
+  if (packsBox) {
+    packsBox.innerHTML = COIN_PACKS.map(p => `<button class="secondary" type="button" data-coin-pack="${p.productId}">${p.coins} monete · ${p.priceLabel}</button>`).join('');
+    wireCoinPackButtons($('#profile-gifts-card'), me, () => { renderProfileGifts().catch(() => {}); });
   }
   box.innerHTML = totals.length
     ? `<ul class="gift-registry">${totals.map(row => {
@@ -32894,7 +33402,7 @@ const liveCaptionState = {
 //   simbolo del TIPO di reazione (1.4.6): prima volavano sempre
 //   cuori, anche per l'applauso.
 const liveFilterState = { id: 'nessuno', mode: null };
-const liveSocialState = { liveId: null, timer: null, seenReactionIds: new Set(), counts: { totale: 0 } };
+const liveSocialState = { liveId: null, timer: null, seenReactionIds: new Set(), counts: { totale: 0 }, lastTouchAt: 0 };
 // Visione spettatore (1.4.8): quale diretta sto guardando come
 // pubblico (sessione audience del provider). Serve a non
 // rientrare nel canale a ogni ridisegno e a chiudere la sessione
@@ -32959,6 +33467,17 @@ async function refreshLiveSocial() {
   let live = null;
   try { live = await liveService.getLive(liveSocialState.liveId); } catch { live = null; }
   if (!live || live.state !== 'in-diretta') return;
+  // Battito del conduttore (1.7.8, punto 1): se sono io il
+  // conduttore, ogni ~2 minuti riscrivo «updatedAt» sul
+  // documento della diretta (touchLive), così una diretta lunga
+  // resta «fresca» per il filtro anti-residui degli elenchi
+  // spettatore (isLiveStale scarta dopo 6 ore senza movimenti).
+  if (String(live.hostId || '') === currentAccountId()
+    && typeof liveService.touchLive === 'function'
+    && Date.now() - (liveSocialState.lastTouchAt || 0) > 120000) {
+    liveSocialState.lastTouchAt = Date.now();
+    liveService.touchLive(live.id, currentAccountId()).catch(() => {});
+  }
   try {
     const reactions = await liveService.listLiveReactions(live.id);
     const fresh = reactions.filter(r => !liveSocialState.seenReactionIds.has(r.id));
@@ -33337,7 +33856,76 @@ function liveFallbackMessage(reason) {
   return liveFallbackUserMessage(reason);
 }
 
+// Giro di freschezza delle Dirette (1.7.7): ogni 30 secondi la
+// schermata si ridisegna da sola, ma SOLO per chi sta guardando
+// l'elenco senza una diretta aperta — ridisegnare sopra una
+// diretta in corso (da conduttore o da spettatore) staccherebbe
+// il video. Gli stati liveSocialState/liveCaptionState dicono
+// se una diretta è aperta in questa schermata.
+let livesRefreshTimer = null;
+function startLivesRefresh() {
+  stopLivesRefresh();
+  livesRefreshTimer = setInterval(() => {
+    if (currentView !== 'live') { stopLivesRefresh(); return; }
+    if (liveSocialState.liveId || liveCaptionState.active) return;
+    renderLive();
+  }, 30000);
+  if (livesRefreshTimer && typeof livesRefreshTimer.unref === 'function') livesRefreshTimer.unref();
+}
+function stopLivesRefresh() {
+  if (livesRefreshTimer) { clearInterval(livesRefreshTimer); livesRefreshTimer = null; }
+}
+
+// Disegno della schermata Dirette con rete di sicurezza
+// (1.7.7): prima un errore di lettura (es. una query negata
+// dalle regole Firestore) uccideva la schermata in SILENZIO —
+// pannello vuoto o fermo, nessuna spiegazione, e le dirette
+// «non si vedevano». Ora un fallimento si dichiara nel pannello
+// e la lista si riprova al giro successivo.
+// Acquisto monete (1.7.9): UNA sola logica per i pulsanti dei
+// pacchetti, usata dal foglio regali della diretta E dalla
+// scheda Regali del Profilo. Prima i pacchetti esistevano solo
+// dentro una diretta, e la riga «Compra monete» del Profilo
+// portava a una scheda senza nessun pulsante di acquisto.
+// Esito SEMPRE visibile nell'area avvisi del contenitore (non
+// solo un toast che sparisce): oggi gli acquisti non sono
+// attivi e il pulsante deve dirlo chiaro, senza accreditare
+// nulla e senza errori silenziosi — riscontro di Ivan, 1.2.6.
+function wireCoinPackButtons(scope, me, onCredited) {
+  scope.querySelectorAll('[data-coin-pack]').forEach(btn => btn.addEventListener('click', async () => {
+    const noteEl = scope.querySelector('[data-coin-pack-note]');
+    const showPackNote = message => { if (noteEl) noteEl.textContent = message; toast(message); };
+    try {
+      const purchase = await giftService.purchaseCoins(btn.dataset.coinPack);
+      if (!purchase.ok) { showPackNote(purchase.errors.join(' ')); return; }
+      const credited = await giftService.creditPurchasedPack(me, purchase.pack.productId, purchase.purchaseToken);
+      showPackNote(credited.ok ? `Monete accreditate: saldo ${credited.balance}.` : credited.errors.join(' '));
+      if (credited.ok) {
+        // Acquisto consumabile: si consuma il token SOLO dopo
+        // l'accredito riuscito, così il pacchetto si può
+        // ricomprare e un accredito fallito non brucia
+        // l'acquisto.
+        try { await globalThis.ManiPlayBilling?.finalize?.(purchase.purchaseToken); } catch { /* consumo rimandato al prossimo avvio */ }
+        if (onCredited) onCredited();
+      }
+    } catch (error) {
+      showPackNote(`Acquisto non riuscito: riprova. Dettaglio tecnico: ${error?.message || error}`);
+    }
+  }));
+}
+
 async function renderLive() {
+  try {
+    await renderLiveInner();
+  } catch {
+    const panel = $('#live-panel');
+    if (panel && !liveSocialState.liveId) {
+      panel.innerHTML = '<div class="card"><p class="muted">Le dirette non si sono caricate: controllo la connessione e riprovo da solo tra poco.</p></div>';
+    }
+  }
+}
+
+async function renderLiveInner() {
   const panel = $('#live-panel');
   if (!panel) return;
   // Mani nel Mondo Shop: l'opzione «Diretta di vendita» si vede
@@ -33423,6 +34011,7 @@ async function renderLive() {
              comandi si apre sotto, questi elementi restano sul
              video e non finiscono mai sopra la barra. -->
         <div class="live-topbar">
+          <button type="button" id="live-back" class="live-close-btn" aria-label="Indietro">‹</button>
           <div class="live-topbar-main">
             <p><span class="live-badge">${mine.streamMode === 'agora' ? t('live.badge') : t('live.badgeSim')}</span></p>
             <h3>${escapeHtml(mine.title)}</h3>
@@ -33494,7 +34083,7 @@ async function renderLive() {
           <summary>Compra monete con Google Play</summary>
           <div class="actions">${COIN_PACKS.map(p => `<button class="secondary" type="button" data-coin-pack="${p.productId}">${p.coins} monete · ${p.priceLabel}</button>`).join('')}</div>
           <p class="muted">Gli acquisti di monete non sono ancora attivi: saranno disponibili nell’app Android. Intanto i regali si mandano con le monete che hai già, bonus di benvenuto incluso.</p>
-          <p class="coin-pack-note" id="coin-pack-note" role="alert"></p>
+          <p class="coin-pack-note" id="coin-pack-note" data-coin-pack-note role="alert"></p>
         </details>
       </div>
       </div>
@@ -33540,6 +34129,24 @@ async function renderLive() {
     const target = targetId ? panel.querySelector(`#${targetId}`) : null;
     if (target) target.scrollIntoView({ block: 'start' });
   }));
+  // Freccia INDIETRO nella schermata della diretta (1.7.8,
+  // punto 9 — prova reale 1.7.7 di Ivan: «non c'è una freccetta
+  // che ti porta indietro quando io apro una qualcosa»). La ‹ in
+  // alto a sinistra fa UN passo indietro vero: se un pannello
+  // (regali, filtri, ospiti…) è aperto, lo richiude e si torna
+  // alla diretta pulita; se non c'è niente di aperto, esce dalla
+  // schermata come fa la ✕ per lo spettatore. Per il CONDUTTORE
+  // la freccia NON termina mai la diretta: chiudere resta sulla
+  // ✕ e sul tasto ⏹, dichiarati.
+  panel.querySelector('#live-back')?.addEventListener('click', () => {
+    const sheet = panel.querySelector('#live-sheet');
+    if (sheet && !sheet.hidden) {
+      sheet.hidden = true;
+      liveSheetOpenTarget = null;
+      return;
+    }
+    if (!isHost) goBackInternal();
+  });
   // Riquadro video: anteprima della telecamera di chi trasmette
   // (conduttore o ospite in onda: il provider Agora la aggancia
   // qui) e filtro corrente applicato.
@@ -33681,29 +34288,8 @@ async function renderLive() {
     spawnLiveHearts(panel, 10);
     refreshGiftUi().catch(() => {});
   }));
-  panel.querySelectorAll('[data-coin-pack]').forEach(btn => btn.addEventListener('click', async () => {
-    // Esito SEMPRE visibile nel riquadro dei pacchetti (non solo un
-    // toast che sparisce): oggi gli acquisti non sono attivi e il
-    // pulsante deve dirlo chiaro, senza accreditare nulla e senza
-    // errori silenziosi — riscontro di Ivan, 1.2.6.
-    const noteEl = panel.querySelector('#coin-pack-note');
-    const showPackNote = message => { if (noteEl) noteEl.textContent = message; toast(message); };
-    try {
-      const purchase = await giftService.purchaseCoins(btn.dataset.coinPack);
-      if (!purchase.ok) { showPackNote(purchase.errors.join(' ')); return; }
-      const credited = await giftService.creditPurchasedPack(me, purchase.pack.productId, purchase.purchaseToken);
-      showPackNote(credited.ok ? `Monete accreditate: saldo ${credited.balance}.` : credited.errors.join(' '));
-      if (credited.ok) {
-        // Acquisto consumabile: si consuma il token SOLO dopo
-        // l'accredito riuscito, così il pacchetto si può ricomprare
-        // e un accredito fallito non brucia l'acquisto.
-        try { await globalThis.ManiPlayBilling?.finalize?.(purchase.purchaseToken); } catch { /* consumo rimandato al prossimo avvio */ }
-        refreshGiftUi().catch(() => {});
-      }
-    } catch (error) {
-      showPackNote(`Acquisto non riuscito: riprova. Dettaglio tecnico: ${error?.message || error}`);
-    }
-  }));
+  // Pacchetti monete: logica condivisa con il Profilo (1.7.9).
+  wireCoinPackButtons(panel, me, () => { refreshGiftUi().catch(() => {}); });
   panel.querySelector('#live-end')?.addEventListener('click', () => {
     // Chiusura IMMEDIATA (1.7.0): al tocco la schermata della
     // diretta si chiude e la diretta sparisce dall'elenco —
@@ -33809,6 +34395,15 @@ async function renderAll() {
 // suonano pure ad app chiusa dove il dispositivo è registrato.
 // ------------------------------------------------------------------
 const messagesUi = { openId: null, timer: null, unsubscribe: null, refreshNow: null };
+// Invio OTTIMISTICO della chat (1.7.7 — audit prestazioni: «send
+// is not optimistic»): il messaggio scritto compare SUBITO nella
+// conversazione, con la dicitura «Invio…», mentre il salvataggio
+// viaggia verso il server; alla conferma il messaggio vero (da
+// elenco/ascolto) lo sostituisce, se l'invio fallisce la bolla
+// sparisce e l'errore si legge nel modulo. Chiave: id della
+// conversazione → bolle in attesa, in ordine di scrittura.
+const optimisticChatMessages = new Map();
+let optimisticChatSeq = 0;
 const callUi = { callId: null, provider: null, muted: false, cameraOff: false, timer: null, joined: false, incomingId: null, mode: 'singolo', groupIncomingId: null, gridUids: new Set(), providerUnsubs: [], currentNames: {} };
 
 // Comandi della schermata di chiamata a scomparsa (1.5.3): dopo
@@ -34114,7 +34709,12 @@ async function renderConversationThread(root, me) {
   const otherName = (conv.names && conv.names[otherId]) || 'Persona';
   await chatService.markConversationRead(conv.id, me.id).catch(() => {});
   updateMessagesBadge();
-  const messages = await chatService.listMessages(conv.id).catch(() => []);
+  const serverMessages = await chatService.listMessages(conv.id).catch(() => []);
+  // Le bolle ottimistiche in attesa si disegnano in coda, in
+  // ordine di scrittura (1.7.7): sono già «mie» e si riconoscono
+  // dal campo optimistic — niente reazioni né spunte finché il
+  // server non conferma.
+  const messages = [...serverMessages, ...(optimisticChatMessages.get(conv.id) || [])];
   // Reazioni emoji ai messaggi (1.5.5): chip sotto le bolle.
   const chatReactions = await chatService.listMessageReactions(conv.id).catch(() => []);
   // Testata stile bozza (allineamento 1.4.8): avatar con pallino
@@ -34142,6 +34742,11 @@ async function renderConversationThread(root, me) {
       </div>
       <div class="chat-messages" data-chat-messages>
         ${messages.length ? messages.map(m => {
+          // Bolla ottimistica (1.7.7): si disegna subito, senza
+          // azioni né spunte — «Invio…» finché il server conferma.
+          if (m.optimistic) {
+            return `<div class="chat-bubble mine optimistic"><p>${escapeHtml(m.text || '')}</p><div class="chat-meta"><span>${escapeHtml(messageDayTimeLabel(m.createdAt))}</span><span class="chat-sending">Invio…</span></div></div>`;
+          }
           const msgReactions = summarizeMessageReactions(chatReactions, m.id, me.id);
           const mineMsg = String(m.senderId) === String(me.id);
           // Riga sotto OGNI messaggio (1.7.1, punti 9 e 16):
@@ -34506,13 +35111,58 @@ async function renderConversationThread(root, me) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const input = form.querySelector('[name="text"]');
-    const result = await chatService.sendMessage(conv.id, me, input.value);
-    if (!result.ok) {
-      showChatError(result.errors.join(' '));
+    const text = input.value;
+    if (!String(text || '').trim()) {
+      // Testo vuoto: decide il servizio, come prima (errore nel
+      // modulo, nessuna bolla ottimistica).
+      const empty = await chatService.sendMessage(conv.id, me, text);
+      if (!empty.ok) showChatError(empty.errors.join(' '));
       return;
     }
+    // INVIO OTTIMISTICO (1.7.7): la bolla compare subito con
+    // «Invio…»; il campo si svuota e il filo si ridisegna senza
+    // aspettare il server. Alla conferma la bolla in attesa si
+    // ritira e il ridisegno mostra il messaggio vero; se l'invio
+    // fallisce, la bolla si ritira, il testo torna nel campo e
+    // l'errore si legge nel modulo — mai un invio muto.
+    showChatError('');
+    optimisticChatSeq += 1;
+    const pending = {
+      id: `pending-${Date.now()}-${optimisticChatSeq}`,
+      conversationId: conv.id,
+      senderId: me.id,
+      senderName: me.name || '',
+      text: String(text).trim(),
+      createdAt: new Date().toISOString(),
+      readBy: [me.id],
+      playedBy: [],
+      optimistic: true
+    };
+    const queue = optimisticChatMessages.get(conv.id) || [];
+    queue.push(pending);
+    optimisticChatMessages.set(conv.id, queue);
     input.value = '';
     renderConversationThread(root, me);
+    const result = await chatService.sendMessage(conv.id, me, text).catch(() => ({ ok: false, errors: ['Invio non riuscito: controlla la connessione e riprova.'] }));
+    const remaining = (optimisticChatMessages.get(conv.id) || []).filter(item => item.id !== pending.id);
+    if (remaining.length) optimisticChatMessages.set(conv.id, remaining);
+    else optimisticChatMessages.delete(conv.id);
+    if (!result.ok) {
+      // Fallimento: prima si ridisegna (la bolla in attesa
+      // sparisce), POI errore e testo si rimostrano sugli
+      // elementi nuovi — scriverli prima li cancellerebbe.
+      if (messagesUi.openId === conv.id && root.isConnected) await renderConversationThread(root, me);
+      const currentInput = root.querySelector('#chat-form [name="text"]');
+      if (currentInput && !currentInput.value) currentInput.value = text;
+      const currentError = root.querySelector('[data-chat-error]');
+      if (currentError) { currentError.textContent = result.errors.join(' '); currentError.hidden = false; }
+      return;
+    }
+    // Conferma arrivata: se il filo è ancora aperto su questa
+    // conversazione, un ridisegno mostra il messaggio vero al
+    // posto della bolla in attesa (l'ascolto in tempo reale lo
+    // farebbe comunque al giro successivo).
+    if (messagesUi.openId === conv.id && root.isConnected) renderConversationThread(root, me);
   });
   const scroller = root.querySelector('[data-chat-messages]');
   if (scroller) scroller.scrollTop = scroller.scrollHeight;
@@ -34878,14 +35528,76 @@ function openCallScreen(call, role) {
   const stageEl = screen?.querySelector('.call-stage');
   const localEl = $('#call-local');
   if (stageEl) stageEl.classList.remove('call-swapped');
+  // A ogni chiamata nuova il riquadro proprio torna nell'angolo
+  // (1.7.7): la posizione trascinata vale per questa chiamata.
+  if (localEl) { localEl.style.left = ''; localEl.style.top = ''; localEl.style.right = ''; localEl.style.bottom = ''; }
   if (localEl && stageEl && !localEl.dataset.swapWired) {
     localEl.dataset.swapWired = '1';
-    localEl.title = 'Tocca per ingrandire il tuo video';
+    localEl.title = 'Tocca per ingrandire il tuo video, trascina per spostarlo';
     localEl.addEventListener('click', () => {
+      // Un trascinamento appena finito NON è un tocco: lo
+      // scambio non deve scattare (1.7.7).
+      if (localEl.dataset.dragged === '1') { delete localEl.dataset.dragged; return; }
       const grid = $('#call-grid');
       if (grid && !grid.hidden) return; // gruppo: vale la griglia
       stageEl.classList.toggle('call-swapped');
+      // Tornando piccoli si riparte dall'angolo, non da una
+      // posizione trascinata a tutto schermo.
+      localEl.style.left = ''; localEl.style.top = ''; localEl.style.right = ''; localEl.style.bottom = '';
     });
+    // Trascinamento del riquadro PROPRIO (1.7.7 — posizione
+    // finale di Ivan: il video GRANDE dell'altra persona resta
+    // FERMO, il riquadro piccolo con la propria immagine si
+    // sposta col dito dove si vuole). Soglia di 8px: sotto è un
+    // tocco (vale lo scambio qui sopra), sopra è trascinamento.
+    // La posizione resta SEMPRE dentro il palco
+    // (clampDragPosition). A palco scambiato il riquadro piccolo
+    // mostra l'ALTRA persona: non si trascina.
+    let dragState = null;
+    localEl.addEventListener('pointerdown', event => {
+      if (stageEl.classList.contains('call-swapped')) return;
+      const stageRect = stageEl.getBoundingClientRect();
+      const rect = localEl.getBoundingClientRect();
+      dragState = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        offsetX: event.clientX - rect.left,
+        offsetY: event.clientY - rect.top,
+        stageRect,
+        width: rect.width,
+        height: rect.height,
+        moved: false
+      };
+      try { localEl.setPointerCapture(event.pointerId); } catch { /* cattura non disponibile: il movimento si segue lo stesso finché resta sul riquadro */ }
+    });
+    localEl.addEventListener('pointermove', event => {
+      if (!dragState || event.pointerId !== dragState.pointerId) return;
+      const dx = event.clientX - dragState.startX;
+      const dy = event.clientY - dragState.startY;
+      if (!dragState.moved && Math.hypot(dx, dy) < 8) return;
+      dragState.moved = true;
+      const pos = clampDragPosition({
+        x: event.clientX - dragState.stageRect.left - dragState.offsetX,
+        y: event.clientY - dragState.stageRect.top - dragState.offsetY,
+        stageWidth: dragState.stageRect.width,
+        stageHeight: dragState.stageRect.height,
+        width: dragState.width,
+        height: dragState.height,
+        margin: 8
+      });
+      localEl.style.left = `${pos.x}px`;
+      localEl.style.top = `${pos.y}px`;
+      localEl.style.right = 'auto';
+      localEl.style.bottom = 'auto';
+    });
+    const endDrag = event => {
+      if (!dragState || event.pointerId !== dragState.pointerId) return;
+      if (dragState.moved) localEl.dataset.dragged = '1';
+      dragState = null;
+    };
+    localEl.addEventListener('pointerup', endDrag);
+    localEl.addEventListener('pointercancel', endDrag);
   }
   callChrome.start();
   // Barra solo simboli (1.7.1, punto 7): icone senza scritte,
@@ -38691,6 +39403,41 @@ try {
   }
 } catch (error) { reportBootError('tema', error); }
 $('#topbar-notifications')?.addEventListener('click', () => navigateTo({ view: 'notifiche', catalogMode, modal: null }));
+// Messaggi dalla barra alta (1.7.7): la voce è uscita dalla
+// barra bassa (sei posti larghi, bozza approvata) e vive qui,
+// col contatore dei non letti (#messages-badge, lo stesso id
+// che updateMessagesBadge aggiorna).
+$('#topbar-messages')?.addEventListener('click', () => navigateTo({ view: 'messages', catalogMode, modal: null }));
+// Schede della schermata Video (1.7.7): «Dirette» e «Video per
+// te» sono pulsanti veri — il tocco cambia scheda e ridisegna.
+document.querySelectorAll('[data-video-tab]').forEach(btn => btn.addEventListener('click', () => {
+  if (videoFeedTab === btn.dataset.videoTab) return;
+  videoFeedTab = btn.dataset.videoTab;
+  renderVideoFeed();
+}));
+// «Modifica con CapCut» (1.7.7, approvata da Ivan): apre l'app
+// CapCut sul telefono con il suo schema (capcut://). Se dopo
+// ~1,6 secondi la pagina è ancora visibile in primo piano,
+// CapCut non si è aperto: quasi certamente non è installato —
+// l'avviso lo dice chiaro e porta alla pagina dello store.
+// Se invece l'app si è aperta, la pagina va in secondo piano
+// (visibilitychange) e nessun avviso compare.
+$('#capcut-btn')?.addEventListener('click', () => {
+  const note = document.querySelector('[data-capcut-note]');
+  if (note) { note.hidden = true; note.textContent = ''; }
+  let opened = false;
+  const onVisibility = () => { if (document.hidden) opened = true; };
+  document.addEventListener('visibilitychange', onVisibility);
+  try { window.location.href = 'capcut://'; } catch { /* schema non gestito: decide il controllo sotto */ }
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', onVisibility);
+    if (opened || document.hidden) return;
+    if (note) {
+      note.innerHTML = 'CapCut non si è aperto: forse non è installato su questo telefono. Puoi scaricarlo gratis qui: <a href="https://play.google.com/store/apps/details?id=com.lemon.lvoverseas" target="_blank" rel="noopener">CapCut su Google Play</a>. Dopo aver modificato il video lì, torna qui e caricalo con «Video dal telefono».';
+      note.hidden = false;
+    }
+  }, 1600);
+});
 // «Nuovo messaggio» nella testata Messaggi (bozza approvata,
 // 1.5.1): porta a Esplora → Persone, dove si sceglie la persona
 // e si tocca «Scrivi» per aprire la conversazione.
@@ -38717,6 +39464,33 @@ $('#esplora-search')?.addEventListener('input', event => {
   else if (esploraTab === 'mappa') renderEsploraMappa().catch(() => {});
 });
 
+// Pre-compilazione del modulo Momento (semplificazione 1.7.9):
+// nome, mestiere, Paese e città arrivano dal profilo/account.
+// Mestiere e Paese sono due dei campi obbligatori della
+// pubblicazione (validateMoment) e riscriverli a ogni post era
+// il passaggio più lungo: ora chi pubblica scrive solo titolo e
+// racconto e sceglie il media. Si riempiono SOLO i campi vuoti:
+// ciò che la persona ha già scritto non si tocca mai.
+function prefillMomentForm() {
+  const form = $('#moment-form');
+  if (!form) return;
+  const user = accountService.currentUser();
+  const setIfEmpty = (name, value) => {
+    const el = form.elements[name];
+    if (el && value && !String(el.value || '').trim()) el.value = value;
+    return el;
+  };
+  setIfEmpty('name', user?.name || state.profile?.name || '');
+  const occupation = user?.occupation || state.profile?.occupation || '';
+  const occSelect = setIfEmpty('occupation', occupation);
+  // Il mestiere del profilo può non stare nell'elenco a
+  // tendina: in quel caso va nel campo libero «Altro mestiere»,
+  // che alla pubblicazione vale come mestiere (ha la precedenza).
+  if (occSelect && occupation && !occSelect.value) setIfEmpty('otherOccupation', occupation);
+  setIfEmpty('country', user?.country || state.profile?.country || '');
+  setIfEmpty('city', user?.city || state.profile?.city || '');
+}
+
 // Foglio Crea: ogni voce chiude il foglio e apre la funzione vera.
 $('#create-sheet-close')?.addEventListener('click', closeCreateSheet);
 $('#create-sheet-wrap')?.addEventListener('click', event => { if (event.target === event.currentTarget) closeCreateSheet(); });
@@ -38727,21 +39501,24 @@ document.querySelectorAll('[data-create-go]').forEach(btn => btn.addEventListene
   if (target === 'ai') { openAiPanel(); return; }
   if (target === 'sos') { openNovitaFeature('sos'); return; }
   navigateTo({ view: 'create', catalogMode, modal: null });
+  prefillMomentForm();
   const form = target === 'story' ? $('#story-form') : $('#moment-form');
   if (form) setTimeout(() => form.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
 }));
 
-// Scorciatoie del Menù «Tutte le funzioni».
+// Scorciatoie del Menù «Tutte le funzioni» (1.7.9: restano
+// solo le piastrelle che aprono cose che vivono nel Menù o
+// dietro di lui — Giochi e sfide, Video AI, Calendario, Crediti
+// musicali. Le piastrelle-rimbalzo Gruppi/Shop/Ordini/
+// Impostazioni sono state tolte: Gruppi sta in Esplora sulla
+// barra bassa e Shop, ordini e impostazioni stanno già nella
+// pagina Profilo da cui il Menù si apre).
 document.querySelectorAll('[data-menu-go]').forEach(btn => btn.addEventListener('click', () => {
   const target = btn.dataset.menuGo;
   if (target === 'games') { openNovitaFeature('sfida-nazioni'); return; }
-  if (target === 'gruppi') { navigateTo({ view: 'esplora', catalogMode, esploraTab: 'gruppi', modal: null }); return; }
   if (target === 'ai') { openAiPanel(); return; }
   if (target === 'crediti') { renderMusicCredits(); navigateTo({ view: 'crediti', catalogMode, modal: null }); return; }
   if (target === 'calendario') { navigateTo({ view: 'calendario', catalogMode, modal: null }); return; }
-  navigateTo({ view: 'profile', catalogMode, modal: null });
-  const anchor = target === 'shop' ? $('#shop-card') : target === 'orders' ? $('#orders-root') : $('#account-card');
-  if (anchor) setTimeout(() => anchor.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
 }));
 
 // Foto profilo (1.5.1): al tocco l'avatar APRE la foto a
@@ -38771,7 +39548,13 @@ $('#profile-menu-btn')?.addEventListener('click', () => navigateTo({ view: 'novi
 $('#profile-cv-btn')?.addEventListener('click', () => openNovitaFeature('cv'));
 $('#profile-coins-row')?.addEventListener('click', () => $('#profile-gifts-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 $('#profile-gifts-row')?.addEventListener('click', () => $('#profile-gifts-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-$('#profile-muro-row')?.addEventListener('click', () => showView('novita'));
+// Riga Shop (1.7.9): un tocco e sei alla sezione Shop del
+// Profilo, senza scorrere tutta la pagina.
+$('#profile-shop-row')?.addEventListener('click', () => $('#shop-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+// Riga «Muro degli Anni» (1.7.9): prima chiamava una funzione
+// mai esistita — il tocco non faceva nulla. Ora apre il
+// pannello vero della funzione nel Menù.
+$('#profile-muro-row')?.addEventListener('click', () => openNovitaFeature('muro-anni'));
 $('#profile-edit-btn')?.addEventListener('click', () => $('#account-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 $('#back-button').addEventListener('click', () => { goBackInternal(); });
 $('#report-cancel').addEventListener('click', () => { goBackInternal(); });
@@ -39617,6 +40400,28 @@ $('#story-file').addEventListener('change', event => {
 $('#story-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
+  // Guardia anti-doppio-tocco (1.7.7 — prova reale 1.7.6: UNA
+  // storia pubblicata diventava DUE storie, entrambe vuote).
+  // Il modulo delle dirette ha la stessa guardia dalla 1.7.0
+  // per lo stesso sintomo; qui mancava: un secondo tocco su
+  // «Pubblica storia» mentre creazione e caricamento erano in
+  // corso (lenti) creava un secondo documento storia. Ora il
+  // secondo invio viene ignorato e il pulsante resta spento
+  // finché la pubblicazione non è finita, in un senso o
+  // nell'altro.
+  if (form.dataset.busy === '1') return;
+  form.dataset.busy = '1';
+  const submitBtn = form.querySelector('button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    await publishStoryFromForm(form);
+  } finally {
+    delete form.dataset.busy;
+    if (submitBtn) submitBtn.disabled = false;
+  }
+});
+
+async function publishStoryFromForm(form) {
   const errorEl = $('#story-error');
   const showError = text => { if (errorEl) errorEl.textContent = text; };
   showError('');
@@ -39687,6 +40492,19 @@ $('#story-form').addEventListener('submit', async event => {
       if (storyUploaded && storyUploaded.ok === false) uploadError = (storyUploaded.errors || []).join(' ') || 'caricamento non riuscito';
     } catch (error) { uploadError = techErrorCode(error); }
   }
+  // NIENTE STORIE VUOTE (1.7.7): se il file (o la GIF) non si è
+  // agganciato, il documento appena creato si CANCELLA e la
+  // pubblicazione si dichiara fallita nel modulo. Prima la
+  // storia restava pubblicata senza foto né video («storia
+  // pubblicata, ma il file non è salito»): per chi la apriva
+  // era una storia vuota, indistinguibile da un guasto. Ora:
+  // o la storia è completa, o non esiste — si riprova da capo.
+  if (uploadError) {
+    noteWriteOutcome('Caricamento file storia', false, uploadError);
+    try { await storyService.removeStory(storyId); } catch { /* il documento resta: la diagnostica ha già registrato il fallimento */ }
+    showError(`Storia NON pubblicata: il file non è salito online (${uploadError}). La storia vuota è stata cancellata: controlla la connessione e riprova a pubblicarla.`);
+    return;
+  }
   // RILETTURA di verifica (1.4.9): «Storia pubblicata» si dice
   // SOLO se il documento appena creato si rilegge dall'archivio
   // condiviso. Se la rilettura fallisce, l'avviso resta nel
@@ -39698,8 +40516,7 @@ $('#story-form').addEventListener('submit', async event => {
     showError('Storia NON confermata: il documento non si rilegge dall’archivio condiviso, quindi non risulta pubblicata. Controlla la connessione e riprova a pubblicarla.');
     return;
   }
-  if (uploadError) noteWriteOutcome('Caricamento file storia', false, uploadError);
-  else noteWriteOutcome('Pubblicazione storia', true);
+  noteWriteOutcome('Pubblicazione storia', true);
   selectedStoryFile = null; selectedStoryDuration = null;
   storyGifPicked = null;
   const storyGifNote = document.querySelector('[data-story-gif-note]');
@@ -39709,10 +40526,8 @@ $('#story-form').addEventListener('submit', async event => {
   $('#story-preview-img').hidden = true; $('#story-preview-video').hidden = true;
   renderAll();
   navigateTo({ view: 'feed', catalogMode, modal: null });
-  toast(uploadError
-    ? `Storia pubblicata, ma il file non è salito online (${uploadError}): gli altri vedranno la storia senza foto/video finché non la ripubblichi.`
-    : 'Storia pubblicata: sparirà tra 24 ore.');
-});
+  toast('Storia pubblicata: sparirà tra 24 ore.');
+}
 
 $('#ui-lang-select')?.addEventListener('change', event => {
   uiLang = event.currentTarget.value;
@@ -39731,7 +40546,30 @@ try {
   renderAll();
   applyNavigationEntry(currentNavigationEntry());
 } catch (error) { reportBootError('schermata iniziale', error); }
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+if ('serviceWorker' in navigator && globalThis.Capacitor) {
+  // APP ANDROID (1.7.8, punto 2 — prova reale 1.7.7): dentro il
+  // pacchetto il service worker NON si registra più, e quelli
+  // lasciati dalle versioni precedenti vengono DISISCRITTI con
+  // tutte le loro cache. I file dell'app stanno già nel
+  // pacchetto installato: il worker non aggiunge niente, e le
+  // sue cache hanno continuato a servire il codice VECCHIO
+  // dopo gli aggiornamenti 1.7.5–1.7.7 (schermate vecchie, GIF
+  // a strisce, pulsante CapCut invisibile pur essendo nel
+  // codice, barra diversa dalla bozza approvata). Senza
+  // worker, a ogni avvio gira ESATTAMENTE il codice del
+  // pacchetto installato e l'aggiornamento arriva da solo,
+  // senza svuotare cache a mano. Sul WEB il worker resta
+  // (ramo sotto), con cache v44 e indirizzi dei file marchiati
+  // con la versione (?v=44).
+  navigator.serviceWorker.getRegistrations?.()
+    .then(regs => Promise.all(regs.map(reg => reg.unregister().catch(() => {}))))
+    .catch(() => {});
+  if (window.caches?.keys) {
+    caches.keys()
+      .then(keys => Promise.all(keys.map(name => caches.delete(name).catch(() => {}))))
+      .catch(() => {});
+  }
+} else if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   // Aggiornamenti dell'app: senza controlli attivi, una pagina già
   // aperta (o un telefono che riapre l'app dalla stessa scheda)
   // restava sulla versione vecchia a tempo indeterminato — Ivan il
@@ -39760,17 +40598,19 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       if (document.visibilityState === 'visible') checkUpdate();
     });
   }).catch(() => {});
-  // Ritorno in primo piano (1.7.5): su iPhone i timer si
-  // fermano a scheda nascosta e i messaggi accumulati si
-  // vedevano solo alla riapertura o al giro successivo. Al
-  // ritorno si fa SUBITO un giro di controllo del filo aperto
-  // (l'ascolto in tempo reale, dove attivo, li ha già portati).
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && typeof messagesUi.refreshNow === 'function') {
-      messagesUi.refreshNow().catch(() => {});
-    }
-  });
 }
+// Ritorno in primo piano (1.7.5): su iPhone i timer si fermano
+// a scheda nascosta e i messaggi accumulati si vedevano solo
+// alla riapertura o al giro successivo. Al ritorno si fa SUBITO
+// un giro di controllo del filo aperto (l'ascolto in tempo
+// reale, dove attivo, li ha già portati). Dalla 1.7.8 questo
+// controllo sta FUORI dal ramo service worker: vale anche
+// dentro l'app Android, dove il worker non si registra più.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && typeof messagesUi.refreshNow === 'function') {
+    messagesUi.refreshNow().catch(() => {});
+  }
+});
 // Esito del collegamento Spotify (1.7.5): il server, dopo il
 // login ufficiale, rimanda all'app con «?spotify=linked» o
 // «?spotify=error» nell'indirizzo — e fino alla 1.7.4 l'app
@@ -39799,5 +40639,631 @@ try {
 // (resta vuoto e nascosto se l'avvio è andato liscio).
 bootWindowOpen = false;
 renderBootDiagnostics();
+
+;
+// Mani Libere — cuore logico (release «Mani Libere», voluta da
+// Ivan il 2027-01-02): riconoscitore dei gesti e dei comandi
+// vocali che comandano il rullo Video senza toccare lo schermo.
+// Questo file è LOGICA PURA: niente DOM, niente fotocamera,
+// niente rete. Riceve campioni già pronti (punti della mano da
+// 21 posizioni, punti del viso da 468 posizioni, testi dalla
+// voce) e risponde con un comando o con null. Per questo i test
+// in test/mani-libere.test.js lo provano con sequenze finte,
+// senza telefono e senza fotocamera vera.
+// I comandi possibili sono quattro, gli stessi per gesti e
+// voce: 'next' (video dopo), 'prev' (video prima),
+// 'toggle-play' (pausa o riprendi), 'like' (mi piace).
+// Le soglie sono deliberate: un gesto deve essere netto e
+// voluto, i movimenti normali di chi guarda il telefono non
+// devono far partire niente.
+
+const ML_DEFAULTS = {
+  // Scorrimento della mano (su = video dopo, giù = video prima):
+  // almeno il 22% dell'altezza del quadro entro 450 ms, con
+  // spostamento laterale contenuto (il gesto deve essere
+  // soprattutto verticale), e pausa di 900 ms dopo un gesto
+  // riuscito prima di accettarne un altro.
+  swipeMinDistance: 0.22,
+  swipeMaxDurationMs: 450,
+  swipeMaxHorizontalRatio: 0.6,
+  swipeCooldownMs: 900,
+  // Palmo aperto: tenuto fermo (spostamento sotto il 3,5% del
+  // quadro) per almeno 900 ms fa partire pausa/riprendi una
+  // sola volta; per ripeterlo la mano deve chiudersi o sparire
+  // per almeno 200 ms.
+  palmHoldMs: 900,
+  palmStillDistance: 0.035,
+  palmReleaseMs: 200,
+  // Battito di ciglia: rapporto di apertura dell'occhio (EAR)
+  // sotto 0,21 = occhio chiuso. Un battito valido dura da 60 a
+  // 450 ms; due battiti con il secondo che finisce entro
+  // 850 ms dalla fine del primo valgono un «mi piace», con
+  // pausa di 1200 ms prima del prossimo.
+  blinkEarThreshold: 0.21,
+  blinkMinMs: 60,
+  blinkMaxMs: 450,
+  doubleBlinkWindowMs: 850,
+  likeCooldownMs: 1200
+};
+
+// Indici degli occhi nei 468 punti del viso MediaPipe: per
+// ciascun occhio [angolo esterno, palpebra alta 1, palpebra
+// alta 2, angolo interno, palpebra bassa 1, palpebra bassa 2].
+const ML_LEFT_EYE = [33, 160, 158, 133, 153, 144];
+const ML_RIGHT_EYE = [362, 385, 387, 263, 373, 380];
+
+function mlDist2d(a, b) {
+  if (!a || !b) return 0;
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function mlEarForEye(landmarks, idx) {
+  const p1 = landmarks[idx[0]];
+  const p2 = landmarks[idx[1]];
+  const p3 = landmarks[idx[2]];
+  const p4 = landmarks[idx[3]];
+  const p5 = landmarks[idx[4]];
+  const p6 = landmarks[idx[5]];
+  const width = mlDist2d(p1, p4);
+  if (!width) return 1;
+  return (mlDist2d(p2, p6) + mlDist2d(p3, p5)) / (2 * width);
+}
+
+// Apertura media dei due occhi: circa 0,28-0,32 a occhi
+// aperti, circa 0,10-0,15 a occhi chiusi.
+function maniLibereEyeAspectRatio(landmarks) {
+  if (!landmarks || landmarks.length < 468) return 1;
+  return (mlEarForEye(landmarks, ML_LEFT_EYE) + mlEarForEye(landmarks, ML_RIGHT_EYE)) / 2;
+}
+
+// Palmo aperto: le quattro dita (indice, medio, anulare,
+// mignolo) sono distese quando la punta è più lontana dal
+// polso della nocca intermedia, con un margine del 15%.
+function mlIsOpenPalm(landmarks) {
+  const wrist = landmarks[0];
+  const fingers = [[8, 6], [12, 10], [16, 14], [20, 18]];
+  let extended = 0;
+  for (const [tip, pip] of fingers) {
+    if (mlDist2d(landmarks[tip], wrist) > mlDist2d(landmarks[pip], wrist) * 1.15) extended += 1;
+  }
+  return extended >= 4;
+}
+
+class ManiLibereClassifier {
+  constructor(options = {}) {
+    this.cfg = { ...ML_DEFAULTS, ...options };
+    this.reset();
+  }
+
+  reset() {
+    this.trail = [];
+    this.lastSwipeAt = -Infinity;
+    this.palmSince = null;
+    this.palmAnchor = null;
+    this.palmLatched = false;
+    this.palmAbsentSince = null;
+    this.eyesClosed = false;
+    this.closeStartedAt = null;
+    this.lastBlinkAt = null;
+    this.lastLikeAt = -Infinity;
+  }
+
+  mlNotePalmAbsent(now) {
+    this.palmSince = null;
+    this.palmAnchor = null;
+    if (!this.palmLatched) return;
+    if (this.palmAbsentSince === null) { this.palmAbsentSince = now; return; }
+    if (now - this.palmAbsentSince >= this.cfg.palmReleaseMs) {
+      this.palmLatched = false;
+      this.palmAbsentSince = null;
+    }
+  }
+
+  mlUpdatePalm(landmarks, now) {
+    if (!mlIsOpenPalm(landmarks)) { this.mlNotePalmAbsent(now); return null; }
+    this.palmAbsentSince = null;
+    if (this.palmLatched) return null;
+    const wrist = landmarks[0];
+    if (this.palmSince === null || !this.palmAnchor) {
+      this.palmSince = now;
+      this.palmAnchor = { x: wrist.x, y: wrist.y };
+      return null;
+    }
+    const moved = mlDist2d(wrist, this.palmAnchor);
+    if (moved > this.cfg.palmStillDistance) {
+      this.palmSince = now;
+      this.palmAnchor = { x: wrist.x, y: wrist.y };
+      return null;
+    }
+    if (now - this.palmSince >= this.cfg.palmHoldMs) {
+      this.palmLatched = true;
+      this.palmSince = null;
+      this.palmAnchor = null;
+      return 'toggle-play';
+    }
+    return null;
+  }
+
+  // Campione della mano: 21 punti {x, y} o null se la mano
+  // non si vede. Ritorna un comando o null.
+  pushHand(landmarks, now) {
+    if (!landmarks || landmarks.length < 21) {
+      this.trail = [];
+      this.mlNotePalmAbsent(now);
+      return null;
+    }
+    const palmCommand = this.mlUpdatePalm(landmarks, now);
+    if (palmCommand) return palmCommand;
+    const wrist = landmarks[0];
+    this.trail.push({ x: wrist.x, y: wrist.y, t: now });
+    while (this.trail.length && now - this.trail[0].t > this.cfg.swipeMaxDurationMs) this.trail.shift();
+    if (now - this.lastSwipeAt < this.cfg.swipeCooldownMs) return null;
+    if (this.trail.length >= 3) {
+      const first = this.trail[0];
+      const dy = wrist.y - first.y;
+      const dx = wrist.x - first.x;
+      if (Math.abs(dy) >= this.cfg.swipeMinDistance
+        && Math.abs(dx) <= Math.abs(dy) * this.cfg.swipeMaxHorizontalRatio) {
+        this.lastSwipeAt = now;
+        this.trail = [];
+        return dy < 0 ? 'next' : 'prev';
+      }
+    }
+    return null;
+  }
+
+  // Campione del viso: 468 punti {x, y} o null se il viso non
+  // si vede. Ritorna 'like' a un doppio battito di ciglia
+  // valido, altrimenti null.
+  pushFace(landmarks, now) {
+    if (!landmarks || landmarks.length < 468) {
+      this.eyesClosed = false;
+      this.closeStartedAt = null;
+      return null;
+    }
+    const ear = maniLibereEyeAspectRatio(landmarks);
+    const closed = ear < this.cfg.blinkEarThreshold;
+    if (closed && !this.eyesClosed) {
+      this.eyesClosed = true;
+      this.closeStartedAt = now;
+      return null;
+    }
+    if (!closed && this.eyesClosed) {
+      this.eyesClosed = false;
+      const duration = now - (this.closeStartedAt ?? now);
+      this.closeStartedAt = null;
+      if (duration < this.cfg.blinkMinMs || duration > this.cfg.blinkMaxMs) {
+        this.lastBlinkAt = null;
+        return null;
+      }
+      if (this.lastBlinkAt !== null
+        && now - this.lastBlinkAt <= this.cfg.doubleBlinkWindowMs
+        && now - this.lastLikeAt >= this.cfg.likeCooldownMs) {
+        this.lastBlinkAt = null;
+        this.lastLikeAt = now;
+        return 'like';
+      }
+      this.lastBlinkAt = now;
+      return null;
+    }
+    return null;
+  }
+}
+
+// --- Comandi vocali ------------------------------------------------
+// Vocabolario fisso e piccolo, in italiano, voluto da Ivan:
+// «dopo» o «vai su» = video dopo; «prima» o «vai giù» = video
+// prima; «pausa» o «stop» = pausa/riprendi; «mi piace» =
+// mi piace. Il confronto è sull'intera frase detta, dopo la
+// pulizia: una frase lunga o diversa non fa partire niente,
+// così l'audio dei video e le voci in giro non possono dare
+// comandi per sbaglio. Sotto la soglia di sicurezza del
+// riconoscimento (quando il sistema la fornisce) il testo
+// viene scartato.
+
+const MANI_LIBERE_VOICE_MIN_CONFIDENCE = 0.5;
+
+const ML_VOICE_COMMANDS = new Map([
+  ['dopo', 'next'],
+  ['vai su', 'next'],
+  ['prima', 'prev'],
+  ['vai giu', 'prev'],
+  ['pausa', 'toggle-play'],
+  ['stop', 'toggle-play'],
+  ['mi piace', 'like']
+]);
+
+// Pulizia del testo riconosciuto: minuscole, accenti tolti
+// («giù» e «giu» valgono uguale), punteggiatura via, spazi
+// singoli.
+function maniLibereNormalizeTranscript(text) {
+  if (typeof text !== 'string') return '';
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchManiLibereVoiceCommand(transcript, confidence) {
+  if (typeof confidence === 'number' && confidence > 0 && confidence < MANI_LIBERE_VOICE_MIN_CONFIDENCE) return null;
+  const clean = maniLibereNormalizeTranscript(transcript);
+  if (!clean) return null;
+  if (clean.split(' ').length > 3) return null;
+  return ML_VOICE_COMMANDS.get(clean) ?? null;
+}
+
+;
+// Mani Libere — parte che gira nel telefono (release «Mani
+// Libere», voluta da Ivan il 2027-01-02). La logica dei gesti
+// e della voce sta in mani-libere-core.js (logica pura, provata
+// dai test); qui c'è solo il collegamento con la pagina: il
+// pulsante nel flusso Video, la fotocamera frontale, le
+// librerie MediaPipe caricate dai file locali in
+// vendor/mediapipe (mani e viso riconosciuti SUL TELEFONO:
+// nessun fotogramma lascia il telefono, nessun server vede le
+// immagini), la voce con il riconoscimento del sistema quando
+// il telefono lo offre, e i quattro comandi girati al rullo
+// con le stesse azioni dei tocchi (scorrimento alla slide
+// vicina, pausa/riprendi sul video della slide, clic sul
+// pulsante «mi piace» della slide).
+// La modalità è spenta all'avvio: si accende solo col
+// pulsante, mostra subito la legenda dei gesti, tiene un
+// riquadro di anteprima ben visibile mentre la fotocamera è
+// accesa e si spegne da sola quando si esce dai Video.
+
+const ML_HANDS_BASE = 'vendor/mediapipe/hands/';
+const ML_FACE_BASE = 'vendor/mediapipe/face_mesh/';
+const ML_FRAME_MS = 110;
+const ML_DISPATCH_COOLDOWN_MS = 700;
+
+const mlClassifier = new ManiLibereClassifier();
+const mlState = { on: false, starting: false, ready: false };
+let mlHands = null;
+let mlFace = null;
+let mlStream = null;
+let mlVideoEl = null;
+let mlLoopTimer = null;
+let mlBusy = false;
+let mlLastDispatchAt = 0;
+let mlFlashTimer = null;
+let mlLegendTimer = null;
+let mlVoiceRec = null;
+let mlVoiceTimer = null;
+let mlVoiceState = 'off';
+
+function mlEl(id) {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return null;
+  return document.getElementById(id);
+}
+
+function mlToast(message) {
+  if (typeof toast === 'function') { toast(message); return; }
+  mlFlash(message, 2600);
+}
+
+function mlFlash(text, ms = 900) {
+  const flash = mlEl('ml-flash');
+  if (!flash) return;
+  flash.textContent = text;
+  flash.classList.add('show');
+  if (mlFlashTimer) clearTimeout(mlFlashTimer);
+  mlFlashTimer = setTimeout(() => flash.classList.remove('show'), ms);
+}
+
+// --- Comandi sul rullo ---------------------------------------------
+function mlCurrentSlide(feed) {
+  const slides = [...feed.querySelectorAll('.vslide')];
+  if (!slides.length) return { slide: null, index: -1, slides };
+  const feedRect = feed.getBoundingClientRect();
+  let best = null;
+  let bestIndex = -1;
+  let bestOverlap = 0;
+  slides.forEach((slide, i) => {
+    const r = slide.getBoundingClientRect();
+    const overlap = Math.max(0, Math.min(r.bottom, feedRect.bottom) - Math.max(r.top, feedRect.top));
+    if (overlap > bestOverlap) { bestOverlap = overlap; best = slide; bestIndex = i; }
+  });
+  return { slide: best, index: bestIndex, slides };
+}
+
+function mlScrollToSlide(feed, target) {
+  if (!target) return false;
+  const feedRect = feed.getBoundingClientRect();
+  const targetRect = target.getBoundingClientRect();
+  feed.scrollTo({ top: feed.scrollTop + (targetRect.top - feedRect.top), behavior: 'smooth' });
+  return true;
+}
+
+function mlExecute(command) {
+  const feed = mlEl('video-feed');
+  if (!feed) return false;
+  const { slide, index, slides } = mlCurrentSlide(feed);
+  if (!slide) return false;
+  if (command === 'next') return mlScrollToSlide(feed, slides[index + 1]);
+  if (command === 'prev') return mlScrollToSlide(feed, slides[index - 1]);
+  if (command === 'toggle-play') {
+    const video = slide.querySelector('video');
+    if (!video) return false;
+    if (video.paused) { video.play?.().catch(() => {}); mlFlash('▶️ Riprendi'); }
+    else { video.pause?.(); mlFlash('⏸️ Pausa'); }
+    return true;
+  }
+  if (command === 'like') {
+    const btn = slide.querySelector('[data-react]');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  }
+  return false;
+}
+
+function mlDispatch(command, source) {
+  if (!command || !mlState.on) return;
+  const now = performance.now();
+  if (now - mlLastDispatchAt < ML_DISPATCH_COOLDOWN_MS) return;
+  const done = mlExecute(command);
+  if (!done) return;
+  mlLastDispatchAt = now;
+  if (command === 'next') mlFlash(source === 'voice' ? '🎙️⬆️ Video dopo' : '⬆️ Video dopo');
+  if (command === 'prev') mlFlash(source === 'voice' ? '🎙️⬇️ Video prima' : '⬇️ Video prima');
+  if (command === 'like') mlFlash(source === 'voice' ? '🎙️❤️ Mi piace' : '❤️ Mi piace');
+}
+
+// --- Librerie MediaPipe (file locali, caricate solo al bisogno) ----
+function mlLoadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error(`Libreria non caricata: ${src}`));
+    document.head.appendChild(script);
+  });
+}
+
+async function mlEnsureSolutions() {
+  if (mlHands && mlFace) return;
+  if (typeof window.Hands !== 'function') await mlLoadScript(`${ML_HANDS_BASE}hands.js`);
+  if (typeof window.FaceMesh !== 'function') await mlLoadScript(`${ML_FACE_BASE}face_mesh.js`);
+  mlHands = new window.Hands({ locateFile: file => `${ML_HANDS_BASE}${file}` });
+  mlHands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+  mlHands.onResults(results => {
+    mlState.ready = true;
+    mlSyncChip();
+    const landmarks = results?.multiHandLandmarks?.[0] || null;
+    mlDispatch(mlClassifier.pushHand(landmarks, performance.now()), 'gesture');
+  });
+  mlFace = new window.FaceMesh({ locateFile: file => `${ML_FACE_BASE}${file}` });
+  mlFace.setOptions({ maxNumFaces: 1, refineLandmarks: false, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+  mlFace.onResults(results => {
+    mlState.ready = true;
+    const landmarks = results?.multiFaceLandmarks?.[0] || null;
+    mlDispatch(mlClassifier.pushFace(landmarks, performance.now()), 'gesture');
+  });
+}
+
+// --- Voce ------------------------------------------------------------
+function mlUpdateVoiceRow() {
+  const row = mlEl('ml-voice-state');
+  if (!row) return;
+  if (mlVoiceState === 'on') row.textContent = '🎙️ Voce attiva: «dopo» · «prima» · «pausa» · «mi piace»';
+  else if (mlVoiceState === 'unavailable') row.textContent = '🎙️ Comandi vocali non disponibili su questo telefono: i gesti funzionano lo stesso.';
+  else row.textContent = '🎙️ Voce: si accende con Mani Libere.';
+}
+
+function mlStartVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { mlVoiceState = 'unavailable'; mlUpdateVoiceRow(); return; }
+  try {
+    const rec = new SR();
+    rec.lang = 'it-IT';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.maxAlternatives = 3;
+    rec.onresult = event => {
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        if (!result || !result.isFinal) continue;
+        for (let j = 0; j < result.length; j += 1) {
+          const alt = result[j];
+          const command = matchManiLibereVoiceCommand(alt.transcript, alt.confidence);
+          if (command) { mlDispatch(command, 'voice'); break; }
+        }
+      }
+    };
+    rec.onerror = event => {
+      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) {
+        mlVoiceState = 'unavailable';
+        if (mlVoiceRec === rec) mlVoiceRec = null;
+        mlUpdateVoiceRow();
+      }
+    };
+    rec.onend = () => {
+      if (mlState.on && mlVoiceRec === rec) {
+        mlVoiceTimer = setTimeout(() => { try { rec.start(); } catch { /* già attivo */ } }, 350);
+      }
+    };
+    mlVoiceRec = rec;
+    mlVoiceState = 'on';
+    rec.start();
+    mlUpdateVoiceRow();
+  } catch {
+    mlVoiceState = 'unavailable';
+    mlUpdateVoiceRow();
+  }
+}
+
+function mlStopVoice() {
+  if (mlVoiceTimer) { clearTimeout(mlVoiceTimer); mlVoiceTimer = null; }
+  if (mlVoiceRec) {
+    const rec = mlVoiceRec;
+    mlVoiceRec = null;
+    rec.onend = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    try { rec.stop(); } catch { /* già fermo */ }
+  }
+  mlVoiceState = 'off';
+  mlUpdateVoiceRow();
+}
+
+// --- Accensione e spegnimento ----------------------------------------
+function mlSyncChip() {
+  const chip = mlEl('ml-chip');
+  const label = mlEl('ml-chip-label');
+  if (chip) chip.hidden = !mlState.on;
+  if (label) label.textContent = mlState.ready ? '🟢 Mani libere attive' : '🟡 Avvio fotocamera…';
+  const toggle = mlEl('ml-toggle');
+  if (toggle) {
+    toggle.classList.toggle('on', mlState.on);
+    toggle.setAttribute('aria-pressed', String(mlState.on));
+  }
+}
+
+function mlShowLegend() {
+  const legend = mlEl('ml-legend');
+  if (!legend) return;
+  legend.hidden = false;
+  if (mlLegendTimer) clearTimeout(mlLegendTimer);
+  mlLegendTimer = setTimeout(() => { legend.hidden = true; }, 12000);
+}
+
+function mlHideLegend() {
+  const legend = mlEl('ml-legend');
+  if (legend) legend.hidden = true;
+  if (mlLegendTimer) { clearTimeout(mlLegendTimer); mlLegendTimer = null; }
+}
+
+async function mlLoopTick() {
+  if (!mlState.on) return;
+  const view = mlEl('view-video');
+  if (!view || !view.classList.contains('active')) { mlStop(); return; }
+  if (mlVideoEl && mlVideoEl.readyState >= 2 && !mlBusy) {
+    mlBusy = true;
+    try { await mlHands?.send({ image: mlVideoEl }); } catch { /* fotogramma saltato */ }
+    try { await mlFace?.send({ image: mlVideoEl }); } catch { /* fotogramma saltato */ }
+    mlBusy = false;
+  }
+  if (mlState.on) mlLoopTimer = setTimeout(mlLoopTick, ML_FRAME_MS);
+}
+
+async function mlStart() {
+  if (mlState.on || mlState.starting) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    mlToast('Mani libere non disponibile su questo telefono.');
+    return;
+  }
+  mlState.starting = true;
+  try {
+    await mlEnsureSolutions();
+    mlStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+    mlVideoEl = mlEl('ml-cam');
+    if (!mlVideoEl) throw new Error('Anteprima Mani Libere mancante');
+    mlVideoEl.srcObject = mlStream;
+    await mlVideoEl.play();
+    mlClassifier.reset();
+    mlState.on = true;
+    mlState.ready = false;
+    mlSyncChip();
+    mlShowLegend();
+    mlStartVoice();
+    mlLoopTick();
+  } catch (err) {
+    mlStop();
+    if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+      mlToast('Fotocamera non autorizzata: Mani Libere resta spento. Puoi autorizzarla dalle impostazioni del telefono.');
+    } else {
+      mlToast('Mani Libere non si è acceso su questo telefono: i gesti restano spenti, il resto funziona come prima.');
+    }
+  } finally {
+    mlState.starting = false;
+  }
+}
+
+function mlStop() {
+  mlState.on = false;
+  mlState.ready = false;
+  if (mlLoopTimer) { clearTimeout(mlLoopTimer); mlLoopTimer = null; }
+  mlStopVoice();
+  mlHideLegend();
+  if (mlStream) {
+    for (const track of mlStream.getTracks()) { try { track.stop(); } catch { /* già fermo */ } }
+    mlStream = null;
+  }
+  if (mlVideoEl) {
+    try { mlVideoEl.pause(); } catch { /* già fermo */ }
+    mlVideoEl.srcObject = null;
+  }
+  mlClassifier.reset();
+  mlSyncChip();
+}
+
+// --- Costruzione dell'interfaccia ------------------------------------
+function mlInit() {
+  const view = mlEl('view-video');
+  const top = view?.querySelector('.video-top');
+  if (!view || !top || mlEl('ml-toggle')) return;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.id = 'ml-toggle';
+  toggle.className = 'ml-toggle';
+  toggle.setAttribute('aria-pressed', 'false');
+  toggle.textContent = '🖐️ Mani libere';
+  toggle.addEventListener('click', () => { if (mlState.on) mlStop(); else mlStart(); });
+  top.appendChild(toggle);
+
+  const ui = document.createElement('div');
+  ui.id = 'ml-ui';
+  ui.innerHTML = `
+    <div id="ml-chip" hidden>
+      <video id="ml-cam" playsinline muted autoplay aria-label="Anteprima della fotocamera per i gesti"></video>
+      <span id="ml-chip-label">🟡 Avvio fotocamera…</span>
+    </div>
+    <div id="ml-flash" role="status" aria-live="polite"></div>
+    <div id="ml-legend" hidden role="dialog" aria-label="Come si comanda senza toccare lo schermo">
+      <button type="button" id="ml-legend-close" aria-label="Chiudi la legenda">✖</button>
+      <h3>🖐️ Mani Libere</h3>
+      <p class="ml-privacy">La fotocamera resta sul telefono: nessun video viene inviato, tutto viene riconosciuto qui.</p>
+      <ul>
+        <li>⬆️ <strong>Mano verso l'alto</strong> — video dopo</li>
+        <li>⬇️ <strong>Mano verso il basso</strong> — video prima</li>
+        <li>✋ <strong>Palmo aperto fermo</strong> (un secondo) — pausa / riprendi</li>
+        <li>😉 <strong>Due battiti di ciglia</strong> — mi piace</li>
+      </ul>
+      <p id="ml-voice-state">🎙️ Voce: si accende con Mani Libere.</p>
+    </div>`;
+  view.appendChild(ui);
+  mlEl('ml-legend-close')?.addEventListener('click', mlHideLegend);
+  mlVideoEl = mlEl('ml-cam');
+
+  // Spegnimento da solo quando si esce dai Video o si
+  // nasconde la pagina: la fotocamera non resta mai accesa
+  // dietro le spalle di chi usa il telefono.
+  if (typeof MutationObserver === 'function') {
+    const observer = new MutationObserver(() => {
+      if (mlState.on && !view.classList.contains('active')) mlStop();
+    });
+    observer.observe(view, { attributes: true, attributeFilter: ['class'] });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && mlState.on) mlStop();
+  });
+}
+
+// Mani Libere è un di più: qualunque intoppo nel suo avvio
+// non deve mai fermare l'app. Per questo l'inizializzazione
+// gira dentro una guardia e usa solo API controllate prima.
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  const mlSafeInit = () => { try { mlInit(); } catch { /* l'app resta com'è */ } };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mlSafeInit);
+  else mlSafeInit();
+}
 
 })();

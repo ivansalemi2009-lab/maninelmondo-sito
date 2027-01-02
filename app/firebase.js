@@ -531,10 +531,20 @@ export function createFirestoreDataStore(db) {
     // ogni scrittura appena il server la conferma. Ritorna la
     // funzione di distacco, o null se l'ambiente non offre
     // l'ascolto (chi chiama ripiega sul giro di controllo).
-    subscribe(collection, onItems, onError) {
+    subscribe(collection, onItems, onError, options = {}) {
       checkCollection(collection);
-      const ref = coll(collection);
+      let ref = coll(collection);
       if (!ref || typeof ref.onSnapshot !== 'function') return null;
+      // Finestra di lettura (1.7.7): il chiamante può chiedere
+      // solo gli ultimi N documenti ordinati per un campo (la
+      // chat lo usa per non scaricare l'intera storia della
+      // conversazione a ogni apertura e a ogni messaggio nuovo).
+      // Senza opzioni il comportamento resta quello storico:
+      // ascolto della collezione intera.
+      const limit = Number(options?.limit) || 0;
+      if (limit > 0 && options?.orderBy && typeof ref.orderBy === 'function') {
+        ref = ref.orderBy(String(options.orderBy), options.direction === 'desc' ? 'desc' : 'asc').limit(limit);
+      }
       try {
         const detach = ref.onSnapshot(
           snap => { try { onItems(snapToItems(snap)); } catch { /* il consumatore non deve rompere l'ascolto */ } },
@@ -848,13 +858,23 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
   async function collectLivesFor(userId) {
     const me = String(userId || '');
     if (typeof store.listWhereEqual === 'function' && typeof store.listWhereArrayContains === 'function') {
-      const groups = await Promise.all([
-        store.listWhereEqual('lives', 'visibility', 'pubblica'),
-        me ? store.listWhereEqual('lives', 'hostId', me) : [],
-        me ? store.listWhereArrayContains('lives', 'invitedIds', me) : [],
-        me ? store.listWhereArrayContains('lives', 'guestIds', me) : []
+      // Rami INDIPENDENTI (1.7.7 — prova reale 1.7.6: Laura, già
+      // aggiornata alla 1.7.6, NON vedeva la diretta pubblica di
+      // Ivan). Con Promise.all bastava che UN ramo venisse negato
+      // dalle regole Firestore pubblicate (o cadesse per rete)
+      // perché l'intera raccolta morisse: listLivesFor lanciava,
+      // le schermate catturavano in silenzio e lo spettatore
+      // vedeva ZERO dirette — anche quelle pubbliche, il cui ramo
+      // da solo sarebbe bastato. Ora ogni ramo si risolve da sé:
+      // un ramo negato degrada (quel tipo di dirette non si
+      // vede), non azzera mai le pubbliche.
+      const settled = await Promise.all([
+        store.listWhereEqual('lives', 'visibility', 'pubblica').catch(() => []),
+        me ? store.listWhereEqual('lives', 'hostId', me).catch(() => []) : [],
+        me ? store.listWhereArrayContains('lives', 'invitedIds', me).catch(() => []) : [],
+        me ? store.listWhereArrayContains('lives', 'guestIds', me).catch(() => []) : []
       ]);
-      return groups.flat();
+      return settled.flat();
     }
     return store.list('lives');
   }
@@ -1040,6 +1060,65 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
         : { ok: true, errors: [], item: updated.item };
     },
 
+    // Visione dello SPETTATORE (1.7.8 — CAUSA VERA del punto 1
+    // della prova reale 1.7.7: «Laura non vede la diretta di
+    // Ivan»). Questo metodo esisteva SOLO nel servizio locale
+    // (src/live.js): nel servizio cloud NON è mai stato scritto.
+    // La schermata Dirette e il rullo Video chiamano
+    // liveService.watchLive(...) — in cloud la chiamata lanciava
+    // «TypeError: watchLive is not a function» DENTRO
+    // renderLiveInner, la guardia di renderLive lo ingoiava e lo
+    // spettatore restava davanti al palco nero, senza video e
+    // senza nemmeno la nota di errore (e tutto il resto della
+    // schermata — giro sociale, regali, reazioni — non veniva
+    // mai collegato). Le dirette si ELENCavano (listLivesFor è
+    // sempre esistito e le regole Firestore pubblicate le
+    // lasciano leggere: verifica sul backend vero il 2027-01-02),
+    // ma GUARDARLE era impossibile. Ora il metodo c'è, specchio
+    // di quello locale: il provider entra nel canale come
+    // pubblico (ruolo audience) e aggancia il video del
+    // conduttore al palco; videoFit «cover» = quadro intero a
+    // tutto schermo (punto 8: prima «contain», quadro piccolo
+    // con la parte nera).
+    async watchLive(liveId, user, joinOptions = {}) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      if (String(live.hostId) === String(user?.id || '')) return { ok: false, errors: ['Sei il conduttore: il tuo video è già sul palco.'] };
+      if (typeof provider.joinAsViewer !== 'function') return { ok: false, errors: ['Il servizio video non supporta la visione delle dirette.'] };
+      const stream = await provider.joinAsViewer(live, { ...joinOptions, uid: user?.id, videoFit: 'cover' });
+      if (stream?.fallback) {
+        return { ok: false, errors: ['Il video della diretta non è partito su questo dispositivo.'], streamFallback: stream.fallback, streamMode: stream.mode || provider.name };
+      }
+      return { ok: true, errors: [], item: live, streamMode: stream?.mode || provider.name, role: 'spettatore' };
+    },
+
+    // Lo spettatore smette di guardare (1.7.8): mancava anche
+    // questo nel cloud — stopLiveWatching nell'app lo chiama a
+    // ogni uscita dalla diretta e la chiamata lanciava, rompendo
+    // il giro di pulizia. Chiude la sessione di visione; la
+    // diretta del conduttore non viene toccata.
+    async stopWatchingLive() {
+      try { await provider.stop(); } catch { /* sessione già chiusa */ }
+      return { ok: true, errors: [] };
+    },
+
+    // Battito del conduttore (1.7.8, punto 1 — rete di
+    // sicurezza): mentre la diretta è in onda, l'app del
+    // conduttore riscrive «updatedAt» sul documento ogni ~2
+    // minuti. Senza, una diretta lunga rischiava di cadere nel
+    // filtro anti-residui (isLiveStale, 6 ore) degli elenchi
+    // spettatore pur essendo viva. Solo il conduttore può
+    // toccare il suo documento: gli altri ricevono un rifiuto
+    // pulito e la schermata lo ignora.
+    async touchLive(liveId, hostId) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può tenere viva la sua diretta.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      return store.update('lives', liveId, { updatedAt: new Date().toISOString() });
+    },
+
     async getLive(liveId) {
       return store.getById('lives', liveId);
     },
@@ -1161,6 +1240,93 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
       return store.update('lives', liveId, { guestInvites: next });
     },
 
+    // Lo SPETTATORE chiede di entrare in diretta (1.7.8):
+    // esisteva solo nel servizio locale; nel cloud mancava e il
+    // pulsante «🙋 Ospite» del rullo lanciava. Specchio della
+    // versione locale (src/live.js): record ospite con stato
+    // «richiesta» sul documento della diretta + notifica al
+    // conduttore. Le regole Firestore pubblicate permettono già
+    // a ogni iscritto di aggiornare i campi ospiti dei lives.
+    async requestLiveGuest(liveId, user) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['Puoi chiedere di entrare solo durante la diretta.'] };
+      const userId = String(user?.id || '');
+      if (!userId) return { ok: false, errors: ['Manca il tuo account per la richiesta.'] };
+      if (userId === String(live.hostId)) return { ok: false, errors: ['Sei il conduttore di questa diretta: sei già in onda.'] };
+      const invites = Array.isArray(live.guestInvites) ? [...live.guestInvites] : [];
+      const existing = invites.find(g => String(g.userId) === userId);
+      if (existing && ['invitato', 'accettato', 'in-onda', 'richiesta'].includes(existing.status)) {
+        return { ok: true, errors: [], item: live, alreadyStatus: existing.status };
+      }
+      const now = new Date().toISOString();
+      const record = { userId, userName: String(user?.name || ''), status: 'richiesta', invitedAt: now, requestedAt: now, respondedAt: null };
+      const next = existing ? invites.map(g => (String(g.userId) === userId ? record : g)) : [...invites, record];
+      const updated = await store.update('lives', liveId, { guestInvites: next, guestIds: [...new Set([...(live.guestIds || []), userId])] });
+      await store.insert('notifications', {
+        userId: live.hostId,
+        type: 'richiesta-ospite-diretta',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: `${record.userName || 'Uno spettatore'} chiede di entrare in diretta con te in «${live.title}»: apri la diretta per accettare o rifiutare.`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: live.hostId,
+            title: 'Mani nel Mondo — richiesta ospite',
+            body: `${record.userName || 'Uno spettatore'} chiede di entrare nella tua diretta «${live.title}».`,
+            data: { type: 'richiesta-ospite-diretta', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
+    // Il conduttore risponde a una RICHIESTA ospite (1.7.8):
+    // anche questo esisteva solo in locale. Accettata → stato
+    // «accettato» (lo spettatore va in onda con joinLiveGuest) e
+    // notifica allo spettatore; rifiutata → stato «rifiutato».
+    async respondLiveGuestRequest(liveId, hostId, userId, accept) {
+      const live = await store.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può rispondere alle richieste.'] };
+      const invite = liveGuestInvite(live, userId);
+      if (!invite) return { ok: false, errors: ['Nessuna richiesta da questo spettatore.'] };
+      if (invite.status !== 'richiesta') return { ok: false, errors: ['Hai già risposto a questa richiesta.'] };
+      const now = new Date().toISOString();
+      const next = (live.guestInvites || []).map(g => String(g.userId) === String(userId)
+        ? { ...g, status: accept ? 'accettato' : 'rifiutato', respondedAt: now }
+        : g);
+      const updated = await store.update('lives', liveId, { guestInvites: next });
+      await store.insert('notifications', {
+        userId: String(userId),
+        type: 'risposta-richiesta-ospite',
+        liveId: live.id,
+        hostId: live.hostId,
+        hostName: live.hostName,
+        text: accept
+          ? `${live.hostName} ha accettato la tua richiesta: apri la diretta «${live.title}» e tocca «Vai in onda come ospite».`
+          : `${live.hostName} non ha accettato la tua richiesta di entrare in diretta in «${live.title}».`,
+        read: false
+      });
+      if (pushSender) {
+        try {
+          await pushSender({
+            userId: String(userId),
+            title: 'Mani nel Mondo — richiesta ospite',
+            body: accept
+              ? `${live.hostName} ha accettato la tua richiesta: puoi entrare in diretta.`
+              : `${live.hostName} non ha accettato la tua richiesta di entrare in diretta.`,
+            data: { type: 'risposta-richiesta-ospite', liveId: live.id }
+          });
+        } catch { /* push mancata: la notifica in app resta */ }
+      }
+      return { ok: true, errors: [], item: updated.item };
+    },
+
     async joinLiveGuest(liveId, user, joinOptions = {}) {
       const live = await store.getById('lives', liveId);
       if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
@@ -1231,8 +1397,24 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
       });
     },
 
+    // Lettura sociale di UNA diretta (1.7.7): prima ogni giro
+    // (ogni 4 secondi, per ogni spettatore) scaricava l'INTERA
+    // collezione «messages» di TUTTE le dirette mai fatte e
+    // filtrava in memoria — il meccanismo che il 2026-12-30 ha
+    // esaurito la quota di letture. Ora la lettura è vincolata
+    // al liveId (i documenti portano liveId e kind): si leggono
+    // solo i messaggi di QUESTA diretta e si filtra per kind.
+    // Senza query vincolate (adapter locale) resta il filtro in
+    // memoria, che in locale non costa letture remote.
+    async listLiveMessagesByKind(liveId, kind) {
+      const all = typeof store.listWhereEqual === 'function'
+        ? await store.listWhereEqual('messages', 'liveId', liveId)
+        : await store.query('messages', message => message.liveId === liveId);
+      return (all || []).filter(message => message.kind === kind);
+    },
+
     async listLiveReactions(liveId) {
-      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'reazione-diretta');
+      const items = await this.listLiveMessagesByKind(liveId, 'reazione-diretta');
       return items
         .slice()
         .reverse()
@@ -1259,7 +1441,7 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
     async listLiveComments(liveId) {
       // Solo commenti veri: sottotitoli e reazioni (1.4.2) hanno
       // kind dedicati nella stessa collezione e restano fuori.
-      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'commento-diretta');
+      const items = await this.listLiveMessagesByKind(liveId, 'commento-diretta');
       return items
         .slice()
         .reverse()
@@ -1286,7 +1468,7 @@ export function createCloudLiveService(store, streamingProvider = createLocalStr
     },
 
     async listLiveCaptions(liveId) {
-      const items = await store.query('messages', message => message.liveId === liveId && message.kind === 'sottotitolo-diretta');
+      const items = await this.listLiveMessagesByKind(liveId, 'sottotitolo-diretta');
       return items
         .slice()
         .reverse()

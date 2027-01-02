@@ -793,6 +793,38 @@ async function resolveAgoraToken(config, request, fetchImpl) {
   return { ok: false, token: null };
 }
 
+// Indirizzo di salute del generatore di token: il percorso
+// /health sta accanto a /token sullo stesso servizio.
+export function tokenServerHealthUrl(config = AGORA_CONFIG) {
+  const provider = String(config?.tokenProviderUrl || '').trim();
+  if (!provider) return '';
+  return provider.replace(/\/token\/?$/, '/health');
+}
+
+// Risveglio del generatore di token (1.7.7 — prova reale 1.7.6:
+// «ci sta tanto prima che parte la diretta»). Il servizio su
+// Render si addormenta dopo un periodo senza richieste e la
+// prima chiamata può impiegare decine di secondi a svegliarlo:
+// quel costo finiva TUTTO dentro l'avvio della diretta, perché
+// il token si chiede solo al momento di partire. Ora l'app
+// «bussa» a /health all'avvio e quando si entra nelle Dirette:
+// quando l'utente tocca «Vai in diretta» il server è già sveglio
+// e il token arriva subito. Chiamata usa-e-getta: nessun esito
+// da gestire, nessun errore da mostrare — se il server non
+// risponde, i tentativi automatici del token restano la rete.
+export function warmUpTokenServer(config = AGORA_CONFIG, fetchImpl) {
+  const url = tokenServerHealthUrl(config);
+  if (!url) return Promise.resolve(false);
+  const doFetch = fetchImpl || ((...args) => fetch(...args));
+  try {
+    return Promise.resolve(doFetch(url, { method: 'GET', cache: 'no-store' }))
+      .then(res => Boolean(res && res.ok))
+      .catch(() => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
 // Ambiente media per la traccia filtrata: nei test si inietta con
 // options.mediaEnv (stessa forma), nell'app vera si ricava dal
 // documento/navigatore globali. Senza getUserMedia o senza elementi
@@ -1314,7 +1346,12 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
         // tablet orizzontale = volto gigante che riempie tutto,
         // «si vede malissimo». Ora il video si vede INTERO e
         // proporzionato, con la tinta scura dello stage ai lati.
-        user.videoTrack.play(joined.remoteElement, { fit: 'contain' });
+        // ECCEZIONE DIRETTE (1.7.8, punto 8): la visione di una
+        // diretta passa videoFit «cover» — nella schermata della
+        // diretta Ivan vuole il quadro INTERO a tutto schermo
+        // («il quadro deve essere intero», prova reale 1.7.7);
+        // le CHIAMATE restano «contain» come deciso nel 2026-12-31.
+        user.videoTrack.play(joined.remoteElement, { fit: joined.videoFit || 'contain' });
         try { joined.remoteElement.classList?.add?.('has-remote-video'); } catch { /* contenitore senza classi: il CSS di base resta */ }
         videoElements.remote = joined.remoteElement;
         applyVideoFilter(joined.remoteElement);
@@ -1369,7 +1406,7 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     let joined = null;
     try {
       const client = sdk.createClient({ mode: 'live', codec: 'vp8' });
-      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, mediaIssues: [], remoteUsers: new Map(), mediaState: new Map(), subscribeChains: new Map(), remoteElement: joinOptions.remoteElement || null };
+      joined = { client, sdk, channel, uid: null, role, asGuest: !!joinOptions.asGuest, localAudioTrack: null, localVideoTrack: null, filteredSource: null, filterMode: null, mediaIssues: [], remoteUsers: new Map(), mediaState: new Map(), subscribeChains: new Map(), remoteElement: joinOptions.remoteElement || null, videoFit: joinOptions.videoFit || null };
       client.on('user-joined', user => {
         joined.remoteUsers.set(user?.uid, user);
         emit('user-joined', { user, channel });
@@ -1871,7 +1908,11 @@ export function createAgoraStreamingProvider(config = AGORA_CONFIG, options = {}
     playLocalPreview(element) {
       if (!session?.localVideoTrack || !element) return false;
       try {
-        session.localVideoTrack.play(element, { fit: 'contain', mirror: true });
+        // «cover» (1.7.8, punto 8): l'anteprima del conduttore
+        // riempie TUTTO il palco bordo a bordo. Col «contain» il
+        // quadro restava piccolo con la parte nera ai lati —
+        // «il quadro deve essere intero» (prova reale 1.7.7).
+        session.localVideoTrack.play(element, { fit: 'cover', mirror: true });
         videoElements.local = element;
         applyVideoFilter(element);
         return true;
@@ -2089,6 +2130,19 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       return dataStore.getById('lives', liveId);
     },
 
+    // Battito del conduttore (1.7.8, punto 1): specchio locale
+    // del metodo cloud in src/firebase.js — riscrive «updatedAt»
+    // sulla diretta in corso, solo per il conduttore, così il
+    // filtro anti-residui degli elenchi (isLiveStale, 6 ore) non
+    // nasconde mai una diretta lunga ma viva.
+    async touchLive(liveId, hostId) {
+      const live = dataStore.getById('lives', liveId);
+      if (!live) return { ok: false, errors: ['Diretta non trovata.'] };
+      if (String(live.hostId) !== String(hostId || '')) return { ok: false, errors: ['Solo il conduttore può tenere viva la sua diretta.'] };
+      if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
+      return dataStore.update('lives', liveId, { updatedAt: new Date().toISOString() });
+    },
+
     // Lo SPETTATORE entra nel canale video come pubblico
     // (release 1.4.8 — buco trovato nella verifica dirette
     // TikTok): il provider Agora aveva già joinAsViewer (ruolo
@@ -2107,7 +2161,7 @@ export function createLiveService(dataStore, streamingProvider = createLocalStre
       if (live.state !== 'in-diretta') return { ok: false, errors: ['La diretta non è in corso.'] };
       if (String(live.hostId) === String(user?.id || '')) return { ok: false, errors: ['Sei il conduttore: il tuo video è già sul palco.'] };
       if (typeof provider.joinAsViewer !== 'function') return { ok: false, errors: ['Il servizio video non supporta la visione delle dirette.'] };
-      const stream = await provider.joinAsViewer(live, { ...joinOptions, uid: user?.id });
+      const stream = await provider.joinAsViewer(live, { ...joinOptions, uid: user?.id, videoFit: 'cover' });
       if (stream?.fallback) {
         return { ok: false, errors: ['Il video della diretta non è partito su questo dispositivo.'], streamFallback: stream.fallback, streamMode: stream.mode || provider.name };
       }

@@ -1,4 +1,4 @@
-const CACHE = 'mani-nel-mondo-v42';
+const CACHE = 'mani-nel-mondo-v46ml';
 // Installazione LEGGERA (release 1.7.5 — riprova reale del
 // 2027-01-01): la precarica dei 371 brani (103 MB) è STATA
 // TOLTA. Misure sul campo: con la precarica il service worker

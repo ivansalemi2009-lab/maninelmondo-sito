@@ -21,7 +21,7 @@ body.in-video #view-video .video-feed {height:100%;min-height:0}
    sopra, più l'eventuale spazio di sicurezza del telefono:
    ogni comando in alto sta sotto l'orologio e si tocca senza
    errori, impaginazione ordinata stile Facebook. */
-.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:max(14px,calc(env(safe-area-inset-top, 0px) + 8px)) 14px 10px;background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(18,60,105,.12)}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:max(8px,calc(env(safe-area-inset-top, 0px) + 4px)) 12px 8px;background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(18,60,105,.12)}
 /* Tasti che rispondono SUBITO (1.7.0): «manipulation» toglie il
    ritardo del doppio tocco che i telefoni mettono sui comandi
    web — al tocco, l'azione parte, senza attese. */
@@ -49,14 +49,24 @@ video{width:100%;max-height:480px;border-radius:16px;background:black}.error{col
    bordo, dove partono le gesture di sistema: tocchi sbagliati
    segnalati da Ivan il 2027-01-01. Altezza barra 56px → 67px;
    body, toast e flusso Video riallineati di conseguenza. */
-.bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;align-items:end;padding:4px max(8px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -2px 14px rgba(18,60,105,.08)}
-.bottom-nav .nav-btn{position:relative;border:0;background:transparent;min-width:0;padding:3px 2px 1px;font-size:.75rem;font-weight:700;line-height:1.15;color:#7b8a99;display:grid;justify-items:center;gap:2px;border-radius:14px}
-.bottom-nav .nav-btn svg{width:26px;height:26px;fill:currentColor}
+/* Barra a SEI posti larghi (1.7.7, bozza approvata da Ivan il
+   2027-01-01): Home, Video, «+» centrale grande rialzato,
+   Esplora, Assistente, Profilo — Messaggi sta nella barra alta.
+   Con 7 posti su 360px ogni posto era ~48px e le etichette si
+   fondevano («AssistenteMessaggi», «Profilo» tagliato, prova
+   reale 1.7.6): ora ogni posto è ~58px, icona 28px, etichetta
+   .82rem su una riga sola, bersaglio di tocco alto 56px. Il
+   sollevamento sopra i comandi di sistema (16px + area sicura,
+   1.7.6) RESTA: quella parte era giusta. */
+.bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;align-items:end;padding:6px max(10px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));background:#fff;border-top:1px solid var(--line);box-shadow:0 -2px 14px rgba(18,60,105,.08)}
+.bottom-nav .nav-btn{position:relative;border:0;background:transparent;min-width:0;min-height:56px;padding:5px 2px 3px;font-size:.82rem;font-weight:700;line-height:1.2;color:#7b8a99;display:grid;justify-items:center;align-content:center;gap:3px;border-radius:14px}
+.bottom-nav .nav-btn span{white-space:nowrap}
+.bottom-nav .nav-btn svg{width:28px;height:28px;fill:currentColor}
 .bottom-nav .nav-btn .nav-badge{position:absolute;top:0;right:calc(50% - 21px)}
 .bottom-nav .selected{background:transparent;font-weight:850;color:var(--blue)}
-.create-btn{width:56px;height:56px;margin:-24px auto 0;border-radius:50%;border:4px solid #f0f2f5;background:linear-gradient(140deg,var(--orange),#f97316);color:#fff;font-size:30px;font-weight:800;line-height:1;display:grid;place-items:center;box-shadow:0 8px 20px rgba(245,158,11,.45);cursor:pointer;padding:0}
+.create-btn{width:60px;height:60px;margin:-26px auto 0;border-radius:50%;border:4px solid #f0f2f5;background:linear-gradient(140deg,var(--orange),#f97316);color:#fff;font-size:32px;font-weight:800;line-height:1;display:grid;place-items:center;box-shadow:0 8px 20px rgba(245,158,11,.45);cursor:pointer;padding:0}
 dialog{border:0;border-radius:20px;max-width:min(92vw,460px);padding:20px}dialog::backdrop{background:rgba(0,0,0,.45)}
-#toast{position:fixed;left:50%;bottom:95px;transform:translateX(-50%) translateY(20px);opacity:0;pointer-events:none;background:#17212b;color:white;padding:11px 15px;border-radius:999px;transition:.2s;z-index:10;max-width:92vw;text-align:center}
+#toast{position:fixed;left:50%;bottom:107px;transform:translateX(-50%) translateY(20px);opacity:0;pointer-events:none;background:#17212b;color:white;padding:11px 15px;border-radius:999px;transition:.2s;z-index:10;max-width:92vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%)}
 @media(max-width:560px){.grid2{grid-template-columns:1fr}.hero h2{font-size:1.65rem}.video-sim{aspect-ratio:4/5}}
 
@@ -206,7 +216,7 @@ body.auth-locked .bottom-nav{display:none}
 
 /* Logo ufficiale nell'intestazione: visibile in ogni schermata,
    anche in accesso e registrazione (la testata è fuori dalle viste). */
-.topbar-logo{width:44px;height:44px;flex:0 0 auto;border-radius:12px;object-fit:cover;background:white;box-shadow:0 0 0 1px var(--line)}
+.topbar-logo{width:38px;height:38px;flex:0 0 auto;border-radius:11px;object-fit:cover;background:white;box-shadow:0 0 0 1px var(--line)}
 
 /* Vetrina della home: striscia orizzontale di spot brevi ufficiali
    in streaming (copertine YouTube, lettore solo al tocco). */
@@ -297,10 +307,17 @@ body.auth-locked .bottom-nav{display:none}
 .live-screen{position:fixed;inset:0;height:100dvh;background:#000;z-index:60;overflow:hidden;display:flex;flex-direction:column}
 .live-stage-wrap{position:relative;flex:1 1 auto;min-height:0;margin:0;border-radius:0;overflow:hidden;background:#000}
 .live-video-stage{position:absolute;inset:0;width:100%;height:100%;background:#000}
-/* Fit «contain» (1.7.3): anche in diretta il video si vede
-   INTERO — col «cover» il ritaglio ingigantiva il volto su
-   schermi di proporzioni diverse (prova reale 31/12). */
-.live-video-stage video{width:100%;height:100%;max-height:none;object-fit:contain;border-radius:0}
+/* Fit «cover» nella DIRETTA (1.7.8, punto 8 — prova reale
+   1.7.7: «il quadro è tutto a destra, non è intero, c'è questa
+   parte nera»): il video riempie il palco bordo a bordo, come
+   nelle dirette dei social veri. Il «contain» della 1.7.3
+   resta nelle CHIAMATE (regola .call-*), dove era stato scelto
+   per non ritagliare l'altra persona. Il contenitore che il
+   servizio video (Agora) crea dentro il palco viene forzato a
+   tutto palco: con le sue misure proprie il riquadro poteva
+   restare più piccolo e spostato, con il nero intorno. */
+.live-video-stage video{width:100%;height:100%;max-height:none;object-fit:cover;border-radius:0}
+.live-video-stage>div{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}
 .live-video-stage .live-stage-note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0}
 .live-topbar{position:absolute;top:0;left:0;right:0;z-index:3;display:flex;align-items:flex-start;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 28px;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent);color:#fff}
 .live-topbar-main{flex:1;min-width:0}
@@ -472,6 +489,19 @@ body.on-tab-view #back-button{display:none}
 .call-local{position:absolute;right:12px;bottom:12px;width:30%;max-width:140px;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#274b66;border:2px solid #fff;z-index:3}
 .call-local>div,.call-local video{width:100%!important;height:100%!important;object-fit:cover}
 .call-local{cursor:pointer}
+/* Schermi video FERMI e riquadro proprio spostabile (1.7.7 —
+   posizione finale di Ivan): il video GRANDE (l'altra persona,
+   in chiamata e nelle dirette) NON si trascina in nessuna
+   direzione — touch-action:none toglie scorrimento e
+   spostamento col dito dal palco e dagli schermi grandi; il
+   riquadro PICCOLO con la propria immagine invece si trascina
+   (pointer events in app.js, posizione corretta da
+   clampDragPosition) e il cursore lo dichiara. Nel palco a
+   scambio attivo il riquadro piccolo è quello dell'ALTRO:
+   anche lui resta fermo, non si trascina. */
+.call-remote,.live-video-stage,.live-stage-wrap{touch-action:none}
+.call-local{touch-action:none;cursor:grab}
+.call-stage.call-swapped .call-remote{touch-action:none}
 /* Scambio dei riquadri col tocco (1.7.5): con .call-swapped sul
    palco, la PROPRIA anteprima occupa tutto il palco e il video
    dell'altra persona va nel riquadro piccolo in basso a
@@ -576,7 +606,20 @@ body.in-video main{padding:8px 8px 0;max-width:860px}
 .video-top{position:absolute;top:10px;left:0;right:0;z-index:5;display:flex;align-items:center;gap:8px;padding:6px 14px;background:linear-gradient(180deg,rgba(0,0,0,.45),transparent)}
 .video-top .vtabs{flex:1;display:flex;gap:18px;justify-content:center;font-size:1.05rem;font-weight:800;color:rgba(255,255,255,.78)}
 .video-top .vtabs .on{color:#fff;border-bottom:3px solid #fff;padding-bottom:3px}
+/* Schede video come PULSANTI (1.7.7): stesso aspetto delle
+   scritte di prima, ma toccabili davvero — area di tocco alta
+   almeno 44px, nessun bordo né fondo propri. */
+.video-top .vtabs button{background:transparent;border:0;border-bottom:3px solid transparent;color:inherit;font:inherit;font-weight:800;padding:6px 10px 3px;min-height:44px;cursor:pointer}
+.video-top .vtabs button.on{color:#fff;border-bottom:3px solid #fff}
 .golive-btn{background:#d21f3c;color:#fff;border:0;font-weight:800;font-size:.9rem;border-radius:999px;padding:9px 13px;cursor:pointer}
+/* Marchio sopra i video (1.7.9, bozza approvata da Ivan il
+   2027-01-02): logo e nome in alto a sinistra sopra il video a
+   tutto schermo. Sugli schermi stretti resta il solo logo, per
+   non schiacciare le schede Dirette/Per te e il pulsante
+   Diretta che stanno sulla stessa riga. */
+.video-brand{display:flex;align-items:center;gap:8px;color:#fff;font-weight:800;font-size:1rem;white-space:nowrap;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.video-brand img{width:30px;height:30px}
+@media (max-width:600px){.video-brand span{display:none}.video-top .vtabs{gap:10px;font-size:.95rem}.golive-btn{padding:8px 10px;font-size:.82rem}}
 .video-feed{height:calc(100dvh - 108px);min-height:420px;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;border-radius:18px;background:#000}
 .video-feed::-webkit-scrollbar{display:none}
 .vslide{height:100%;scroll-snap-align:start;position:relative;display:flex;align-items:center;justify-content:center;color:#fff;overflow:hidden;background:linear-gradient(165deg,#123c69,#168aad 55%,#0b1622)}
@@ -610,11 +653,17 @@ body.in-video main{padding:8px 8px 0;max-width:860px}
 .vscene{text-align:center;padding:30px;text-shadow:0 2px 14px rgba(0,0,0,.5);z-index:1}
 .vscene-big{font-size:1.5rem;font-weight:800}
 .vscene-small{font-size:1rem;opacity:.92;margin-top:6px}
-.vrail{position:absolute;right:10px;bottom:96px;z-index:4;display:flex;flex-direction:column;align-items:center;gap:16px}
-.vrail button{background:none;border:0;color:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:1.55rem;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.6);padding:0}
-.vrail button span{font-size:.72rem;font-weight:700}
-.vrail button strong{font-size:.8rem}
-.vrail button.given{color:#ffd166}
+.vrail{position:absolute;right:10px;bottom:96px;z-index:4;display:flex;flex-direction:column;align-items:center;gap:14px}
+.vrail button{background:none;border:0;color:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-weight:700;padding:0}
+/* Colonna laterale stile bozza approvata (1.7.9): icone in
+   cerchi traslucidi da 52px, conteggio sotto in bianco, niente
+   etichette di testo (il nome dell'azione sta nell'aria-label
+   del pulsante). */
+.vrail-ico{width:52px;height:52px;border-radius:50%;background:rgba(13,24,40,.48);display:grid;place-items:center;font-size:1.5rem;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.vrail button strong{font-size:.82rem;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.vrail-label{font-size:.72rem;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.vrail button.given .vrail-ico{background:rgba(255,209,102,.42)}
+.live-pill{background:#d21f3c;color:#fff;font-weight:800;font-size:.8rem;letter-spacing:.05em;border-radius:999px;padding:5px 12px;box-shadow:0 2px 10px rgba(210,31,60,.5)}
 .vavatar{position:relative;width:48px;height:48px;border-radius:50%;border:2.5px solid #fff;display:grid;place-items:center;font-weight:800;font-size:1.05rem;background:linear-gradient(140deg,var(--blue),#168aad);color:#fff}
 .vavatar-plus{position:absolute;bottom:-4px;right:-4px;width:19px;height:19px;border-radius:50%;background:#d21f3c;color:#fff;font-size:14px;font-weight:800;line-height:1;display:grid;place-items:center;border:2px solid #000}
 .vcaption .hashtag{color:#7fc4e8}
@@ -623,7 +672,7 @@ body.in-video main{padding:8px 8px 0;max-width:860px}
 @keyframes disc-spin{to{transform:rotate(360deg)}}
 .vcaption{position:absolute;left:12px;right:84px;bottom:88px;z-index:4;color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.65)}
 .vcaption .vname{font-size:1.05rem;font-weight:800}
-.vcaption .vtext{font-size:.98rem;line-height:1.45;margin:5px 0}
+.vcaption .vtext{font-size:1.12rem;font-weight:700;line-height:1.4;margin:5px 0}
 .vcaption .muted-light{opacity:.85;font-size:.88rem}
 .vcaption .vmusic{font-size:.9rem;display:flex;align-items:center;gap:7px}
 .live-tag{display:inline-block;background:#d21f3c;font-size:.75rem;font-weight:800;border-radius:6px;padding:3px 8px;margin-left:8px;vertical-align:2px}
@@ -662,6 +711,17 @@ button.profile-avatar{cursor:pointer;padding:0;font-family:inherit}
 .profile-stats strong{display:block;font-size:1.15rem}
 .profile-stats span{font-size:.82rem;color:var(--muted)}
 .profile-actions{justify-content:center}
+/* Stessa cura di spazio della barra bassa (1.7.7): anche nel
+   Profilo le voci erano attaccate tra loro. Statistiche più
+   larghe e leggibili, pulsanti d'azione alti almeno 52px con
+   spazio tra loro, righe monete/regali e «Muro degli Anni»
+   con bersagli di tocco comodi e distanze vere. */
+.profile-stats{gap:44px;padding:6px 0}
+.profile-stats strong{font-size:1.35rem}
+.profile-stats span{font-size:.88rem}
+.profile-actions{gap:12px}
+.profile-actions .primary,.profile-actions .secondary{min-height:52px;padding:12px 18px;font-size:1rem}
+.profile-coins-row,.profile-gifts-row,.profile-muro-row{min-height:54px}
 .menu-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
 .menu-tile{display:flex;flex-direction:row;align-items:center;gap:10px;background:var(--card);border:0;border-radius:14px;padding:12px;font-size:1rem;font-weight:700;color:var(--ink);cursor:pointer;text-align:left;box-shadow:0 1px 3px rgba(18,60,105,.08);min-width:0}
 .menu-tile-text{display:grid;gap:1px;min-width:0}
@@ -863,8 +923,8 @@ button.profile-avatar{cursor:pointer;padding:0;font-family:inherit}
    misura (da 108 a 96) e il toast si alza a 80px (barra + 28px).
    Il test release-146 ricalcola la misura da queste regole e
    verifica che i margini tornino. */
-body{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
-.video-feed{height:calc(100dvh - 111px - env(safe-area-inset-bottom))}
+body{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+.video-feed{height:calc(100dvh - 123px - env(safe-area-inset-bottom))}
 
 /* Foto profilo (release 1.4.5): l'immagine riempie il cerchio
    dell'avatar con object-fit cover; dove la foto manca restano le
@@ -1045,6 +1105,12 @@ body{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
 :root[data-theme="dark"] .profile-muro-row{background:#2a2113;color:#f5c86e}
 .profile-duo{display:flex;gap:10px;margin-top:10px}
 .profile-gifts-row{flex:1;background:var(--sky);border:0;color:var(--blue);border-radius:12px;padding:11px 10px;font-size:.93rem;font-weight:700;cursor:pointer;white-space:nowrap}
+/* Spazi del Profilo, seconda parte (1.7.7): queste regole stanno
+   DOPO le definizioni base qui sopra, così le distanze e i
+   riempimenti comodi vincono davvero. */
+.profile-duo{gap:12px}
+.profile-coins-row,.profile-gifts-row{padding:14px 12px}
+.profile-muro-row{padding:14px 16px}
 .story-like-box{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}
 .story-like-btn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:8px 16px;font-size:1.05rem;cursor:pointer}
 .story-like-btn.liked{background:#d21f3c;border-color:#d21f3c}
@@ -1062,6 +1128,10 @@ body{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
 .chat-composer-bar input{flex:1;margin:0}
 .chat-form .emoji-panel,.chat-form .chat-recording,.chat-form [data-chat-status],.chat-form [data-chat-error]{flex:1 1 100%}
 .chat-send-btn{width:46px;height:46px;border-radius:50%;flex:none;font-size:1.05rem;padding:0}
+/* Bolla ottimistica (1.7.7): leggermente attenuata finché il
+   server non conferma, con la dicitura «Invio…». */
+.chat-bubble.optimistic{opacity:.65}
+.chat-sending{font-style:italic}
 
 /* Selettore emoji completo + GIF (1.5.5) */
 .emoji-picker{position:fixed;inset:0;z-index:90;background:rgba(10,20,32,.45);display:flex;align-items:flex-end;justify-content:center}
@@ -1072,7 +1142,17 @@ body{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
 .emoji-tab{border-radius:999px;padding:8px 14px;font-weight:700}
 .emoji-tab.active{background:var(--orange);color:#fff;border-color:var(--orange)}
 .emoji-picker-close{width:40px;height:40px;border-radius:50%;padding:0;font-size:1rem}
-.emoji-picker-pane{display:flex;flex-direction:column;gap:8px;min-height:0;margin-top:8px}
+.emoji-picker-pane{display:flex;flex-direction:column;gap:8px;min-height:0;margin-top:8px;flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain}
+/* Pannelli del selettore DAVVERO nascosti (1.7.7 — causa vera di
+   «sticker e GIF non funzionano» sul telefono): la regola qui
+   sopra mette display:flex sul pannello e SOVRASCRIVE lo stile
+   [hidden] del browser — i tre pannelli (Emoji, GIF, Sticker)
+   restavano TUTTI visibili impilati nel foglio: le anteprime
+   GIF schiacciate in strisce sottili, il pulsante «Crea GIF»
+   sopra il titolo «Pacchetto sticker» e il pannello sticker
+   spinto in basso, tagliato e intoccabile. Con questa regola
+   vince [hidden]: un pannello solo per volta, a piena altezza. */
+.emoji-picker-pane[hidden]{display:none!important}
 .emoji-search{width:100%}
 .emoji-cats{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
 .emoji-cat{flex:0 0 auto;width:42px;height:42px;border-radius:12px;font-size:1.25rem;padding:0}
@@ -1081,9 +1161,21 @@ body{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
 .emoji-cell{background:transparent;border:none;font-size:1.55rem;padding:6px 0;border-radius:10px}
 .emoji-cell:active{background:var(--sky)}
 .emoji-empty{grid-column:1/-1;text-align:center;padding:16px 0}
-.gif-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;overflow-y:auto;min-height:120px}
+/* Anteprime GIF GRANDI (1.7.7, direttiva di Ivan: «le GIF si
+   devono vedere grandi»): due colonne larghe invece di tre
+   strette, celle 4:3 — insieme alla regola [hidden] qui sopra,
+   che restituisce al pannello tutta l'altezza del foglio, le
+   anteprime non sono più strisce schiacciate. */
+.gif-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;overflow-y:auto;min-height:120px}
 .gif-cell{padding:0;border:none;border-radius:12px;overflow:hidden;background:#000}
-.gif-cell img{width:100%;height:100%;object-fit:cover;display:block;aspect-ratio:1}
+.gif-cell img{width:100%;object-fit:cover;display:block;aspect-ratio:4/3}
+/* Pulsanti «Crea GIF» / «Crea sticker» LONTANI dai comandi di
+   sistema del telefono (1.7.7 — prova reale 1.7.6: «Crea GIF»
+   era attaccato ai tasti del telefono e finiva sopra il
+   titolo del pannello sticker): margine sopra per staccarli
+   dalla griglia e spazio sotto pari alla zona sicura più
+   14px, così restano sempre sopra la barra di sistema. */
+.emoji-picker-pane .sticker-create-btn{margin-top:12px;margin-bottom:calc(14px + env(safe-area-inset-bottom));min-height:48px;position:sticky;bottom:0;z-index:2;background:var(--card)}
 .emoji-gif-note{margin:0}
 .emoji-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .emoji-chip{border-radius:999px;padding:4px 10px;font-size:.95rem;background:var(--sky);border:1px solid var(--line)}
@@ -1217,7 +1309,7 @@ main{padding-bottom:96px}
 .sticker-create-btn{width:100%;margin-top:8px}
 .sticker-editor{position:fixed;inset:0;z-index:80;background:rgba(10,18,28,.55);display:grid;place-items:end center;padding:0}
 .sticker-editor[hidden]{display:none}
-.sticker-editor-sheet{background:#fff;width:min(94vw,480px);max-height:88dvh;overflow-y:auto;border-radius:22px 22px 0 0;padding:16px}
+.sticker-editor-sheet{background:#fff;width:min(94vw,480px);max-height:88dvh;overflow-y:auto;border-radius:22px 22px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .sticker-pick-label{position:relative;display:inline-block;overflow:hidden;border-radius:999px;padding:10px 14px;border:1px solid var(--line);cursor:pointer;font-weight:600}
 .sticker-pick-label .sticker-file-input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .sticker-crop-box{display:grid;gap:10px;margin-top:10px}
@@ -1308,3 +1400,25 @@ main{padding-bottom:96px}
 .story-spotify-text small{opacity:.8}
 .story-spotify-link{color:#7ee2a0;font-weight:700;text-decoration:none;white-space:nowrap}
 .story-spotify-note{font-size:1.4rem}
+
+/* === Mani Libere (release «Mani Libere», 2027-01-02) =================
+   Blocco in fondo al file, tutto con prefisso ml-: pulsante nel
+   flusso Video, riquadro anteprima fotocamera con stato, legenda
+   dei gesti e della voce, conferma a comparsa del comando
+   riconosciuto. Gli elementi galleggianti sono position:fixed come
+   il toast dell'app (fondo 107px), sopra la barra bassa. */
+.ml-toggle{background:rgba(10,18,28,.55);color:#fff;border:1px solid rgba(255,255,255,.55);font-weight:800;font-size:.85rem;border-radius:999px;padding:9px 12px;cursor:pointer;min-height:44px;white-space:nowrap}
+.ml-toggle.on{background:linear-gradient(140deg,var(--orange),#f97316);border-color:transparent;color:#fff}
+#ml-chip{position:fixed;left:10px;bottom:calc(120px + env(safe-area-inset-bottom));z-index:30;display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+#ml-chip[hidden]{display:none}
+#ml-cam{width:86px;height:114px;object-fit:cover;border-radius:14px;border:2px solid #22c55e;background:#000;transform:scaleX(-1)}
+#ml-chip-label{background:rgba(10,18,28,.78);color:#fff;font-size:.8rem;font-weight:700;border-radius:999px;padding:5px 10px}
+#ml-flash{position:fixed;left:50%;top:36%;transform:translate(-50%,-50%) scale(.85);z-index:31;background:rgba(10,18,28,.85);color:#fff;font-size:1.35rem;font-weight:800;border-radius:999px;padding:14px 22px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;max-width:92vw;text-align:center}
+#ml-flash.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#ml-legend{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;width:min(92vw,430px);background:var(--card,#fff);color:var(--ink,#17212b);border-radius:22px;padding:20px;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+#ml-legend[hidden]{display:none}
+#ml-legend h3{margin:0 24px 8px 0;font-size:1.25rem}
+#ml-legend ul{margin:10px 0;padding-left:2px;list-style:none;display:flex;flex-direction:column;gap:9px;font-size:1.02rem}
+#ml-legend p{margin:8px 0;font-size:.98rem}
+#ml-legend .ml-privacy{opacity:.85}
+#ml-legend-close{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(127,127,127,.18);color:inherit;font-size:1rem;cursor:pointer}
